@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -15,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { ActionBar, FieldRegistryProvider, Note, useFieldScroller } from '@/components/form'
 import { BomSection } from '@/components/survey/BomSection'
 import { PhotosSection } from '@/components/survey/PhotosSection'
+import { SectionSheet, StepHeader } from '@/components/survey/SectionStepper'
 import { StartSurvey } from '@/components/survey/StartSurvey'
 import { SurveySummary } from '@/components/survey/SurveySummary'
 import {
@@ -37,12 +39,13 @@ import { onSiteSurveyStatusMeta } from '@/lib/onsiteSurvey/display'
 import { draftChoice, type SurveyDraft } from '@/lib/onsiteSurvey/draft'
 import {
   SURVEY_SECTIONS,
+  adjacentSection,
   clearTouchedErrors,
-  errorCountBySection,
   firstErrorKey,
   formDiffers,
   formFromView,
   sectionOfField,
+  sectionStatus,
   serverOnSiteSurveyErrors,
   toRequest,
   validateOnSiteSurvey,
@@ -54,7 +57,7 @@ import { useAppTheme } from '@/theme/theme'
 
 // Khảo sát tại công trình trên điện thoại, theo luật của backend (OnSiteSurveyHandlers), như OnSiteSurveyPanel của web:
 // 1. "Bắt đầu khảo sát" khi tới nơi (sớm nhất 2 giờ trước giờ hẹn).
-// 2. Nhập số đo theo từng phần, thêm ảnh; lưu bao nhiêu lần cũng được. Số đo tự giữ trên máy (nháp) để mất mạng hay tắt app
+// 2. Nhập số đo theo từng bước (một phần một màn, "Quay lại" / "Tiếp"), thêm ảnh; lưu bao nhiêu lần cũng được. Số đo tự giữ trên máy (nháp) để mất mạng hay tắt app
 //    không mất; bản trên máy khác bản trên hệ thống thì báo "Chưa lưu lên hệ thống".
 // 3. "Hoàn thành khảo sát": đủ ô bắt buộc và ít nhất một ảnh Mái. Sau đó chỉ sửa bằng bản bổ sung có lý do.
 // Mọi lệnh ghi gửi `revision` đang sửa; biên bản đổi ở nơi khác (409) thì tải lại và hỏi người dùng, không ghi đè im lặng
@@ -79,9 +82,7 @@ export function TechSurveyScreen() {
       </Text>
       {job.data ? (
         <View style={styles.metaRow}>
-          <Text style={[styles.meta, { color: theme.textMuted }]} numberOfLines={1}>
-            {job.data.property.name}
-          </Text>
+          <Text style={[styles.meta, { color: theme.textMuted }]}>{job.data.property.name}</Text>
           {survey.isSuccess ? <StatusText tone={status.tone}>{status.label}</StatusText> : null}
         </View>
       ) : null}
@@ -171,6 +172,7 @@ function SurveyEditor({
   const [stale, setStale] = useState(false)
   const [section, setSection] = useState<SurveySection>('roof')
   const [savedAt, setSavedAt] = useState<string | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(false)
   const scrollRef = useRef<ScrollView>(null)
   const contentRef = useRef<View>(null)
   const pendingScroll = useRef<string | null>(null)
@@ -184,7 +186,11 @@ function SurveyEditor({
   const completion = validateOnSiteSurvey(form, { forCompletion: true, units })
   // Bảng vật tư không bắt buộc: lỗi của nó không tính là ô bắt buộc còn thiếu
   const missing = Object.keys(completion).filter((key) => !key.startsWith(BOM_ERROR_KEY))
-  const sectionCounts = errorCountBySection({ ...completion, ...errors })
+  const incomplete = missing.length > 0 || roofPhotos === 0
+  const allErrors = { ...completion, ...errors }
+  const previous = adjacentSection(section, -1)
+  const next = adjacentSection(section, 1)
+  const labelOf = (key: SurveySection) => SURVEY_SECTIONS.find((s) => s.key === key)?.label ?? ''
 
   // Mở màn: máy còn nháp thì dùng lại, hoặc hỏi khi bản trên hệ thống đã đổi
   useEffect(() => {
@@ -229,13 +235,34 @@ function SurveyEditor({
     return () => clearTimeout(timer)
   }, [section, scrollTo])
 
-  function goToField(key: string) {
-    const target = sectionOfField(key)
-    if (target === section) scrollTo(key)
-    else {
-      pendingScroll.current = key
-      setSection(target)
+  /** Giữ nháp trên máy ngay (không chờ hẹn giờ), để chuyển phần rồi tắt app cũng không mất */
+  function keepDraftNow() {
+    if (draft.kind === 'loading' || draft.kind === 'conflict') return
+    if (formDiffers(form, survey))
+      void saveSurveyDraft({ appointmentId, revision: baseRevision, form, savedAt: new Date().toISOString() })
+  }
+
+  /** Chuyển sang phần khác (hoặc cuộn trong phần đang xem) rồi cuộn tới ô `field` nếu có, không thì lên đầu phần */
+  function goToSection(target: SurveySection, field?: string) {
+    setSheetOpen(false)
+    if (target === section) {
+      if (!field || !scrollTo(field)) scrollRef.current?.scrollTo({ y: 0, animated: true })
+      return
     }
+    keepDraftNow()
+    pendingScroll.current = field ?? null
+    setSection(target)
+  }
+
+  function goToField(key: string) {
+    goToSection(sectionOfField(key), key)
+  }
+
+  /** Ô bắt buộc đầu tiên còn thiếu, kể cả ở phần khác; đủ ô rồi thì tới phần Ảnh khi chưa có ảnh mái */
+  function goToMissing() {
+    const first = firstErrorKey(Object.fromEntries(missing.map((k) => [k, completion[k]])))
+    if (first) goToField(first)
+    else if (roofPhotos === 0) goToSection('photos')
   }
 
   function change(patch: Partial<OnSiteSurveyForm>) {
@@ -295,7 +322,7 @@ function SurveyEditor({
     }
     if (roofPhotos === 0) {
       setActionError('Cần ít nhất một ảnh loại Mái trước khi hoàn thành.')
-      setSection('photos')
+      goToSection('photos')
       return
     }
     Alert.alert(
@@ -381,33 +408,14 @@ function SurveyEditor({
     <SafeAreaView style={[styles.fill, { backgroundColor: theme.canvas }]} edges={['top']}>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {header}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={[styles.tabs, { borderBottomColor: theme.border }]}
-          contentContainerStyle={styles.tabsContent}
-          accessibilityRole="tablist"
-        >
-          {SURVEY_SECTIONS.map((s) => {
-            const active = s.key === section
-            const count = s.key === 'photos' ? (roofPhotos === 0 ? 1 : 0) : (sectionCounts[s.key] ?? 0)
-            return (
-              <Pressable
-                key={s.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`${s.label}${count ? `, còn ${count} mục` : ''}`}
-                onPress={() => setSection(s.key)}
-                style={[styles.tab, { borderBottomColor: active ? theme.brandText : 'transparent' }]}
-              >
-                <Text style={[styles.tabText, { color: active ? theme.brandText : theme.text }]}>
-                  {s.label}
-                  {count ? <Text style={{ color: theme.danger }}> {count}</Text> : null}
-                </Text>
-              </Pressable>
-            )
-          })}
-        </ScrollView>
+        <StepHeader section={section} onOpen={() => setSheetOpen(true)} />
+        <SectionSheet
+          visible={sheetOpen}
+          current={section}
+          statusOf={(key) => sectionStatus(key, { errors: allErrors, roofPhotos })}
+          onPick={(key) => goToSection(key)}
+          onClose={() => setSheetOpen(false)}
+        />
 
         <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pad}>
           <View ref={contentRef} collapsable={false} style={styles.stack}>
@@ -455,46 +463,53 @@ function SurveyEditor({
         <ActionBar>
           <Pressable
             accessibilityRole="button"
-            accessibilityHint="Chuyển tới ô bắt buộc đầu tiên còn thiếu"
-            disabled={missing.length === 0 && roofPhotos > 0}
-            onPress={() => {
-              const first = firstErrorKey(Object.fromEntries(missing.map((k) => [k, completion[k]])))
-              if (first) goToField(first)
-              else if (roofPhotos === 0) setSection('photos')
-            }}
+            accessibilityHint={incomplete ? 'Chuyển tới ô bắt buộc đầu tiên còn thiếu' : undefined}
+            disabled={!incomplete}
+            onPress={goToMissing}
+            style={({ pressed }) => [styles.summary, pressed && { backgroundColor: theme.surfacePressed }]}
           >
-            <Text style={[styles.summary, { color: theme.text }]}>
-              <Text style={{ color: missing.length ? theme.danger : theme.success }}>
-                {missing.length ? `Còn ${missing.length} ô bắt buộc` : 'Đủ ô bắt buộc'}
-              </Text>
-              {' · '}
-              <Text style={{ color: roofPhotos ? theme.success : theme.danger }}>
-                {roofPhotos ? `${roofPhotos} ảnh mái` : 'Chưa có ảnh mái'}
-              </Text>
-              {missing.length || !roofPhotos ? <Text style={{ color: theme.brandText }}> · Tới ô thiếu</Text> : null}
+            <Text style={[styles.summaryText, { color: missing.length ? theme.danger : theme.success }]}>
+              {missing.length ? `Còn ${missing.length} ô bắt buộc` : 'Đủ ô bắt buộc'}
             </Text>
+            <Text style={[styles.summaryText, { color: roofPhotos ? theme.success : theme.danger }]}>
+              {roofPhotos ? `${roofPhotos} ảnh mái` : 'Chưa có ảnh mái'}
+            </Text>
+            {incomplete ? (
+              <View style={styles.summaryLink}>
+                <Text style={[styles.summaryText, { color: theme.brandText }]}>Tới ô thiếu</Text>
+                <Ionicons name="chevron-forward" size={16} color={theme.brandText} />
+              </View>
+            ) : null}
           </Pressable>
           <Note tone={dirty ? 'warning' : 'muted'}>{saveText}</Note>
           {actionError ? <Note tone="danger">{actionError}</Note> : null}
-          <View style={styles.row}>
-            <View style={styles.saveButton}>
-              <Button
-                label="Lưu"
-                icon="save-outline"
-                variant="secondary"
-                loading={save.isPending && !complete.isPending}
-                disabled={busy || blocked || !dirty}
-                onPress={() => void saveOnly()}
-              />
-            </View>
+          <View style={styles.navRow}>
+            <Button
+              label="Quay lại"
+              variant="secondary"
+              hint={previous ? `Về phần ${labelOf(previous)}` : undefined}
+              disabled={!previous}
+              onPress={() => previous && goToSection(previous)}
+            />
+            <Button
+              label="Lưu"
+              variant="secondary"
+              hint="Lưu biên bản lên hệ thống"
+              loading={save.isPending && !complete.isPending}
+              disabled={busy || blocked || !dirty}
+              onPress={() => void saveOnly()}
+            />
             <View style={styles.fill}>
-              <Button
-                label="Hoàn thành khảo sát"
-                icon="checkmark-done"
-                loading={complete.isPending}
-                disabled={busy || blocked}
-                onPress={askComplete}
-              />
+              {next ? (
+                <Button label={`Tiếp: ${labelOf(next)}`} onPress={() => goToSection(next)} />
+              ) : (
+                <Button
+                  label="Hoàn thành khảo sát"
+                  loading={complete.isPending}
+                  disabled={busy || blocked}
+                  onPress={askComplete}
+                />
+              )}
             </View>
           </View>
         </ActionBar>
@@ -507,17 +522,25 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   header: { paddingHorizontal: SCREEN_PADDING, paddingTop: 4, gap: 2 },
   title: { fontSize: 20, lineHeight: 26, fontWeight: '700' },
-  metaRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8 },
   meta: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
   pad: { paddingHorizontal: SCREEN_PADDING, paddingTop: 12, paddingBottom: 24 },
   scrollEnd: { gap: 12 },
   stack: { gap: 16 },
-  tabs: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth, marginTop: 4 },
-  tabsContent: { paddingHorizontal: SCREEN_PADDING - 4 },
-  tab: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 10, borderBottomWidth: 3 },
-  tabText: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
   notice: { borderLeftWidth: 3, paddingLeft: 10, gap: 10 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  saveButton: { minWidth: 100 },
-  summary: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  // Mỗi đoạn là một Text riêng, xuống dòng khi chật (không ngăn bằng dấu chấm giữa)
+  summary: {
+    minHeight: 44,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 14,
+    rowGap: 2,
+    marginHorizontal: -SCREEN_PADDING,
+    paddingHorizontal: SCREEN_PADDING,
+  },
+  summaryText: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  summaryLink: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  navRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
 })

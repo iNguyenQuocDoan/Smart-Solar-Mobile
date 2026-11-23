@@ -141,9 +141,12 @@ export function Button({
   disabled,
   loading,
   compact,
+  hint,
 }: {
   label: string
   onPress: () => void
+  /** Câu đọc thêm cho trình đọc màn hình khi nhãn chưa đủ rõ (vd. quay lại phần nào) */
+  hint?: string
   icon?: IconName
   variant?: 'primary' | 'secondary' | 'danger' | 'quiet'
   disabled?: boolean
@@ -156,6 +159,8 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
       disabled={disabled || loading}
       onPress={onPress}
       style={({ pressed }) => [
@@ -353,15 +358,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 6,
     paddingHorizontal: 12,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  buttonCompact: { minHeight: 40, alignSelf: 'flex-start' },
-  buttonLabel: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
+  buttonCompact: { minHeight: 44, alignSelf: 'flex-start' },
+  // Nhãn dài (cỡ chữ hệ thống lớn) xuống dòng trong nút thay vì tràn ra ngoài
+  buttonLabel: { flexShrink: 1, textAlign: 'center', fontSize: 14, lineHeight: 20, fontWeight: '700' },
   disabled: { opacity: 0.55 },
-  iconButton: { width: 40, height: 40, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  iconButton: { width: 44, height: 44, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   back: { marginLeft: -8, marginBottom: -4 },
   statusText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   field: { gap: 4 },

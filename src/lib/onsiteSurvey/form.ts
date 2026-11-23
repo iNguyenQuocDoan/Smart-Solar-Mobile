@@ -287,3 +287,46 @@ export function errorCountBySection(errors: OnSiteSurveyErrors) {
   }
   return counts
 }
+
+// ---------- Từng bước ----------
+
+/** Vị trí của phần trong các bước, từ 0 */
+export const sectionIndex = (section: SurveySection) => SURVEY_SECTIONS.findIndex((s) => s.key === section)
+
+/** Phần trước / sau; null ở hai đầu */
+export function adjacentSection(section: SurveySection, step: -1 | 1): SurveySection | null {
+  return SURVEY_SECTIONS[sectionIndex(section) + step]?.key ?? null
+}
+
+const REQUIRED_KEYS = new Set<string>(REQUIRED_FIELDS.map(([field]) => field))
+
+/** Phần có thứ phải có trước khi hoàn thành. Ảnh: ít nhất một ảnh Mái (backend bắt) */
+const REQUIRED_SECTIONS = new Set<SurveySection>([...REQUIRED_FIELDS.map(([f]) => sectionOfField(f)), 'photos'])
+
+export type SectionStatusPart = { tone: 'danger' | 'success' | 'muted'; label: string }
+
+/**
+ * Tình trạng của một phần trong danh sách các bước. `errors` gồm lỗi khi hoàn thành (ô bắt buộc còn trống, giá trị sai)
+ * và lỗi backend trả về; ô bắt buộc tính riêng với ô khác cần sửa. Không có gì thiếu thì "Đủ" hoặc "Không bắt buộc"
+ */
+export function sectionStatus(
+  section: SurveySection,
+  { errors, roofPhotos }: { errors: OnSiteSurveyErrors; roofPhotos: number },
+): SectionStatusPart[] {
+  if (section === 'photos')
+    return [roofPhotos > 0 ? { tone: 'success', label: 'Đủ' } : { tone: 'danger', label: 'Chưa có ảnh mái' }]
+  let required = 0
+  let other = 0
+  for (const key of Object.keys(errors)) {
+    if (!errors[key] || sectionOfField(key) !== section) continue
+    if (REQUIRED_KEYS.has(key)) required++
+    else other++
+  }
+  const parts: SectionStatusPart[] = []
+  if (required) parts.push({ tone: 'danger', label: `Còn ${required} ô bắt buộc` })
+  if (other) parts.push({ tone: 'danger', label: `${other} ô cần sửa` })
+  if (parts.length) return parts
+  return [
+    REQUIRED_SECTIONS.has(section) ? { tone: 'success', label: 'Đủ' } : { tone: 'muted', label: 'Không bắt buộc' },
+  ]
+}

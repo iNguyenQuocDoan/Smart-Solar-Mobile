@@ -17,6 +17,7 @@ import {
 } from '../src/lib/onsiteSurvey/electricalCabinet.ts'
 import { directionLabel, surveyStartOpensAt } from '../src/lib/onsiteSurvey/display.ts'
 import {
+  adjacentSection,
   clearTouchedErrors,
   errorCountBySection,
   firstErrorKey,
@@ -25,6 +26,7 @@ import {
   newObstacleRow,
   obstacleErrorKey,
   sectionOfField,
+  sectionStatus,
   serverOnSiteSurveyErrors,
   toRequest,
   validateOnSiteSurvey,
@@ -227,4 +229,25 @@ test('bắt đầu khảo sát mở từ 2 giờ trước giờ hẹn; hướng 
   assert.equal(surveyStartOpensAt('2026-11-22T09:00:00Z').toISOString(), '2026-11-22T07:00:00.000Z')
   assert.equal(directionLabel(185), 'Nam')
   assert.equal(directionLabel(-45), 'Tây Bắc')
+})
+
+test('từng bước: phần trước / sau, null ở hai đầu', () => {
+  assert.equal(adjacentSection('roof', -1), null)
+  assert.equal(adjacentSection('roof', 1), 'electric')
+  assert.equal(adjacentSection('location', 1), 'photos')
+  assert.equal(adjacentSection('photos', 1), null)
+})
+
+test('tình trạng từng phần: ô bắt buộc, ô cần sửa, đủ, không bắt buộc, ảnh mái', () => {
+  const empty = { ...fullForm(), roofType: '', roofMaterial: '' }
+  const errors = validateOnSiteSurvey(empty, { forCompletion: true })
+  const labels = (section, roofPhotos = 0, e = errors) =>
+    sectionStatus(section, { errors: e, roofPhotos }).map((p) => p.label)
+  assert.deepEqual(labels('roof'), ['Còn 2 ô bắt buộc'])
+  assert.deepEqual(labels('electric'), ['Đủ'])
+  assert.deepEqual(labels('obstacles'), ['Không bắt buộc'])
+  assert.deepEqual(labels('obstacles', 0, { [obstacleErrorKey(0, 'heightM')]: 'Sai' }), ['1 ô cần sửa'])
+  assert.deepEqual(labels('photos'), ['Chưa có ảnh mái'])
+  assert.deepEqual(labels('photos', 2), ['Đủ'])
+  assert.equal(sectionStatus('roof', { errors, roofPhotos: 0 })[0].tone, 'danger')
 })
