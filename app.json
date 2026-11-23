@@ -34,6 +34,14 @@
         {
           "locationWhenInUsePermission": "Smart Solar dùng vị trí của máy để ghi toạ độ công trình khi kỹ thuật viên khảo sát tại chỗ."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Smart Solar dùng camera để kỹ thuật viên chụp mái, tủ điện, vật cản ngay tại công trình. Ảnh chỉ gửi vào biên bản khảo sát.",
+          "photosPermission": "Smart Solar đọc những ảnh bạn chọn để gửi vào biên bản khảo sát tại công trình.",
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {

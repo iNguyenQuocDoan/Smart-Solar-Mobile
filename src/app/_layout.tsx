@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { markOwnAction } from '@/hooks/tabAlert'
 import { isMobileRole } from '@/lib/auth/roles'
+import { bindUploadQueryClient, surveyUploads } from '@/lib/onsiteSurvey/surveyUpload'
 import { AppThemeProvider, useAppTheme } from '@/theme/theme'
 
 function Routes() {
@@ -14,8 +15,13 @@ function Routes() {
   const theme = useAppTheme()
   const queryClient = useQueryClient()
 
+  // Ảnh khảo sát tải xong (kể cả khi đã rời màn) thì cập nhật biên bản trong cache
+  useEffect(() => bindUploadQueryClient(queryClient), [queryClient])
+
   useEffect(() => {
-    if (status === 'anonymous') queryClient.clear()
+    if (status !== 'anonymous') return
+    queryClient.clear()
+    surveyUploads.clear()
   }, [queryClient, status])
 
   if (status === 'loading') {

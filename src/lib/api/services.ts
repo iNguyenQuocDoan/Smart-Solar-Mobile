@@ -13,6 +13,7 @@ import type {
   CustomerRequestDetail,
   CustomerProject,
   EnergyMonitoring,
+  FileView,
   IotLatestReading,
   IotProjectDevice,
   IotReadingHistory,
@@ -24,13 +25,16 @@ import type {
   OnSiteSurveyView,
   OpenAppointment,
   PreferredWindow,
+  PresignedUploadRequest,
   Product,
   ProductPage,
+  RegisterFileRequest,
   ReleaseResult,
   SurveySlots,
   TechnicianAppointment,
   TechnicianJob,
   TechnicianSchedule,
+  UploadUrlView,
 } from '@/lib/api/types'
 import { historySearch, isNoBinding, type HistoryQuery } from '@/lib/iot'
 
@@ -246,4 +250,14 @@ export const onsiteSurveyService = {
     apiGet<OnSiteSurveyAttachmentUrlView>(
       `${survey(appointmentId)}/attachments/${encode(attachmentId)}/url?disposition=inline`,
     ),
+}
+
+// Tệp: backend không nhận nội dung tệp. Xin link PUT ký sẵn, tự PUT lên kho (không kèm token), rồi đăng ký object để backend
+// đọc lại và xác minh. Xem services/fileService.ts của web; luồng tải đầy đủ ở lib/onsiteSurvey/surveyUpload
+export const fileService = {
+  presignedUpload: (body: PresignedUploadRequest) => apiPost<UploadUrlView>('/files/presigned-upload', body),
+  /** `objectKey` phải đúng khoá link PUT đã cấp. Trả trạng thái xác minh */
+  register: (body: RegisterFileRequest) => apiPost<FileView>('/files', body),
+  /** Xác minh lại tệp còn PENDING_VERIFICATION. Tệp đã xong thì trả nguyên */
+  verify: (fileId: string) => apiPost<FileView>(`/files/${encode(fileId)}/verify`),
 }

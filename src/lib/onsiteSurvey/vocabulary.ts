@@ -34,6 +34,12 @@ export const ONSITE_ATTACHMENT_CATEGORIES = [
   { value: 'DOCUMENT', label: 'Giấy tờ' },
 ] as const
 
+/**
+ * Loại nhận tệp PDF (bản vẽ, giấy phép…). Backend nhận PDF cho mọi loại, nhưng PDF xếp vào Mái sẽ được tính là "ảnh mái"
+ * bắt buộc khi hoàn thành, nên các loại ảnh hiện trường chỉ cho chụp / chọn ảnh
+ */
+export const PDF_ATTACHMENT_CATEGORIES: readonly string[] = ['DOCUMENT']
+
 export const ONSITE_OBSTACLE_KINDS = [
   { value: 'WATER_TANK', label: 'Bồn nước' },
   { value: 'CHIMNEY', label: 'Ống khói' },

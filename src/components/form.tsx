@@ -57,6 +57,16 @@ export function FieldRegistryProvider({ registry, children }: PropsWithChildren<
   return <RegistryContext.Provider value={registry}>{children}</RegistryContext.Provider>
 }
 
+/** Vùng không phải ô nhập nhưng cần cuộn tới được (vd. chỗ thêm ảnh mái khi "Chưa có ảnh mái") */
+export function FieldAnchor({ name, children }: PropsWithChildren<{ name: string }>) {
+  const registry = useContext(RegistryContext)
+  return (
+    <View ref={registry ? (view) => registry.register(name, view) : undefined} collapsable={false}>
+      {children}
+    </View>
+  )
+}
+
 // ---------- Khung một ô ----------
 
 export function FormField({

@@ -20,6 +20,15 @@ export async function saveSurveyDraft(draft: SurveyDraft) {
   }
 }
 
+/**
+ * Chính máy này vừa thêm / xoá ảnh (backend tăng `revision` nhưng số đo không đổi): nháp đang sửa tiếp bản ngay trước đó
+ * thì nâng theo, để mở lại màn không bị hỏi nhầm "bản trên hệ thống đã đổi ở nơi khác"
+ */
+export async function advanceSurveyDraftRevision(appointmentId: string, revision: number) {
+  const draft = await loadSurveyDraft(appointmentId)
+  if (draft && draft.revision === revision - 1) await saveSurveyDraft({ ...draft, revision })
+}
+
 export async function clearSurveyDraft(appointmentId: string) {
   try {
     await AsyncStorage.removeItem(draftStorageKey(appointmentId))

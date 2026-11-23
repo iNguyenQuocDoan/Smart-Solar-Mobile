@@ -15,7 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { ActionBar, FieldRegistryProvider, Note, useFieldScroller } from '@/components/form'
 import { BomSection } from '@/components/survey/BomSection'
-import { PhotosSection } from '@/components/survey/PhotosSection'
+import { PhotosSection, ROOF_PHOTO_ANCHOR, RoofPhotoCapture } from '@/components/survey/PhotosSection'
 import { SectionSheet, StepHeader } from '@/components/survey/SectionStepper'
 import { StartSurvey } from '@/components/survey/StartSurvey'
 import { SurveySummary } from '@/components/survey/SurveySummary'
@@ -29,13 +29,16 @@ import {
 } from '@/components/survey/SurveySections'
 import { BackButton, Button, QueryState, SCREEN_PADDING, StatusText } from '@/components/ui'
 import { useTechJob } from '@/hooks/queries'
-import { useCatalog, useCompleteSurvey, useOnsiteSurvey, useSaveSurvey } from '@/hooks/techJob'
+import { useCatalog, useCompleteSurvey, useOnsiteSurvey, useSaveSurvey, useSurveyUploads } from '@/hooks/techJob'
 import { ApiError, isStaleRevisionError } from '@/lib/api/errors'
+import { onsiteSurveyService } from '@/lib/api/services'
 import type { OnSiteSurveyView, TechnicianJob } from '@/lib/api/types'
 import { clearSurveyDraft, loadSurveyDraft, saveSurveyDraft } from '@/lib/draftStorage'
 import { formatMoment } from '@/lib/format'
 import { BOM_ERROR_KEY, FIELD_ERROR_CODES, unitsOf } from '@/lib/onsiteSurvey/billOfMaterials'
 import { onSiteSurveyStatusMeta } from '@/lib/onsiteSurvey/display'
+import { recoverInterruptedPhotos } from '@/lib/onsiteSurvey/pickers'
+import { onOwnAttachmentChange } from '@/lib/onsiteSurvey/surveyUpload'
 import { draftChoice, type SurveyDraft } from '@/lib/onsiteSurvey/draft'
 import {
   SURVEY_SECTIONS,
@@ -57,7 +60,8 @@ import { useAppTheme } from '@/theme/theme'
 
 // Khảo sát tại công trình trên điện thoại, theo luật của backend (OnSiteSurveyHandlers), như OnSiteSurveyPanel của web:
 // 1. "Bắt đầu khảo sát" khi tới nơi (sớm nhất 2 giờ trước giờ hẹn).
-// 2. Nhập số đo theo từng bước (một phần một màn, "Quay lại" / "Tiếp"), thêm ảnh; lưu bao nhiêu lần cũng được. Số đo tự giữ trên máy (nháp) để mất mạng hay tắt app
+// 2. Nhập số đo theo từng bước (một phần một màn, "Quay lại" / "Tiếp"), chụp / chọn ảnh; lưu bao nhiêu lần cũng được.
+//    Ảnh tải lần lượt ở hàng đợi riêng, trong lúc tải vẫn nhập và chuyển phần được. Số đo tự giữ trên máy (nháp) để mất mạng hay tắt app
 //    không mất; bản trên máy khác bản trên hệ thống thì báo "Chưa lưu lên hệ thống".
 // 3. "Hoàn thành khảo sát": đủ ô bắt buộc và ít nhất một ảnh Mái. Sau đó chỉ sửa bằng bản bổ sung có lý do.
 // Mọi lệnh ghi gửi `revision` đang sửa; biên bản đổi ở nơi khác (409) thì tải lại và hỏi người dùng, không ghi đè im lặng
@@ -135,7 +139,7 @@ function CompletedSurvey({ survey }: { job: TechnicianJob; survey: OnSiteSurveyV
         Đã hoàn thành lúc {formatMoment(survey.completedAt)}. Muốn sửa thì gửi bổ sung biên bản kèm lý do.
       </Note>
       <SurveySummary survey={survey} products={catalog.data?.items ?? undefined} />
-      <PhotosSection appointmentId={survey.appointmentId} attachments={survey.attachments} disabled />
+      <PhotosSection appointmentId={survey.appointmentId} attachments={survey.attachments} />
     </View>
   )
 }
@@ -163,9 +167,12 @@ function SurveyEditor({
   const save = useSaveSurvey(appointmentId)
   const complete = useCompleteSurvey(appointmentId)
   const catalog = useCatalog()
+  const uploads = useSurveyUploads(appointmentId)
   const [form, setForm] = useState<OnSiteSurveyForm>(() => formFromView(survey))
   /** `revision` của bản trên hệ thống mà form đang sửa tiếp; lệnh lưu gửi đúng số này */
   const [baseRevision, setBaseRevision] = useState(survey.revision)
+  /** Số đo của bản trên hệ thống mà form đang sửa tiếp, để biết 409 có phải chỉ do ảnh đổi hay không */
+  const baseView = useRef(survey)
   const [draft, setDraft] = useState<DraftState>({ kind: 'loading' })
   const [errors, setErrors] = useState<OnSiteSurveyErrors>({})
   const [actionError, setActionError] = useState<string | null>(null)
@@ -173,6 +180,7 @@ function SurveyEditor({
   const [section, setSection] = useState<SurveySection>('roof')
   const [savedAt, setSavedAt] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [recoveredCount, setRecoveredCount] = useState(0)
   const scrollRef = useRef<ScrollView>(null)
   const contentRef = useRef<View>(null)
   const pendingScroll = useRef<string | null>(null)
@@ -183,6 +191,9 @@ function SurveyEditor({
   const busy = save.isPending || complete.isPending
   const blocked = stale || draft.kind === 'conflict' || draft.kind === 'loading'
   const roofPhotos = survey.attachments.filter((a) => a.category === 'ROOF').length
+  const roofUploading = uploads.items.some((i) => i.category === 'ROOF' && i.status !== 'failed')
+  const uploading = uploads.items.filter((i) => i.status !== 'failed').length
+  const uploadFailed = uploads.items.length - uploading
   const completion = validateOnSiteSurvey(form, { forCompletion: true, units })
   // Bảng vật tư không bắt buộc: lỗi của nó không tính là ô bắt buộc còn thiếu
   const missing = Object.keys(completion).filter((key) => !key.startsWith(BOM_ERROR_KEY))
@@ -225,6 +236,32 @@ function SurveyEditor({
     return () => clearTimeout(timer)
   }, [form, survey, baseRevision, draft.kind, appointmentId])
 
+  // Chính máy này thêm / xoá ảnh làm `revision` tăng 1 mà số đo không đổi: đang sửa tiếp bản ngay trước đó thì nâng theo,
+  // để lần lưu sau không bị coi là sửa trên bản cũ. Bản gốc cũ hơn (đã đổi ở nơi khác) thì giữ để vẫn phát hiện được
+  useEffect(
+    () =>
+      onOwnAttachmentChange((view) => {
+        if (view.appointmentId !== appointmentId) return
+        setBaseRevision((current) => (current === view.revision - 1 ? view.revision : current))
+      }),
+    [appointmentId],
+  )
+
+  // App bị Android tắt trong lúc mở camera / trình chọn ảnh của biên bản này: lấy lại ảnh vừa chụp rồi tải tiếp
+  useEffect(() => {
+    let alive = true
+    void recoverInterruptedPhotos(appointmentId).then((recovered) => {
+      if (!alive || !recovered) return
+      uploads.add(recovered.category, recovered.sources)
+      setRecoveredCount(recovered.sources.length)
+    })
+    return () => {
+      alive = false
+    }
+    // Chỉ một lần khi mở màn
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appointmentId])
+
   // Sau khi chuyển phần, cuộn tới ô cần sửa (ô chỉ đo được vị trí khi phần của nó đã dựng)
   useEffect(() => {
     const target = pendingScroll.current
@@ -262,7 +299,7 @@ function SurveyEditor({
   function goToMissing() {
     const first = firstErrorKey(Object.fromEntries(missing.map((k) => [k, completion[k]])))
     if (first) goToField(first)
-    else if (roofPhotos === 0) goToSection('photos')
+    else if (roofPhotos === 0) goToSection('photos', ROOF_PHOTO_ANCHOR)
   }
 
   function change(patch: Partial<OnSiteSurveyForm>) {
@@ -296,13 +333,29 @@ function SurveyEditor({
       showErrors(found, 'Sửa các ô được đánh dấu rồi lưu lại.')
       return null
     }
-    try {
-      const saved = await save.mutateAsync(toRequest(form, baseRevision))
-      setBaseRevision(saved.revision)
-      setSavedAt(saved.updatedAt)
+    const saved = async (view: OnSiteSurveyView) => {
+      baseView.current = view
+      setBaseRevision(view.revision)
+      setSavedAt(view.updatedAt)
       setDraft({ kind: 'none' })
-      return saved
+      return view
+    }
+    try {
+      return await saved(await save.mutateAsync(toRequest(form, baseRevision)))
     } catch (e) {
+      // 409 mà số đo trên hệ thống vẫn như lúc bắt đầu sửa: chỉ ảnh đổi (thường là ảnh đang tải xong giữa chừng), lưu lại
+      // trên bản mới. Số đo đã đổi ở nơi khác thì để người dùng chọn như cũ
+      if (isStaleRevisionError(e)) {
+        const latest = await onsiteSurveyService.get(appointmentId).catch(() => null)
+        if (latest?.status === 'IN_PROGRESS' && !formDiffers(formFromView(baseView.current), latest)) {
+          try {
+            return await saved(await save.mutateAsync(toRequest(form, latest.revision)))
+          } catch (retryError) {
+            handleError(retryError)
+            return null
+          }
+        }
+      }
       handleError(e)
       return null
     }
@@ -320,14 +373,20 @@ function SurveyEditor({
       showErrors(found, 'Còn ô chưa điền hoặc chưa đúng. Sửa các ô được đánh dấu rồi hoàn thành lại.')
       return
     }
+    if (uploading > 0) {
+      setActionError(`Còn ${uploading} tệp đang tải. Chờ tải xong rồi hoàn thành.`)
+      return
+    }
     if (roofPhotos === 0) {
       setActionError('Cần ít nhất một ảnh loại Mái trước khi hoàn thành.')
-      goToSection('photos')
+      goToSection('photos', ROOF_PHOTO_ANCHOR)
       return
     }
     Alert.alert(
       'Hoàn thành khảo sát?',
-      `${dirty ? 'Phần chưa lưu sẽ được lưu trước. ' : ''}Kết quả dùng để lập báo giá; lịch hẹn và yêu cầu chuyển sang đã khảo sát. Hoàn thành rồi thì muốn sửa phải gửi bổ sung kèm lý do.`,
+      `${dirty ? 'Phần chưa lưu sẽ được lưu trước. ' : ''}${
+        uploadFailed ? `${uploadFailed} tệp chưa tải được sẽ không có trong biên bản. ` : ''
+      }Kết quả dùng để lập báo giá; lịch hẹn và yêu cầu chuyển sang đã khảo sát. Hoàn thành rồi thì muốn sửa phải gửi bổ sung kèm lý do.`,
       [
         { text: 'Xem lại', style: 'cancel' },
         { text: 'Hoàn thành', onPress: () => void confirmComplete() },
@@ -350,6 +409,7 @@ function SurveyEditor({
   /** Bỏ phần đang nhập, lấy bản mới nhất trên hệ thống */
   function takeServer() {
     setForm(formFromView(survey))
+    baseView.current = survey
     setBaseRevision(survey.revision)
     setErrors({})
     setActionError(null)
@@ -361,6 +421,7 @@ function SurveyEditor({
   /** Giữ phần đang nhập (hoặc nháp trên máy); lần lưu sau ghi đè bản trên hệ thống vì người dùng đã chọn vậy */
   function keepMine(next?: OnSiteSurveyForm) {
     if (next) setForm(next)
+    baseView.current = survey
     setBaseRevision(survey.revision)
     setActionError(null)
     setStale(false)
@@ -379,7 +440,17 @@ function SurveyEditor({
     const props = { value: form, errors, onChange: change, disabled: busy || blocked }
     switch (section) {
       case 'roof':
-        return <RoofSection {...props} declared={declaredOf(job)} />
+        return (
+          <>
+            <RoofSection {...props} declared={declaredOf(job)} />
+            <RoofPhotoCapture
+              appointmentId={appointmentId}
+              attachments={survey.attachments}
+              uploads={uploads}
+              disabled={busy}
+            />
+          </>
+        )
       case 'electric':
         return <ElectricSection {...props} />
       case 'plan':
@@ -400,7 +471,14 @@ function SurveyEditor({
       case 'location':
         return <LocationSection {...props} />
       case 'photos':
-        return <PhotosSection appointmentId={appointmentId} attachments={survey.attachments} disabled={busy} />
+        return (
+          <PhotosSection
+            appointmentId={appointmentId}
+            attachments={survey.attachments}
+            uploads={uploads}
+            disabled={busy}
+          />
+        )
     }
   }
 
@@ -450,6 +528,11 @@ function SurveyEditor({
                 </View>
               </View>
             ) : null}
+            {recoveredCount ? (
+              <Note tone="success">
+                Đã lấy lại {recoveredCount} ảnh vừa chụp trước khi app bị tắt. Ảnh đang được tải lên.
+              </Note>
+            ) : null}
             {section === 'roof' ? (
               <Note>
                 Bắt đầu lúc {formatMoment(survey.startedAt)}. Ô có dấu * phải có trước khi hoàn thành; lưu được khi chưa
@@ -471,9 +554,17 @@ function SurveyEditor({
             <Text style={[styles.summaryText, { color: missing.length ? theme.danger : theme.success }]}>
               {missing.length ? `Còn ${missing.length} ô bắt buộc` : 'Đủ ô bắt buộc'}
             </Text>
-            <Text style={[styles.summaryText, { color: roofPhotos ? theme.success : theme.danger }]}>
-              {roofPhotos ? `${roofPhotos} ảnh mái` : 'Chưa có ảnh mái'}
+            <Text
+              style={[
+                styles.summaryText,
+                { color: roofPhotos ? theme.success : roofUploading ? theme.warning : theme.danger },
+              ]}
+            >
+              {roofPhotos ? `${roofPhotos} ảnh mái` : roofUploading ? 'Ảnh mái đang tải' : 'Chưa có ảnh mái'}
             </Text>
+            {uploading ? (
+              <Text style={[styles.summaryText, { color: theme.warning }]}>Đang tải {uploading} tệp</Text>
+            ) : null}
             {incomplete ? (
               <View style={styles.summaryLink}>
                 <Text style={[styles.summaryText, { color: theme.brandText }]}>Tới ô thiếu</Text>
