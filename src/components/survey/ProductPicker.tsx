@@ -142,7 +142,7 @@ export function ProductPicker({
             const taken = Boolean(item.id && takenIds.includes(item.id))
             const detail = [productTypeLabel(item.productType), item.brand, item.model, item.sku]
               .filter(Boolean)
-              .join(' · ')
+              .join(', ')
             return (
               <Pressable
                 accessibilityRole="button"

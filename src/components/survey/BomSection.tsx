@@ -138,7 +138,7 @@ function BomRows({
         const name =
           product?.name ?? (row.productId ? 'Sản phẩm không còn trong danh mục đang bán' : 'Chưa chọn sản phẩm')
         const detail = product
-          ? [productTypeLabel(product.productType), product.brand, product.sku].filter(Boolean).join(' · ')
+          ? [productTypeLabel(product.productType), product.brand, product.sku].filter(Boolean).join(', ')
           : null
         return (
           <View key={row.key} style={[styles.row, { borderBottomColor: theme.border }]}>

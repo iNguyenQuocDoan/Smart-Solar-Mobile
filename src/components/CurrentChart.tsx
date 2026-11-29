@@ -10,8 +10,6 @@ const HEIGHT = 180
 const AXIS_WIDTH = 64
 const LINE = 2
 const DOT = 6
-/** Ít điểm thì vẽ cả chấm để thấy từng số đo */
-const DOTS_UNTIL = 60
 
 export function CurrentChart({ points, maxGapMs }: { points: ChartPoint[]; maxGapMs: number }) {
   const theme = useAppTheme()
@@ -26,7 +24,6 @@ export function CurrentChart({ points, maxGapMs }: { points: ChartPoint[]; maxGa
   const x = (at: number) => (span === 0 ? plotWidth / 2 : ((at - first.at) / span) * plotWidth)
   const y = (amps: number) => ((max - amps) / (max - min)) * HEIGHT
   const runs = chartRuns(points, maxGapMs)
-  const showDots = points.length <= DOTS_UNTIL
 
   const low = Math.min(...points.map((p) => p.currentAmps))
   const high = Math.max(...points.map((p) => p.currentAmps))
@@ -60,7 +57,7 @@ export function CurrentChart({ points, maxGapMs }: { points: ChartPoint[]; maxGa
                       color={theme.chart}
                     />
                   ))}
-                  {run.length === 1 || showDots
+                  {run.length === 1
                     ? run.map((p) => (
                         <View
                           key={`dot-${p.readingId}`}

@@ -42,7 +42,6 @@ export function NotificationsScreen() {
               onPress={linked || isUnread ? () => open(n) : undefined}
               accessibilityLabel={`${label}, ${formatMoment(n.createdAt)}${isUnread ? ', chưa đọc' : ''}`}
             >
-              <View style={[styles.dot, isUnread && { backgroundColor: theme.info }]} />
               <View style={styles.copy}>
                 <Text style={[styles.title, { color: theme.text }, isUnread && styles.unread]}>{label}</Text>
                 <Text style={[styles.time, { color: theme.textMuted }]}>{formatMoment(n.createdAt)}</Text>
@@ -60,7 +59,5 @@ const styles = StyleSheet.create({
   copy: { flex: 1, gap: 2 },
   title: { fontSize: 15, lineHeight: 21, fontWeight: '400' },
   unread: { fontWeight: '700' },
-  // Chấm xanh là chưa đọc; dòng đã đọc vẫn chừa chỗ để chữ thẳng hàng
-  dot: { width: 8, height: 8, borderRadius: 4 },
   time: { fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
 })
