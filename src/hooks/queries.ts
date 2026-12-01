@@ -9,6 +9,7 @@ import {
   technicianService,
 } from '@/lib/api/services'
 import type {
+  ContractedEquipment,
   CustomerDispatch,
   CustomerNotification,
   CustomerProject,
@@ -35,6 +36,7 @@ export const keys = {
   techJob: (id: string) => ['technician-job', id] as const,
   installations: ['technician-installations'] as const,
   installation: (id: string) => ['technician-installations', id] as const,
+  contracted: (id: string) => ['technician-installations', id, 'contracted'] as const,
   products: (search: string) => ['products', search] as const,
   product: (id: string) => ['products', 'detail', id] as const,
   communes: ['communes', '79'] as const,
@@ -304,6 +306,24 @@ export function useInstallationWrite<V>(id: string, write: (vars: V) => Promise<
     mutationFn: write,
     onSuccess: (view) => client.setQueryData(keys.installation(id), view),
     onSettled: () => client.invalidateQueries({ queryKey: keys.installations }),
+  })
+}
+
+/** Hợp đồng so với thực tế: thiết bị đã lắp và vật tư đã dùng */
+export function useContractedEquipment(id: string) {
+  return useQuery({ queryKey: keys.contracted(id), queryFn: () => techInstallationService.contracted(id) })
+}
+
+/** Lệnh vật tư trả về bảng hợp đồng / thực tế: đặt vào cache, chi tiết công trình đổi revision nên tải lại; lỗi thì tải lại cả hai */
+export function useMaterialWrite<V>(id: string, write: (vars: V) => Promise<ContractedEquipment>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
+    onSuccess: (view) => {
+      client.setQueryData(keys.contracted(id), view)
+      void client.invalidateQueries({ queryKey: keys.installation(id), exact: true })
+    },
+    onError: () => void client.invalidateQueries({ queryKey: keys.installation(id) }),
   })
 }
 

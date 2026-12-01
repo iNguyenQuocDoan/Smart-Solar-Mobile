@@ -1,6 +1,7 @@
 import { ApiError, apiDelete, apiGet, apiPost, apiPut } from '@/lib/api/client'
 import { uploadImage, type PickedImage } from '@/lib/api/files'
 import type {
+  ContractedEquipment,
   AcceptResult,
   AuthTokens,
   AssessmentObstacle,
@@ -276,9 +277,26 @@ export const techInstallationService = {
   },
   photoUrl: (id: string, evidenceId: string) =>
     apiGet<SignedFileUrl>(`${installationPath(id)}/evidence/${encode(evidenceId)}/url?disposition=inline`),
-  /** Không xoá được thiết bị đã ghi */
-  addAssets: (id: string, assets: unknown[]) =>
-    apiPost<InstallationProject>(`${installationPath(id)}/assets`, { assets }),
+  /** `key`: Idempotency-Key của một lần bấm ghi; gửi lại đúng key + thân lệnh khi lỗi mạng thì không ghi trùng */
+  addAssets: (id: string, assets: unknown[], key: string) =>
+    apiPost<InstallationProject>(`${installationPath(id)}/assets`, { assets }, { 'Idempotency-Key': key }),
+  /** Sửa một dòng ghi nhầm: gửi đủ giá trị mới, không gửi bảo hành */
+  correctAsset: (id: string, assetId: string, body: unknown) =>
+    apiPut<InstallationProject>(`${installationPath(id)}/assets/${encode(assetId)}`, body),
+  removeAsset: (id: string, assetId: string, revision: number, reason: string) =>
+    apiDelete<InstallationProject>(
+      `${installationPath(id)}/assets/${encode(assetId)}?revision=${revision}&reason=${encodeURIComponent(reason)}`,
+    ),
+  /** Hợp đồng so với thực tế; tải không ghi gì */
+  contracted: (id: string) => apiGet<ContractedEquipment>(`${installationPath(id)}/contracted-equipment`),
+  recordMaterial: (id: string, body: { revision: number; productId: string; quantity: number; note: string | null }) =>
+    apiPost<ContractedEquipment>(`${installationPath(id)}/materials`, body),
+  correctMaterial: (id: string, usageId: string, body: { revision: number; quantity: number; reason: string }) =>
+    apiPut<ContractedEquipment>(`${installationPath(id)}/materials/${encode(usageId)}`, body),
+  removeMaterial: (id: string, usageId: string, revision: number, reason: string) =>
+    apiDelete<ContractedEquipment>(
+      `${installationPath(id)}/materials/${encode(usageId)}?revision=${revision}&reason=${encodeURIComponent(reason)}`,
+    ),
   /** Cần ảnh của lượt hiện tại, tấm pin và inverter; xong thì chờ quản lý nghiệm thu */
   report: (id: string, revision: number, completionReport: string) =>
     apiPost<InstallationProject>(`${installationPath(id)}/completion-report`, {

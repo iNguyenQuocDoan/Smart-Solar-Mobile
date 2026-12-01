@@ -158,6 +158,18 @@ const messages: Record<string, string> = {
   INSTALLATION_ASSET_QUANTITY_VALIDATION_FAILED: 'Số lượng chưa hợp lệ: ghi từ 1 đến 10.000 thiết bị.',
   INSTALLATION_SUBSTITUTION_APPROVAL_REQUIRED:
     'Thiết bị đã ghi khác hợp đồng. Chờ quản lý duyệt thay đổi rồi mới gửi được báo cáo hoàn thành.',
+  INSTALLATION_ASSET_NOT_FOUND: 'Dòng thiết bị này không còn (có thể đã xoá). Đã tải lại.',
+  INSTALLATION_ASSET_UNCHANGED: 'Thông tin không đổi so với lúc ghi.',
+  INSTALLATION_ASSET_PROTECTED: 'Thiết bị này đã có bảo hành hoặc lịch sử sau bán nên không sửa, xoá được.',
+  INSTALLATION_REWORK_SCHEDULE_REQUIRED: 'Chờ quản lý xếp lịch sửa lại rồi mới sửa được.',
+  INSTALLATION_IDEMPOTENCY_KEY_REUSED: 'Lần lưu này trùng với một lần lưu khác. Bấm ghi lại một lần nữa.',
+  INSTALLATION_IDEMPOTENCY_KEY_VALIDATION_FAILED: 'Không ghi được thiết bị. Mở lại màn này rồi thử lại.',
+  INSTALLATION_MATERIAL_QUANTITY_VALIDATION_FAILED: 'Số lượng vật tư chưa hợp lệ: từ 0 đến 1.000.000, tối đa 3 số lẻ.',
+  INSTALLATION_MATERIAL_PRODUCT_VALIDATION_FAILED:
+    'Sản phẩm này không ghi như vật tư được (dịch vụ, hoặc thiết bị cần ghi ở mục Thiết bị đã lắp).',
+  INSTALLATION_MATERIAL_ALREADY_RECORDED: 'Vật tư này đã có số ghi trước đó. Ghi lý do để sửa số.',
+  INSTALLATION_MATERIAL_UNCHANGED: 'Số lượng không đổi so với lúc ghi.',
+  INSTALLATION_MATERIAL_NOT_FOUND: 'Bản ghi vật tư này không còn (có thể đã bỏ). Đã tải lại.',
 }
 
 const statusMessages: Record<number, string> = {

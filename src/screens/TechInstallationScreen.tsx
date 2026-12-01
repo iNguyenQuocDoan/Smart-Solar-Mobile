@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Alert, Linking, StyleSheet, Text, View } from 'react-native'
+import { ContractedEquipment } from '@/components/ContractedEquipment'
 import { PhotoButtons, PhotoGrid, pickPhotos } from '@/components/Photos'
 import {
   BackButton,
@@ -40,6 +41,7 @@ import {
   type AssetLot,
   type AssetLotErrors,
 } from '@/lib/techInstallation'
+import { keyForAttempt, newIdempotencyKey } from '@/lib/materials'
 import { useAppTheme } from '@/theme/theme'
 
 // Một công trình lắp đặt được giao: nhận / từ chối, bắt đầu, chụp ảnh, ghi thiết bị đã lắp theo lô, gửi báo cáo hoàn thành để
@@ -87,6 +89,7 @@ export function TechInstallationScreen() {
           ) : null}
           {showsWork(view) ? <InstallationPhotos view={view} /> : null}
           {showsWork(view) ? <InstalledAssets view={view} /> : null}
+          {showsWork(view) ? <ContractedEquipment view={view} /> : null}
           {canWork(view) || view.acceptances.length > 0 ? <CompletionReport view={view} /> : null}
           {view.site ? (
             <Panel>
@@ -322,13 +325,16 @@ function InstalledAssets({ view }: { view: InstallationProject }) {
   )
 }
 
-// Ghi một lô: loại, sản phẩm danh mục (thiết bị trong hợp đồng lên đầu), số lượng, bảo hành. Ghi rồi không xoá được nên hỏi lại
+// Ghi một lô: loại, sản phẩm danh mục (thiết bị trong hợp đồng lên đầu), số lượng, bảo hành. Ghi nhầm thì sửa / xoá ở khối
+// "Hợp đồng và thực tế"
 function AssetLotForm({ view, onClose }: { view: InstallationProject; onClose: () => void }) {
   const theme = useAppTheme()
   const products = useProducts('')
-  const save = useInstallationWrite(view.projectId, (assets: unknown[]) =>
-    techInstallationService.addAssets(view.projectId, assets),
+  const save = useInstallationWrite(view.projectId, ({ assets, key }: { assets: unknown[]; key: string }) =>
+    techInstallationService.addAssets(view.projectId, assets, key),
   )
+  // Một khoá cho một lần bấm ghi; lỗi mạng mà ghi lại đúng lô đó thì dùng lại khoá, backend không ghi trùng
+  const attempt = useRef<{ key: string; body: string } | null>(null)
   const [lot, setLot] = useState<AssetLot>(emptyLot)
   const [errors, setErrors] = useState<AssetLotErrors>({})
   const [error, setError] = useState('')
@@ -345,24 +351,27 @@ function AssetLotForm({ view, onClose }: { view: InstallationProject; onClose: (
   function askSave() {
     const found = validateLot(lot)
     if (Object.keys(found).length > 0 || !product) return setErrors(found)
-    Alert.alert(
-      'Ghi lô thiết bị này?',
-      `${product.name}: ${lot.quantity} ${product.unit || 'thiết bị'}. Thiết bị đã ghi không xoá được.`,
-      [
-        { text: 'Xem lại', style: 'cancel' },
-        {
-          text: 'Ghi thiết bị',
-          onPress: () =>
-            save
-              .mutateAsync([lotRequest(lot, product)])
-              .then(() => {
-                setLot(emptyLot())
-                onClose()
-              })
-              .catch((e: unknown) => setError(errorText(e))),
+    Alert.alert('Ghi lô thiết bị này?', `${product.name}: ${lot.quantity} ${product.unit || 'thiết bị'}.`, [
+      { text: 'Xem lại', style: 'cancel' },
+      {
+        text: 'Ghi thiết bị',
+        onPress: () => {
+          const assets = [lotRequest(lot, product)]
+          attempt.current = keyForAttempt(attempt.current, JSON.stringify(assets), newIdempotencyKey)
+          save
+            .mutateAsync({ assets, key: attempt.current.key })
+            .then(() => {
+              attempt.current = null
+              setLot(emptyLot())
+              onClose()
+            })
+            .catch((e: unknown) => {
+              if ((e as { code?: string }).code === 'INSTALLATION_IDEMPOTENCY_KEY_REUSED') attempt.current = null
+              setError(errorText(e))
+            })
         },
-      ],
-    )
+      },
+    ])
   }
 
   return (

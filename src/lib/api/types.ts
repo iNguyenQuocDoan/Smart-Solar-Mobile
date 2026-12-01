@@ -694,6 +694,47 @@ export type StoredFile = {
   rejectionReason: string | null
 }
 
+/** Một sản phẩm của báo giá đã ký so với thực tế. EQUIPMENT: thiết bị đã lắp; MATERIAL: vật tư đã dùng (null là chưa ghi) */
+export type ContractedItem = {
+  productId: string
+  name: string
+  brand: string | null
+  model: string | null
+  productType: string
+  unit: string
+  contractedQuantity: number
+  /** EQUIPMENT | MATERIAL */
+  trackingKind: string
+  actualQuantity: number | null
+  quantityDifference: number | null
+  /** Chỉ tấm pin, inverter: lệch thì cần quản lý duyệt */
+  approvalRelevant: boolean
+  materialUsageId: string | null
+}
+
+/** GET .../contracted-equipment và kết quả của lệnh ghi vật tư. `modifyBlockedReason`: mã lỗi một lệnh ghi sẽ nhận lúc này */
+export type ContractedEquipment = {
+  projectId: string
+  contractNumber: string
+  quoteNumber: string
+  quotationVersion: number
+  revision: number
+  canModifyAssets: boolean
+  modifyBlockedReason: string | null
+  items: ContractedItem[]
+  uncontracted: {
+    productId: string | null
+    assetType: string
+    manufacturer: string
+    model: string
+    installedQuantity: number
+    assetIds: string[]
+  }[]
+  excludedLines: { lineNumber: number; name: string; unit: string; quantity: number; reason: string }[]
+  uncontractedMaterials?:
+    { materialUsageId: string; productId: string; name: string; unit: string; actualQuantity: number }[] | null
+}
+
 /** Công trình lắp đặt theo góc nhìn kỹ thuật viên phụ trách; mọi thao tác trả lại bản mới */
 export type InstallationProject = {
   projectId: string
