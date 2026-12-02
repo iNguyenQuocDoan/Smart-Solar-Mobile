@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   installationGroup,
+  installationStepText,
   lotRequest,
   missingAssetTypes,
   needsAction,
@@ -54,6 +55,30 @@ test('việc tiếp theo: nhận việc quá hạn, sửa lại kèm lý do', ()
   )
   assert.match(rework.text, /thiếu ảnh tủ điện/)
   assert.match(rework.text, /lượt 2/)
+})
+
+test('bước Lắp đặt: trả lời phân công, bắt đầu, đang làm, chờ nghiệm thu, xong', () => {
+  const scheduled = { ...base, status: 'SCHEDULED', startedAt: null }
+  const answer = installationStepText({ ...scheduled, myAssignmentStatus: 'PENDING' })
+  assert.equal(answer.action, 'Trả lời phân công')
+  assert.equal(answer.primary, true)
+  const ready = installationStepText({ ...scheduled, canStart: true })
+  assert.match(ready.detail, /Bắt đầu lắp đặt/)
+  assert.deepEqual([ready.action, ready.primary, ready.done], ['Mở công trình', true, false])
+  const early = installationStepText({ ...scheduled, startBlockedReason: 'INSTALLATION_TOO_EARLY_TO_START' })
+  assert.match(early.detail, /^Lắp đặt từ Thứ Sáu, 20\/11\/2026/)
+  assert.equal(early.primary, false)
+  const expired = installationStepText({ ...scheduled, startBlockedReason: 'INSTALLATION_SCHEDULE_EXPIRED' })
+  assert.match(expired.detail, /hết khung giờ/)
+  assert.match(installationStepText(base).detail, /^Đang lắp đặt từ 20\/11 08:10/)
+  const waiting = installationStepText({
+    ...base,
+    status: 'PENDING_CUSTOMER_ACCEPTANCE',
+    acceptanceRequestedAt: '2026-11-21T16:00:00+07:00',
+  })
+  assert.deepEqual([waiting.action, waiting.primary], ['Xem công trình', false])
+  const done = installationStepText({ ...base, status: 'COMPLETED', completedAt: '2026-11-22T09:00:00+07:00' })
+  assert.deepEqual([done.detail, done.done], ['Khách đã nghiệm thu lúc 22/11 09:00.', true])
 })
 
 test('lô thiết bị: chọn sản phẩm đúng loại, số lượng nguyên, hãng và model lấy từ danh mục', () => {

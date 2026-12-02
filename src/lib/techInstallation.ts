@@ -1,5 +1,6 @@
 import type { InstallationProject, Product } from '@/lib/api/types'
 import type { Tone } from '@/lib/status'
+import { dateOf, formatDay, formatMoment } from './format.ts'
 
 // Công trình lắp đặt theo góc nhìn kỹ thuật viên phụ trách (phần của khách ở lib/installation.ts). Điều kiện bám kiểm tra của backend (RegisterAssetsAsync, ...),
 // giống web: nhận / từ chối cần phân công PENDING; bắt đầu, ảnh, thiết bị, báo cáo cần phân công ACCEPTED
@@ -119,6 +120,51 @@ export function nextStep(v: View, now: number): { text: string; tone: Tone } {
     }
   }
   return { text: '', tone: 'neutral' }
+}
+
+export type InstallationStep = { detail: string; done: boolean; action: string; primary: boolean }
+
+/** Bước "Lắp đặt" trong các bước tại công trình. Lịch thi công được xác nhận thì backend lập dự án và phân công kỹ thuật viên đã hẹn;
+ * bắt đầu, ảnh, thiết bị, báo cáo làm ở màn công trình. `primary` khi đang đến lượt mình làm */
+export function installationStepText(v: View): InstallationStep {
+  const open = (detail: string, primary: boolean): InstallationStep => ({ detail, done: false, action: 'Mở công trình', primary })
+  if (awaitsAnswer(v))
+    return {
+      detail: `Được giao lắp đặt ${formatMoment(v.startsAt)} đến ${formatMoment(v.endsAt)}. Nhận hoặc từ chối việc.`,
+      done: false,
+      action: 'Trả lời phân công',
+      primary: true,
+    }
+  switch (v.status) {
+    case 'SCHEDULED':
+      if (v.canStart) return open('Tới công trình thì bấm "Bắt đầu lắp đặt".', true)
+      if (v.startBlockedReason === 'INSTALLATION_TOO_EARLY_TO_START')
+        return open(`Lắp đặt từ ${formatDay(dateOf(v.startsAt))}. Tới ngày thì bấm "Bắt đầu lắp đặt".`, false)
+      return open(startBlockedText(v.startBlockedReason) ?? 'Chưa bắt đầu được.', false)
+    case 'IN_PROGRESS':
+      return open(
+        `Đang lắp đặt từ ${formatMoment(v.startedAt)}. Thêm ảnh, ghi thiết bị rồi gửi báo cáo hoàn thành.`,
+        true,
+      )
+    case 'REWORK_REQUIRED':
+      return open(nextStep(v, 0).text, true)
+    case 'PENDING_CUSTOMER_ACCEPTANCE':
+      return {
+        detail: `Đã gửi báo cáo lúc ${formatMoment(v.acceptanceRequestedAt)}, chờ khách nghiệm thu.`,
+        done: false,
+        action: 'Xem công trình',
+        primary: false,
+      }
+    case 'COMPLETED':
+      return {
+        detail: `Khách đã nghiệm thu${v.completedAt ? ` lúc ${formatMoment(v.completedAt)}` : ''}.`,
+        done: true,
+        action: 'Xem công trình',
+        primary: false,
+      }
+    default:
+      return { detail: `${installationStatus(v).label}.`, done: false, action: 'Xem công trình', primary: false }
+  }
 }
 
 // Một lô thiết bị đã lắp: một sản phẩm danh mục và số lượng (backend bắt lô phải có productId), không ghi serial

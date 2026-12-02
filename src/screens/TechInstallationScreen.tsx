@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useRef, useState } from 'react'
 import { Alert, Linking, StyleSheet, Text, View } from 'react-native'
@@ -58,7 +59,9 @@ export function TechInstallationScreen() {
   const view = query.data
   const step = view ? nextStep(view, now) : { text: '', tone: 'neutral' as const }
   const answering = view ? awaitsAnswer(view) : false
-  const starting = view ? awaitsStart(view) && view.canStart : false
+  // Nút bắt đầu luôn hiện khi đã nhận và chờ bắt đầu, như web: `canStart` tính lúc tải, mở màn trước giờ thì vẫn bấm được khi tới
+  // giờ; backend kiểm lại ngày, khung giờ, hạng mục và báo lý do dưới nút nếu chưa cho
+  const starting = view ? awaitsStart(view) : false
 
   return (
     <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
@@ -216,17 +219,26 @@ function AnswerAssignment({ view, ended }: { view: InstallationProject; ended: b
 
 function StartInstallation({ view }: { view: InstallationProject }) {
   const theme = useAppTheme()
+  const client = useQueryClient()
   const start = useInstallationWrite(view.projectId, () => techInstallationService.start(view.projectId))
   const [error, setError] = useState('')
   return (
     <>
+      {view.canStart ? (
+        <Text style={[styles.body, { color: theme.text }]}>Tới công trình thì bấm bắt đầu.</Text>
+      ) : null}
       <Button
         label="Bắt đầu lắp đặt"
         icon="play-outline"
+        variant={view.canStart ? 'primary' : 'secondary'}
         loading={start.isPending}
         onPress={() => {
           setError('')
-          start.mutateAsync(undefined).catch((e: unknown) => setError(errorText(e)))
+          start
+            .mutateAsync(undefined)
+            // Lịch thi công mang trạng thái dự án: đã bắt đầu thì màn hẹn ngày khoá "Đổi ngày"
+            .then(() => client.invalidateQueries({ predicate: (q) => q.queryKey[2] === 'installation-schedules' }))
+            .catch((e: unknown) => setError(errorText(e)))
         }}
       />
       {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}

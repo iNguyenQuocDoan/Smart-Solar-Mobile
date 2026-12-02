@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { useRouter } from 'expo-router'
+import { useRouter, type Href } from 'expo-router'
 import type { ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { Button, Panel, SectionTitle } from '@/components/ui'
 import { Note } from '@/components/form'
 import { StartSurvey } from '@/components/survey/StartSurvey'
+import { useTechInstallation } from '@/hooks/queries'
 import {
   useContract,
   useContractSchedules,
@@ -20,10 +21,12 @@ import { signatureStepText } from '@/lib/payment/signature'
 import { quotationStepText } from '@/lib/quotation/display'
 import { quotationStage } from '@/lib/quotation/rules'
 import { liveSchedule, scheduleStepText } from '@/lib/schedule/rules'
+import { installationStepText } from '@/lib/techInstallation'
 import { useAppTheme } from '@/theme/theme'
 
-// Tiến độ làm việc tại công trình: Khảo sát → Báo giá → Thu 30% → Ký hợp đồng giấy → Hẹn ngày thi công. Mỗi bước nói việc tiếp
-// theo và mở màn của bước đó. Hẹn ngày làm được ngay khi đã nhận 30%, song song với ký giấy
+// Tiến độ làm việc tại công trình: Khảo sát → Báo giá → Thu 30% → Ký hợp đồng giấy → Hẹn ngày thi công → Lắp đặt. Mỗi bước nói
+// việc tiếp theo và mở màn của bước đó. Hẹn ngày làm được ngay khi đã nhận 30%, song song với ký giấy; lịch được xác nhận thì
+// backend lập dự án thi công, bắt đầu / ảnh / thiết bị / báo cáo làm ở màn công trình (cùng màn của mục Lắp đặt)
 
 const WORKING_STATUSES = new Set(['ACCEPTED', 'ASSIGNED', 'COMPLETED'])
 
@@ -42,6 +45,10 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
   // Hợp đồng chỉ cần đọc khi đã nhận 30% (lúc đó mới ký giấy)
   const contract = useContract(contractId, { enabled: working && depositPaid })
   const schedules = useContractSchedules(contractId, { enabled: working && depositPaid })
+  const live = liveSchedule(schedules.data)
+  // Lịch được xác nhận thì backend lập dự án thi công và giao cho mình; chỉ đọc khi đã có dự án
+  const projectId = working && depositPaid ? (live?.projectId ?? '') : ''
+  const project = useTechInstallation(projectId)
   if (!working) return null
 
   const started = completed || view?.status === 'IN_PROGRESS'
@@ -55,7 +62,10 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
   const agreed = stage?.kind === 'accepted'
   const depositStep = deposit.data ? depositStepText(deposit.data) : null
   const paper = contract.data ? signatureStepText(contract.data, contract.data.paymentPlan?.signature ?? null) : null
-  const plan = schedules.data ? scheduleStepText(liveSchedule(schedules.data)) : null
+  const openProject = () =>
+    router.push({ pathname: '/tech/installation/[id]', params: { id: projectId } } as Href)
+  const plan = schedules.data ? scheduleStepText(live) : null
+  const install = project.data ? installationStepText(project.data) : null
 
   return (
     <Panel>
@@ -179,6 +189,31 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
             variant={plan?.done ? 'secondary' : 'primary'}
             onPress={openSchedule}
           />
+        ) : null}
+      </Step>
+      <Step
+        index={6}
+        title="Lắp đặt"
+        state={!projectId ? 'todo' : install?.done ? 'done' : 'current'}
+        detail={
+          !projectId
+            ? 'Lịch thi công được xác nhận (sau khi chốt hợp đồng giấy) thì dự án thi công được lập. Bắt đầu lắp đặt từ đây.'
+            : project.isPending
+              ? 'Đang tải công trình…'
+              : project.error
+                ? project.error.message
+                : (install?.detail ?? '')
+        }
+      >
+        {projectId && install ? (
+          <Button
+            label={install.action}
+            icon={install.done ? 'checkmark-done-outline' : 'construct-outline'}
+            variant={install.primary ? 'primary' : 'secondary'}
+            onPress={openProject}
+          />
+        ) : projectId && project.error ? (
+          <Button label="Thử lại" variant="secondary" compact onPress={() => void project.refetch()} />
         ) : null}
       </Step>
     </Panel>
