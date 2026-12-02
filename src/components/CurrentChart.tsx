@@ -26,8 +26,6 @@ const AXIS_WIDTH = 52
 const LINE = 2
 /** Khoảng trống ngắn hơn chừng này vẫn vẽ theo giờ thật; dài hơn thì thu lại */
 const BREAK_AFTER_MS = 10 * 60_000
-/** Ít điểm thì chấm từng số đo */
-const DOTS_UNTIL = 24
 
 export function CurrentChart({ points, maxGapMs }: { points: ChartPoint[]; maxGapMs: number }) {
   const theme = useAppTheme()
@@ -46,7 +44,6 @@ export function CurrentChart({ points, maxGapMs }: { points: ChartPoint[]; maxGa
   })
   const y = (amps: number) => PAD_Y + ((axis.max - amps) / (axis.max - axis.min)) * (HEIGHT - PAD_Y * 2)
   const runs = chartRuns(points, maxGapMs)
-  const showDots = points.length <= DOTS_UNTIL
 
   const low = Math.min(...points.map((p) => p.currentAmps))
   const high = Math.max(...points.map((p) => p.currentAmps))
@@ -135,8 +132,9 @@ export function CurrentChart({ points, maxGapMs }: { points: ChartPoint[]; maxGa
                     />
                   ) : null,
                 )}
+                {/* Chỉ chấm số đo đứng riêng (không nối được với số đo nào), không chấm từng điểm trên đường */}
                 {runs.flatMap((run) =>
-                  run.length === 1 || showDots
+                  run.length === 1
                     ? run.map((p) => (
                         <Circle
                           key={`dot-${p.readingId}`}

@@ -148,7 +148,7 @@ export function PhotosSection({
   return (
     <View style={styles.block}>
       <Note tone={roofPhotos > 0 ? 'success' : 'warning'}>
-        {roofPhotos > 0 ? `Đã có ${roofPhotos} ảnh mái.` : 'Chưa có ảnh mái. Cần ít nhất một ảnh Mái để hoàn thành.'}
+        {roofPhotos > 0 ? `Đã có ${roofPhotos} ảnh mái.` : 'Cần ít nhất một ảnh Mái để hoàn thành.'}
       </Note>
       <FieldAnchor name={ROOF_PHOTO_ANCHOR}>
         <FormField label="Loại ảnh" hint="Chọn loại trước, rồi chụp hoặc chọn ảnh.">

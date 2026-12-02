@@ -127,8 +127,8 @@ export function apiGet<T>(path: string) {
   return apiRequest<T>(path, { method: 'GET' })
 }
 
-export function apiPost<T>(path: string, body?: unknown) {
-  return apiRequest<T>(path, { method: 'POST', body })
+export function apiPost<T>(path: string, body?: unknown, headers?: Record<string, string>) {
+  return apiRequest<T>(path, { method: 'POST', body, headers })
 }
 
 export function apiPut<T>(path: string, body?: unknown) {

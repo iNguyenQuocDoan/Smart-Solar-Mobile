@@ -1,5 +1,7 @@
 import { ApiError, apiDelete, apiGet, apiPost, apiPut } from '@/lib/api/client'
+import { uploadImage, type PickedImage } from '@/lib/api/files'
 import type {
+  ContractedEquipment,
   AcceptResult,
   AuthTokens,
   AssessmentObstacle,
@@ -8,12 +10,14 @@ import type {
   CustomerAppointment,
   CustomerDispatch,
   CustomerDraftItem,
+  CustomerNotification,
   CustomerRequest,
   CustomerSite,
   CustomerRequestDetail,
   CustomerProject,
   EnergyMonitoring,
   FileView,
+  InstallationProject,
   IotLatestReading,
   IotProjectDevice,
   IotReadingHistory,
@@ -30,6 +34,7 @@ import type {
   ProductPage,
   RegisterFileRequest,
   ReleaseResult,
+  SignedFileUrl,
   SurveySlots,
   TechnicianAppointment,
   TechnicianJob,
@@ -48,6 +53,9 @@ export const authService = {
   login: (email: string, password: string) => apiPost<AuthTokens>('/auth/login', { email, password }),
   refresh: (refreshToken: string) => apiPost<AuthTokens>('/auth/refresh', { refreshToken }),
   logout: (refreshToken: string) => apiPost<{ accepted?: boolean }>('/auth/logout', { refreshToken }),
+  /** Đổi xong backend thu hồi mọi phiên của tài khoản */
+  changePassword: (currentPassword: string, newPassword: string) =>
+    apiPost('/auth/change-password', { currentPassword, newPassword }),
 }
 
 export const customerService = {
@@ -260,4 +268,54 @@ export const fileService = {
   register: (body: RegisterFileRequest) => apiPost<FileView>('/files', body),
   /** Xác minh lại tệp còn PENDING_VERIFICATION. Tệp đã xong thì trả nguyên */
   verify: (fileId: string) => apiPost<FileView>(`/files/${encode(fileId)}/verify`),
+}
+
+export const notificationService = {
+  list: () => apiGet<CustomerNotification[]>('/customers/me/after-sales/notifications'),
+  markRead: (id: string) => apiPost<CustomerNotification>(`/customers/me/after-sales/notifications/${encode(id)}/read`),
+}
+/** Công trình lắp đặt được giao; chỉ kỹ thuật viên của phân công đang hiệu lực làm được, người khác nhận 404 */
+const installationPath = (id: string) => `/technicians/me/installation-projects/${encode(id)}`
+
+export const techInstallationService = {
+  list: () => apiGet<InstallationProject[]>('/technicians/me/installation-projects'),
+  get: (id: string) => apiGet<InstallationProject>(installationPath(id)),
+  accept: (id: string, revision: number) =>
+    apiPost<InstallationProject>(`${installationPath(id)}/accept`, { expectedRevision: revision }),
+  /** Lý do bắt buộc, quản lý thấy lý do */
+  decline: (id: string, revision: number, reason: string) =>
+    apiPost<InstallationProject>(`${installationPath(id)}/decline`, { reason, expectedRevision: revision }),
+  start: (id: string) => apiPost<InstallationProject>(`${installationPath(id)}/start`),
+  addPhoto: async (id: string, image: PickedImage) => {
+    const fileId = await uploadImage(image, 'INSTALLATION_EVIDENCE')
+    return apiPost<InstallationProject>(`${installationPath(id)}/evidence`, { fileId, caption: null })
+  },
+  photoUrl: (id: string, evidenceId: string) =>
+    apiGet<SignedFileUrl>(`${installationPath(id)}/evidence/${encode(evidenceId)}/url?disposition=inline`),
+  /** `key`: Idempotency-Key của một lần bấm ghi; gửi lại đúng key + thân lệnh khi lỗi mạng thì không ghi trùng */
+  addAssets: (id: string, assets: unknown[], key: string) =>
+    apiPost<InstallationProject>(`${installationPath(id)}/assets`, { assets }, { 'Idempotency-Key': key }),
+  /** Sửa một dòng ghi nhầm: gửi đủ giá trị mới, không gửi bảo hành */
+  correctAsset: (id: string, assetId: string, body: unknown) =>
+    apiPut<InstallationProject>(`${installationPath(id)}/assets/${encode(assetId)}`, body),
+  removeAsset: (id: string, assetId: string, revision: number, reason: string) =>
+    apiDelete<InstallationProject>(
+      `${installationPath(id)}/assets/${encode(assetId)}?revision=${revision}&reason=${encodeURIComponent(reason)}`,
+    ),
+  /** Hợp đồng so với thực tế; tải không ghi gì */
+  contracted: (id: string) => apiGet<ContractedEquipment>(`${installationPath(id)}/contracted-equipment`),
+  recordMaterial: (id: string, body: { revision: number; productId: string; quantity: number; note: string | null }) =>
+    apiPost<ContractedEquipment>(`${installationPath(id)}/materials`, body),
+  correctMaterial: (id: string, usageId: string, body: { revision: number; quantity: number; reason: string }) =>
+    apiPut<ContractedEquipment>(`${installationPath(id)}/materials/${encode(usageId)}`, body),
+  removeMaterial: (id: string, usageId: string, revision: number, reason: string) =>
+    apiDelete<ContractedEquipment>(
+      `${installationPath(id)}/materials/${encode(usageId)}?revision=${revision}&reason=${encodeURIComponent(reason)}`,
+    ),
+  /** Cần ảnh của lượt hiện tại, tấm pin và inverter; xong thì chờ quản lý nghiệm thu */
+  report: (id: string, revision: number, completionReport: string) =>
+    apiPost<InstallationProject>(`${installationPath(id)}/completion-report`, {
+      completionReport,
+      expectedRevision: revision,
+    }),
 }
