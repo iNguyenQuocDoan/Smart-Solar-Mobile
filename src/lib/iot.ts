@@ -168,10 +168,11 @@ export function formatReadingTime(iso: string | null | undefined) {
   return `${p.time} ${p.day}/${p.month}/${p.year}`
 }
 
-/** Nhãn trục thời gian: "14:05:10"; khoảng vẽ dài hơn một ngày thì "19/11 14:05" */
+/** Nhãn trục thời gian: "14:05:10" khi vẽ vài phút, "14:05" khi vẽ hơn một giờ, "19/11 14:05" khi hơn một ngày */
 export function formatAxisTime(ms: number, spanMs: number) {
   const p = vnParts(ms)
-  return spanMs > 86_400_000 ? `${p.day}/${p.month} ${p.time.slice(0, 5)}` : p.time
+  if (spanMs > 86_400_000) return `${p.day}/${p.month} ${p.time.slice(0, 5)}`
+  return spanMs > 3_600_000 ? p.time.slice(0, 5) : p.time
 }
 
 /** "12 giây trước": chỉ để đọc nhanh, trạng thái kết nối vẫn theo backend */
@@ -242,6 +243,77 @@ export function valueRange(points: readonly ChartPoint[]) {
   return { min, max }
 }
 
+/**
+ * Vạch chia "tròn" cho trục dọc (bước 1, 2, 2,5 hoặc 5 × 10ⁿ), phủ trọn [min, max] và luôn có vạch 0. Nhãn như 0,25 A dễ đọc hơn
+ * 0,5577 A (giá trị lớn nhất thật vẫn đọc được khi chạm vào biểu đồ)
+ */
+export function niceTicks(min: number, max: number, target = 4) {
+  const range = max - min || 1
+  const raw = range / target
+  const magnitude = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 2.5, 5, 10].map((f) => f * magnitude).find((s) => s >= raw * (1 - 1e-9))!
+  const clean = (v: number) => Number(v.toFixed(10))
+  const low = clean(Math.floor(min / step + 1e-9) * step)
+  const high = clean(Math.ceil(max / step - 1e-9) * step)
+  const ticks: number[] = []
+  for (let v = low; v <= high + step / 2; v = clean(v + step)) ticks.push(v)
+  return { min: low, max: high, step, ticks }
+}
+
+export type TimelineSession = { from: number; to: number; x0: number; x1: number }
+
+/**
+ * Trục thời gian của biểu đồ. Thiết bị hay tắt nhiều giờ (ban đêm, mất điện): vẽ thẳng theo giờ thì số đo dồn thành hai vạch ở
+ * hai mép. Khoảng không có số đo dài hơn `breakAfterMs` được thu lại thành một khe `breakPx` có đánh dấu ngắt, mỗi đợt đo
+ * có ít nhất `minSessionPx` để còn thấy được. Trong một đợt, thời gian vẫn tỉ lệ thật
+ */
+export function timelineLayout(
+  points: readonly ChartPoint[],
+  width: number,
+  { breakAfterMs, breakPx = 16, minSessionPx = 32 }: { breakAfterMs: number; breakPx?: number; minSessionPx?: number },
+) {
+  const groups = chartRuns(points, breakAfterMs)
+  const available = Math.max(0, width - breakPx * Math.max(0, groups.length - 1))
+  const durations = groups.map((g) => g[g.length - 1]!.at - g[0]!.at)
+  const total = durations.reduce((a, b) => a + b, 0)
+  const floor = Math.min(minSessionPx, available / Math.max(1, groups.length))
+  let widths = durations.map((d) => (total > 0 ? (available * d) / total : available / groups.length))
+  // Đợt quá ngắn được nâng lên `floor`, phần thêm lấy bớt của các đợt dài theo tỉ lệ
+  const short = widths.map((w) => w < floor)
+  const extra = widths.reduce((sum, w, i) => sum + (short[i] ? floor - w : 0), 0)
+  const longTotal = widths.reduce((sum, w, i) => sum + (short[i] ? 0 : w), 0)
+  widths = widths.map((w, i) => (short[i] ? floor : longTotal > 0 ? w - (extra * w) / longTotal : w))
+
+  let cursor = 0
+  const sessions: TimelineSession[] = groups.map((g, i) => {
+    const session = { from: g[0]!.at, to: g[g.length - 1]!.at, x0: cursor, x1: cursor + widths[i]! }
+    cursor += widths[i]! + breakPx
+    return session
+  })
+
+  function x(at: number) {
+    const s = sessions.find((it) => at <= it.to) ?? sessions[sessions.length - 1]
+    if (!s) return width / 2
+    if (s.to === s.from) return (s.x0 + s.x1) / 2
+    return s.x0 + ((Math.min(Math.max(at, s.from), s.to) - s.from) / (s.to - s.from)) * (s.x1 - s.x0)
+  }
+  return { sessions, x }
+}
+
+/** Số đo gần vị trí `px` nhất trên trục ngang (chạm vào biểu đồ để đọc) */
+export function nearestPoint(points: readonly ChartPoint[], x: (at: number) => number, px: number) {
+  let best: ChartPoint | null = null
+  let distance = Infinity
+  for (const p of points) {
+    const d = Math.abs(x(p.at) - px)
+    if (d < distance) {
+      distance = d
+      best = p
+    }
+  }
+  return best
+}
+
 export type HistoryQuery = { from?: string; to?: string; before?: string; limit?: number }
 
 /**
@@ -260,9 +332,79 @@ export function historySearch({ from, to, before, limit = IOT_DEFAULTS.historyPa
 export const nextHistoryCursor = (page: Pick<IotReadingHistory, 'hasMore' | 'nextBefore'>) =>
   page.hasMore && page.nextBefore ? page.nextBefore : undefined
 
+// ---------- Công suất, điện năng mô phỏng (mạch thử nghiệm DC) ----------
+// Thiết bị chỉ đo dòng điện. Công suất và điện năng ở đây là ƯỚC TÍNH cho mạch thử nghiệm DC với điện áp giả định, không phải
+// sản lượng điện mặt trời đo được. Dòng âm (kẹp ngược chiều, chưa hiệu chỉnh) không được tính là công suất phát
+
+/** Điện áp giả định của mạch thử nghiệm DC */
+export const SIMULATED_VOLTAGE_V = 5
+
+/** Công suất ước tính P = U × I; dòng âm tính là 0 W */
+export function estimatedPowerW(currentAmps: number, voltageV = SIMULATED_VOLTAGE_V) {
+  return Number.isFinite(currentAmps) && currentAmps > 0 ? voltageV * currentAmps : 0
+}
+
+export type SimulatedEnergy = {
+  wh: number
+  kwh: number
+  /** Số khoảng giữa hai số đo liền nhau được cộng vào */
+  intervals: number
+  /** Tổng thời gian có số đo liền mạch (không tính khoảng thiết bị mất kết nối) */
+  coveredMs: number
+}
+
+/**
+ * Điện năng mô phỏng từ các số đo thật (không cần xếp sẵn): mỗi khoảng giữa hai số đo liền nhau cộng P × Δt, P lấy theo số đo
+ * đầu khoảng. Khoảng dài hơn `maxGapMs` (thiết bị mất kết nối) không cộng, để không tự bịa điện năng cho lúc không có số đo.
+ * Null khi chưa có khoảng nào (dưới hai số đo liền nhau): không đủ dữ liệu để tích lũy
+ */
+export function simulatedEnergy(
+  readings: readonly Pick<IotReading, 'receivedAt' | 'currentAmps'>[],
+  { maxGapMs, voltageV = SIMULATED_VOLTAGE_V }: { maxGapMs: number; voltageV?: number },
+): SimulatedEnergy | null {
+  const points = readings
+    .map((r) => ({ at: Date.parse(r.receivedAt), amps: r.currentAmps }))
+    .filter((p) => !Number.isNaN(p.at) && Number.isFinite(p.amps))
+    .sort((a, b) => a.at - b.at)
+  let wh = 0
+  let intervals = 0
+  let coveredMs = 0
+  for (let i = 1; i < points.length; i++) {
+    const dt = points[i]!.at - points[i - 1]!.at
+    if (dt <= 0 || dt > maxGapMs) continue
+    wh += (estimatedPowerW(points[i - 1]!.amps, voltageV) * dt) / 3_600_000
+    intervals++
+    coveredMs += dt
+  }
+  return intervals ? { wh, kwh: wh / 1000, intervals, coveredMs } : null
+}
+
+const watts = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
+const smallEnergy = new Intl.NumberFormat('vi-VN', { maximumSignificantDigits: 3 })
+const largeEnergy = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
+
+/** "1,27 W", tối đa 2 chữ số thập phân */
+export const formatWatts = (value: number) => `${watts.format(value)} W`
+
+/** Mạch thử nghiệm chỉ tạo vài Wh mỗi ngày: dưới 1 kWh giữ 3 chữ số có nghĩa (0,000153 kWh) thay vì làm tròn thành 0 */
+export function formatEnergy(value: number, unit: 'kWh' | 'Wh') {
+  if (value === 0) return `0 ${unit}`
+  return `${(Math.abs(value) < 1 ? smallEnergy : largeEnergy).format(value)} ${unit}`
+}
+
+/** "18 phút", "2 giờ 5 phút" */
+export function formatDuration(ms: number) {
+  const minutes = Math.round(ms / 60_000)
+  if (minutes < 1) return 'dưới 1 phút'
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return h ? `${h} giờ${m ? ` ${m} phút` : ''}` : `${m} phút`
+}
+
 /** "2026-11-19" theo giờ Việt Nam thành mốc đầu / cuối ngày gửi làm `from` / `to` */
-export const vnDayStart = (date: string) => `${date}T00:00:00+07:00`
-export const vnDayEnd = (date: string) => `${date}T23:59:59.999+07:00`
+// Gửi dạng UTC ("…Z"): cùng một thời điểm, nhưng backend (PostgreSQL timestamptz) trả 500 khi nhận mốc có offset +07:00
+export const vnDayStart = (date: string) => new Date(`${date}T00:00:00+07:00`).toISOString()
+export const vnDayEnd = (date: string) => new Date(`${date}T23:59:59.999+07:00`).toISOString()
 
 /** Ngày hôm nay theo giờ Việt Nam, dạng YYYY-MM-DD */
 export function vnToday(now = Date.now()) {

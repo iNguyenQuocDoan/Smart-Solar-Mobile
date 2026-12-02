@@ -6,6 +6,7 @@ import { CurrentChart } from '@/components/CurrentChart'
 import {
   BackButton,
   Button,
+  Divider,
   IconButton,
   KeyValue,
   ListRow,
@@ -25,14 +26,20 @@ import {
   useProjectDevice,
   useReadingHistory,
   useResetHistory,
+  useTodayReadings,
+  type TodayReadings,
 } from '@/hooks/iot'
 import { useMyProjects } from '@/hooks/queries'
-import type { EnergyMonitoring, IotLatestReading, IotProjectDevice } from '@/lib/api/types'
+import type { EnergyMonitoring, IotLatestReading, IotProjectDevice, IotReading } from '@/lib/api/types'
 import { formatDay } from '@/lib/format'
 import { formatKwhPerYear, formatKwp, projectStatus, projectTitle } from '@/lib/installation'
 import {
   chartPoints,
   connectionMeta,
+  estimatedPowerW,
+  formatDuration,
+  formatEnergy,
+  formatWatts,
   formatAgo,
   formatAmps,
   formatReadingTime,
@@ -45,15 +52,16 @@ import {
   MONITORING_UNAVAILABLE_TEXT,
   nextLatestPollMs,
   NOT_BOUND_TEXT,
-  quantityText,
   shiftDay,
+  SIMULATED_VOLTAGE_V,
+  simulatedEnergy,
   vnToday,
 } from '@/lib/iot'
 import { useAppTheme } from '@/theme/theme'
 
-// Giám sát điện năng của khách: chọn công trình, xem dòng điện thiết bị đo được, trạng thái kết nối và lịch sử. Chỉ hiện số backend
-// trả; công suất, điện năng, mua / bán điện ghi "Chưa đo được", không tự tính từ dòng điện. Sản lượng dự kiến (mô phỏng) nằm ở
-// phần riêng, không bao giờ lẫn với số đo
+// Giám sát điện năng của khách: chọn công trình, xem dòng điện thiết bị đo được, trạng thái kết nối và lịch sử. Dòng điện là số
+// backend trả. Công suất và điện năng hôm nay là ước tính cho mạch thử nghiệm DC (điện áp giả định 5 V) tính từ các số đo thật,
+// ghi rõ là ước tính, không phải sản lượng điện mặt trời. Sản lượng dự kiến (mô phỏng trước khi lắp) nằm ở phần riêng
 
 function ProjectPicker({
   projects,
@@ -93,18 +101,81 @@ function ProjectPicker({
   )
 }
 
+type TodayQuery = { data: TodayReadings | undefined; isPending: boolean; isError: boolean; error: Error | null }
+
+/** Một chỉ số của khối ước tính: tên, giá trị, ghi chú, mỗi phần một dòng */
+function Estimate({ label, value, note, tone }: { label: string; value: string; note: string; tone?: 'warning' }) {
+  const theme = useAppTheme()
+  return (
+    <View style={styles.estimate} accessible accessibilityLabel={`${label}: ${value}. ${note}`}>
+      <Text style={[styles.meta, { color: theme.textMuted }]}>{label}</Text>
+      <Text style={[styles.estimateValue, { color: theme.text }]}>{value}</Text>
+      <Text style={[styles.meta, { color: tone === 'warning' ? theme.warning : theme.textMuted }]}>{note}</Text>
+    </View>
+  )
+}
+
+/**
+ * Công suất ước tính từ dòng điện mới nhất và điện năng mô phỏng hôm nay tích lũy từ các số đo thật trong ngày. Không đủ số đo thì
+ * hiện "--", không bao giờ nhân một số đo với 24 giờ
+ */
+function SimulatedEstimates({
+  reading,
+  today,
+  maxGapMs,
+}: {
+  reading: IotReading | null
+  today: TodayQuery
+  maxGapMs: number
+}) {
+  const negative = reading !== null && reading.currentAmps < 0
+  const power = reading
+    ? {
+        value: formatWatts(estimatedPowerW(reading.currentAmps)),
+        note: negative
+          ? 'Dòng âm (chưa hiệu chỉnh), không tính là công suất'
+          : `Ước tính với điện áp giả định ${SIMULATED_VOLTAGE_V}V`,
+      }
+    : { value: '-- W', note: 'Chưa có số đo' }
+
+  const energy = today.data?.complete ? simulatedEnergy(today.data.readings, { maxGapMs }) : null
+  const day = today.isPending
+    ? { value: '-- kWh', note: 'Đang tính từ số đo hôm nay…' }
+    : today.isError && !today.data
+      ? { value: '-- kWh', note: iotErrorMessage(today.error), tone: 'warning' as const }
+      : today.data && !today.data.complete
+        ? { value: '-- kWh', note: 'Quá nhiều số đo để tính trên máy' }
+        : energy
+          ? {
+              value: formatEnergy(energy.kwh, 'kWh'),
+              note: `Khoảng ${formatEnergy(energy.wh, 'Wh')}, từ số đo trong ${formatDuration(energy.coveredMs)}`,
+            }
+          : { value: '-- kWh', note: 'Chưa có dữ liệu tích lũy' }
+
+  return (
+    <View style={styles.estimates}>
+      <Estimate label="Công suất ước tính" value={power.value} note={power.note} />
+      <Estimate label="Điện năng hôm nay" value={day.value} note={day.note} tone={day.tone} />
+    </View>
+  )
+}
+
 function LatestBlock({
   device,
   latest,
   polling,
   onReload,
   reloading,
+  today,
+  maxGapMs,
 }: {
   device: IotProjectDevice
   latest: { data: IotLatestReading | null | undefined; error: Error | null; isError: boolean }
   polling: number | false
   onReload: () => void
   reloading: boolean
+  today: TodayQuery
+  maxGapMs: number
 }) {
   const theme = useAppTheme()
   const status = latest.data?.connectionStatus ?? device.connectionStatus
@@ -146,6 +217,16 @@ function LatestBlock({
           </Text>
         ) : null}
       </View>
+      {status === 'DISABLED' || unavailable ? null : (
+        <>
+          <Divider />
+          <SimulatedEstimates reading={reading} today={today} maxGapMs={maxGapMs} />
+          <Text style={[styles.meta, { color: theme.textMuted }]}>
+            Số liệu mô phỏng cho mạch thử nghiệm, không phải sản lượng điện mặt trời đo được.
+          </Text>
+          <Divider />
+        </>
+      )}
       {status === 'OFFLINE' && lastAt ? (
         <Text style={[styles.body, styles.tnum, { color: theme.warning }]}>
           Mất kết nối, số đo cuối nhận lúc {formatReadingTime(lastAt)}
@@ -188,29 +269,12 @@ function DeviceFacts({ device, lastAt }: { device: IotProjectDevice; lastAt: str
   )
 }
 
-/** Bản phần cứng V1 chỉ đo dòng điện: các đại lượng khác luôn "Chưa đo được", không tự tính từ dòng điện */
-function OtherQuantities({ energy }: { energy: EnergyMonitoring | undefined }) {
-  const theme = useAppTheme()
-  const m = energy?.measured
-  return (
-    <Panel>
-      <SectionTitle>Đại lượng khác</SectionTitle>
-      <KeyValue label="Công suất" value={quantityText(m?.powerWatts)} />
-      <KeyValue label="Điện năng tạo ra" value={quantityText(m?.energyProducedKwh)} />
-      <KeyValue label="Điện mua từ lưới" value={quantityText(m?.energyImportedKwh)} />
-      <KeyValue label="Điện bán lên lưới" value={quantityText(m?.energyExportedKwh)} />
-      <Text style={[styles.meta, { color: theme.textMuted }]}>
-        Thiết bị hiện chỉ đo dòng điện (A). Công suất, điện năng và điện mua / bán với lưới chưa đo được nên không hiện
-        số.
-      </Text>
-    </Panel>
-  )
-}
-
 function History({ projectId, maxGapMs }: { projectId: string; maxGapMs: number }) {
   const theme = useAppTheme()
   const [opened, setOpened] = useState(false)
   const [day, setDay] = useState<string | null>(null)
+  // Bảng từng số đo rất dài (mỗi trang 100 dòng): ẩn mặc định, biểu đồ đã đủ để xem nhanh; chạm biểu đồ vẫn đọc được từng số
+  const [showTable, setShowTable] = useState(false)
   const query = useReadingHistory(projectId, day, opened)
   const reset = useResetHistory(projectId, day)
   const today = vnToday()
@@ -282,23 +346,32 @@ function History({ projectId, maxGapMs }: { projectId: string; maxGapMs: number 
             {readings.length} số đo, mới nhất lúc {formatReadingTime(readings[0]!.receivedAt)}
           </Text>
           <CurrentChart points={points} maxGapMs={maxGapMs} />
-          <View>
-            {readings.map((r, index) => (
-              <ListRow
-                key={r.readingId}
-                last={index === readings.length - 1}
-                accessibilityLabel={`${formatReadingTime(r.receivedAt)}, ${formatAmps(r.currentAmps)}`}
-              >
-                <Text style={[styles.flex, styles.body, styles.tnum, { color: theme.text }]}>
-                  {formatReadingTime(r.receivedAt)}
-                </Text>
-                <Text style={[styles.body, styles.tnum, styles.strong, { color: theme.text }]}>
-                  {formatAmps(r.currentAmps)}
-                </Text>
-                <Text style={[styles.meta, styles.tnum, { color: theme.textMuted }]}>{r.deviceId}</Text>
-              </ListRow>
-            ))}
-          </View>
+          <Button
+            label={showTable ? 'Ẩn bảng số đo' : `Xem bảng số đo (${readings.length} dòng)`}
+            icon={showTable ? 'chevron-up' : 'list-outline'}
+            variant="secondary"
+            compact
+            onPress={() => setShowTable((v) => !v)}
+          />
+          {showTable ? (
+            <View>
+              {readings.map((r, index) => (
+                <ListRow
+                  key={r.readingId}
+                  last={index === readings.length - 1}
+                  accessibilityLabel={`${formatReadingTime(r.receivedAt)}, ${formatAmps(r.currentAmps)}`}
+                >
+                  <Text style={[styles.flex, styles.body, styles.tnum, { color: theme.text }]}>
+                    {formatReadingTime(r.receivedAt)}
+                  </Text>
+                  <Text style={[styles.body, styles.tnum, styles.strong, { color: theme.text }]}>
+                    {formatAmps(r.currentAmps)}
+                  </Text>
+                  <Text style={[styles.meta, styles.tnum, { color: theme.textMuted }]}>{r.deviceId}</Text>
+                </ListRow>
+              ))}
+            </View>
+          ) : null}
           {query.isError ? (
             <Text style={[styles.body, { color: theme.danger }]}>{iotErrorMessage(query.error)}</Text>
           ) : null}
@@ -365,10 +438,14 @@ function ProjectMonitoring({ projectId }: { projectId: string }) {
   const unbound = device.data === null || latest.data === null
   const polling = live && bound && !unbound ? nextLatestPollMs(latest, interval) : false
   const maxGapMs = (device.data?.offlineAfterSeconds ?? IOT_DEFAULTS.offlineAfterSeconds) * 1000
+  const today = useTodayReadings(projectId, live && bound && !unbound)
 
   const reload = () => {
     void device.refetch()
-    if (bound) void latest.refetch()
+    if (bound) {
+      void latest.refetch()
+      void today.refetch()
+    }
   }
 
   return (
@@ -399,9 +476,10 @@ function ProjectMonitoring({ projectId }: { projectId: string }) {
             polling={polling}
             onReload={reload}
             reloading={latest.isFetching || device.isFetching}
+            today={today}
+            maxGapMs={maxGapMs}
           />
           <DeviceFacts device={device.data} lastAt={latest.data?.reading?.receivedAt ?? device.data.lastReadingAt} />
-          <OtherQuantities energy={energy.data} />
         </>
       ) : null}
       {/* Lịch sử vẫn xem được khi đã tháo thiết bị: số đo cũ của công trình không mất */}
@@ -447,6 +525,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   spread: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   reading: { gap: 2 },
+  // Hai chỉ số cạnh nhau; màn hẹp hoặc chữ lớn thì xuống thành hai dòng
+  estimates: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 12 },
+  estimate: { flexGrow: 1, flexBasis: 140, gap: 2 },
+  estimateValue: { fontSize: 22, lineHeight: 28, fontWeight: '700', fontVariant: ['tabular-nums'] },
   amps: { fontSize: 36, lineHeight: 44, fontWeight: '700', fontVariant: ['tabular-nums'] },
   placeholder: { fontSize: 18, lineHeight: 26, fontWeight: '600' },
   rowTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600' },

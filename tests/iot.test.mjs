@@ -4,7 +4,12 @@ import {
   chartPoints,
   chartRuns,
   connectionMeta,
+  estimatedPowerW,
+  formatDuration,
+  formatEnergy,
+  formatWatts,
   formatAmps,
+  formatAxisTime,
   formatReadingTime,
   historySearch,
   iotErrorMessage,
@@ -13,12 +18,16 @@ import {
   isStale,
   latestPollMs,
   mergeHistory,
+  nearestPoint,
   nextHistoryCursor,
   nextLatestPollMs,
+  niceTicks,
   NOT_MEASURED_TEXT,
   pollAfterErrorMs,
   quantityText,
   shiftDay,
+  simulatedEnergy,
+  timelineLayout,
   valueRange,
   vnDayEnd,
   vnDayStart,
@@ -188,8 +197,9 @@ test('nextBefore gửi lại nguyên văn làm before và được mã hoá', ()
 
 test('lọc theo ngày gửi from / to theo giờ Việt Nam', () => {
   const search = new URLSearchParams(historySearch({ from: vnDayStart('2026-11-19'), to: vnDayEnd('2026-11-19') }))
-  assert.equal(search.get('from'), '2026-11-19T00:00:00+07:00')
-  assert.equal(search.get('to'), '2026-11-19T23:59:59.999+07:00')
+  // Đầu / cuối ngày 19/11 giờ Việt Nam, gửi dạng UTC
+  assert.equal(search.get('from'), '2026-11-18T17:00:00.000Z')
+  assert.equal(search.get('to'), '2026-11-19T16:59:59.999Z')
   assert.equal(search.get('limit'), '100')
   assert.equal(vnToday(Date.parse('2026-11-19T17:30:00Z')), '2026-11-20')
   assert.equal(shiftDay('2026-11-30', 1), '2026-12-01')
@@ -212,4 +222,102 @@ test('mỗi mã lỗi có câu tiếng Việt riêng', () => {
     assert.equal(isMonitoringUnavailable({ status: 503, code }), true, code)
     assert.match(iotErrorMessage({ status: 503, code }), /Hệ thống giám sát chưa sẵn sàng/, code)
   }
+})
+
+test('trục dọc chia vạch tròn, phủ trọn dữ liệu và có vạch 0', () => {
+  assert.deepEqual(niceTicks(-0.292, 0.5577), {
+    min: -0.5,
+    max: 0.75,
+    step: 0.25,
+    ticks: [-0.5, -0.25, 0, 0.25, 0.5, 0.75],
+  })
+  assert.deepEqual(niceTicks(0, 12).ticks, [0, 5, 10, 15])
+  assert.deepEqual(niceTicks(-1, 1).ticks, [-1, -0.5, 0, 0.5, 1])
+})
+
+test('khoảng nghỉ nhiều giờ được thu lại, mỗi đợt đo đủ rộng để thấy', () => {
+  const points = chartPoints([
+    reading('a', '2026-11-24T00:36:00Z', 0.1),
+    reading('b', '2026-11-24T00:40:00Z', 0.2),
+    reading('c', '2026-11-24T18:40:00Z', 0.3),
+    reading('d', '2026-11-24T18:41:00Z', 0.4),
+  ])
+  const { sessions, x } = timelineLayout(points, 300, { breakAfterMs: 600_000, breakPx: 16, minSessionPx: 32 })
+  assert.equal(sessions.length, 2)
+  // 4 phút và 1 phút: chia theo tỉ lệ thời gian thật, đợt ngắn vẫn được tối thiểu 32 px
+  assert.ok(sessions[1].x1 - sessions[1].x0 >= 32 - 1e-9)
+  assert.ok(Math.abs(sessions[1].x1 - 300) < 1e-9)
+  assert.equal(sessions[1].x0 - sessions[0].x1, 16)
+  assert.equal(x(points[0].at), 0)
+  assert.ok(x(points[2].at) > x(points[1].at))
+  assert.equal(nearestPoint(points, x, 299), points[3])
+  assert.equal(nearestPoint(points, x, 1), points[0])
+})
+
+test('một đợt đo liền thì vẽ theo giờ thật trên cả bề ngang', () => {
+  const points = chartPoints([reading('a', '2026-11-24T07:00:00Z', 1), reading('b', '2026-11-24T07:00:20Z', 1)])
+  const { sessions, x } = timelineLayout(points, 200, { breakAfterMs: 600_000 })
+  assert.deepEqual(
+    sessions.map((s) => [s.x0, s.x1]),
+    [[0, 200]],
+  )
+  assert.equal(x(points[1].at), 200)
+})
+
+test('nhãn giờ: có giây khi vẽ vài phút, bỏ giây khi hơn một giờ', () => {
+  const at = Date.parse('2026-11-24T11:41:48Z')
+  assert.equal(formatAxisTime(at, 120_000), '18:41:48')
+  assert.equal(formatAxisTime(at, 7_200_000), '18:41')
+  assert.equal(formatAxisTime(at, 2 * 86_400_000), '24/11 18:41')
+})
+
+test('công suất ước tính = 5 V × dòng điện, dòng âm không tính là công suất phát', () => {
+  assert.equal(estimatedPowerW(0.2534), 5 * 0.2534)
+  assert.equal(formatWatts(estimatedPowerW(0.2534)), '1,27 W')
+  assert.equal(estimatedPowerW(-0.292), 0)
+  assert.equal(estimatedPowerW(Number.NaN), 0)
+})
+
+test('điện năng mô phỏng chỉ cộng các khoảng giữa hai số đo liền nhau, bỏ khoảng mất kết nối', () => {
+  const readings = [
+    reading('c', '2026-11-24T07:00:20Z', -0.5),
+    reading('a', '2026-11-24T07:00:00Z', 0.2),
+    reading('b', '2026-11-24T07:00:10Z', 0.4),
+    // Nghỉ 2 giờ: không cộng, không nội suy
+    reading('d', '2026-11-24T09:00:20Z', 1),
+    reading('e', '2026-11-24T09:00:30Z', 1),
+  ]
+  const energy = simulatedEnergy(readings, { maxGapMs: 30_000 })
+  // 1 W × 10 s + 2 W × 10 s + 5 W × 10 s = 80 Ws; khoảng sau số đo âm là khoảng nghỉ 2 giờ nên bỏ
+  assert.ok(Math.abs(energy.wh - 80 / 3600) < 1e-12)
+  assert.ok(Math.abs(energy.kwh - 80 / 3600 / 1000) < 1e-15)
+  assert.equal(energy.intervals, 3)
+  assert.equal(energy.coveredMs, 30_000)
+  // Dòng âm vẫn tính thời gian có số đo nhưng góp 0 W
+  const negative = simulatedEnergy(
+    [reading('x', '2026-11-24T07:00:00Z', -0.5), reading('y', '2026-11-24T07:00:10Z', 1)],
+    { maxGapMs: 30_000 },
+  )
+  assert.deepEqual(negative, { wh: 0, kwh: 0, intervals: 1, coveredMs: 10_000 })
+})
+
+test('chưa có hai số đo liền nhau thì không có điện năng tích lũy', () => {
+  assert.equal(simulatedEnergy([], { maxGapMs: 30_000 }), null)
+  assert.equal(simulatedEnergy([reading('a', '2026-11-24T07:00:00Z', 1)], { maxGapMs: 30_000 }), null)
+  assert.equal(
+    simulatedEnergy([reading('a', '2026-11-24T07:00:00Z', 1), reading('b', '2026-11-24T08:00:00Z', 1)], {
+      maxGapMs: 30_000,
+    }),
+    null,
+  )
+})
+
+test('điện năng nhỏ vẫn hiện số có nghĩa, không làm tròn thành 0', () => {
+  assert.equal(formatEnergy(0.000153, 'kWh'), '0,000153 kWh')
+  assert.equal(formatEnergy(0.153, 'Wh'), '0,153 Wh')
+  assert.equal(formatEnergy(12.345, 'kWh'), '12,35 kWh')
+  assert.equal(formatEnergy(0, 'kWh'), '0 kWh')
+  assert.equal(formatDuration(18 * 60_000), '18 phút')
+  assert.equal(formatDuration(125 * 60_000), '2 giờ 5 phút')
+  assert.equal(formatDuration(20_000), 'dưới 1 phút')
 })
