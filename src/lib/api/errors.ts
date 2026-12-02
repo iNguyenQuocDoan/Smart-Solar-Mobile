@@ -141,6 +141,33 @@ const messages: Record<string, string> = {
   PAYMENT_ALREADY_PAID: 'Khoản này đã được thanh toán. Đã tải lại.',
   PAYMENT_CASH_SELECTED: 'Đã chọn trả tiền mặt cho khoản này. Bỏ chọn tiền mặt trước nếu muốn trả qua PayOS.',
   PAYMENT_CASH_NOT_SELECTED: 'Khách chưa chọn trả tiền mặt cho khoản này, hoặc vừa bỏ chọn. Đã tải lại.',
+  PAYMENT_CASH_AMOUNT_MISMATCH: 'Số tiền phải thu của khoản này đã đổi. Báo quản lý hoặc bộ phận hỗ trợ.',
+  // Phiếu thu tiền mặt kỹ thuật viên gửi, kinh doanh / quản trị xác nhận
+  PAYMENT_CASH_RECEIPT_DUPLICATE: 'Số phiếu thu này đã dùng cho một lần thanh toán khác. Kiểm tra lại số phiếu thu.',
+  PAYMENT_CASH_RECEIPT_NOT_FOUND: 'Không tìm thấy phiếu thu này.',
+  PAYMENT_CASH_RECEIPT_ALREADY_SUBMITTED: 'Đã có phiếu thu đang chờ kinh doanh duyệt cho lần thu này. Đã tải lại.',
+  PAYMENT_CASH_RECEIPT_ATTEMPT_MISMATCH: 'Lần thu tiền mặt vừa thay đổi. Đã tải lại, kiểm tra rồi gửi lại.',
+  PAYMENT_CASH_RECEIPT_CONTEXT_MISMATCH: 'Lần thu tiền mặt không khớp với khoản này. Đã tải lại.',
+  PAYMENT_CASH_RECEIPT_EVIDENCE_REUSED: 'Ảnh này đã là phiếu thu của lần thanh toán khác. Chụp lại phiếu thu.',
+  PAYMENT_CASH_RECEIPT_UNDER_REVIEW:
+    'Phiếu thu tiền mặt của khoản này đang chờ kinh doanh duyệt nên chưa huỷ hay đổi cách trả được.',
+  // Lịch thi công đã thống nhất với khách
+  INSTALLATION_SCHEDULE_NOT_FOUND: 'Không tìm thấy lịch thi công này.',
+  INSTALLATION_SCHEDULE_CONTRACT_NOT_FOUND:
+    'Không tìm thấy hợp đồng, hoặc bạn không phải kỹ thuật viên đã khảo sát công trình này.',
+  INSTALLATION_SCHEDULE_CONTRACT_NOT_SIGNED: 'Chỉ hẹn được ngày thi công sau khi đã nhận khoản 30%.',
+  INSTALLATION_SCHEDULE_AGREEMENT_REQUIRED: 'Ghi khách đã đồng ý ngày này thế nào và lúc nào.',
+  INSTALLATION_SCHEDULE_REASON_REQUIRED: 'Ghi lý do.',
+  INSTALLATION_SCHEDULE_INVALID:
+    'Khoảng thời gian chưa hợp lệ: giờ bắt đầu phải ở tương lai, trước giờ kết thúc và trong giới hạn hẹn trước.',
+  INSTALLATION_SCHEDULE_TECHNICIAN_INELIGIBLE:
+    'Bạn không nhận được khoảng thời gian này (ngoài giờ làm, đang nghỉ, đã có việc khác hoặc ngoài khu vực).',
+  INSTALLATION_SCHEDULE_INSTALLATION_STARTED: 'Công trình đã bắt đầu thi công hoặc đã huỷ nên không đổi lịch ở đây được.',
+  INSTALLATION_SCHEDULE_ASSIGNED_TO_OTHER_TECHNICIAN: 'Quản lý đã giao công trình này cho kỹ thuật viên khác.',
+  INSTALLATION_SCHEDULE_STALE_REVISION: 'Lịch thi công vừa được đổi ở nơi khác. Đã tải lại, kiểm tra rồi thử lại.',
+  INSTALLATION_SCHEDULE_NOT_LIVE: 'Lịch này đã được thay hoặc đã huỷ. Đã tải lại.',
+  INSTALLATION_SCHEDULE_COVERAGE_UNAVAILABLE:
+    'Khu vực của công trình hiện chưa có kỹ thuật viên phục vụ; quản lý sẽ sắp xếp lịch thi công.',
   // Lắp đặt của kỹ thuật viên
   INSTALLATION_INVALID_STATE: 'Công trình vừa đổi trạng thái nên chưa làm được thao tác này. Đã tải lại.',
   INSTALLATION_STALE_REVISION: 'Công trình vừa được cập nhật ở nơi khác. Đã tải lại, kiểm tra rồi thử lại.',

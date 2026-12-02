@@ -161,14 +161,17 @@ test('sửa ô thì bỏ lỗi của ô đó, sửa vật cản bỏ lỗi mọi
 test('ô thiếu đầu tiên theo thứ tự phần trên màn, và phần chứa ô', () => {
   assert.equal(sectionOfField('azimuthDegree'), 'roof')
   assert.equal(sectionOfField('electricalCabinetNotes'), 'electric')
-  assert.equal(sectionOfField(obstacleErrorKey(0, 'heightM')), 'obstacles')
+  assert.equal(sectionOfField(obstacleErrorKey(0, 'heightM')), 'site')
+  assert.equal(sectionOfField('notes'), 'site')
   assert.equal(sectionOfField(bomErrorKey('serviceItems', 2)), 'bom')
   assert.equal(
     firstErrorKey({ installationFeasibility: 'x', electricalCabinetNotes: 'y', tiltDegree: 'z' }),
     'tiltDegree',
   )
+  // Vật cản nằm trên ghi chú trong phần Vật cản, vị trí
+  assert.equal(firstErrorKey({ notes: 'x', [obstacleErrorKey(1, 'areaM2')]: 'y' }), obstacleErrorKey(1, 'areaM2'))
   assert.equal(firstErrorKey({}), null)
-  assert.deepEqual(errorCountBySection({ roofType: 'a', tiltDegree: 'b', notes: 'c' }), { roof: 2, location: 1 })
+  assert.deepEqual(errorCountBySection({ roofType: 'a', tiltDegree: 'b', notes: 'c' }), { roof: 2, site: 1 })
 })
 
 test('tủ điện: ghép và đọc ngược về đúng từng ô', () => {
@@ -234,8 +237,9 @@ test('bắt đầu khảo sát mở từ 2 giờ trước giờ hẹn; hướng 
 test('từng bước: phần trước / sau, null ở hai đầu', () => {
   assert.equal(adjacentSection('roof', -1), null)
   assert.equal(adjacentSection('roof', 1), 'electric')
-  assert.equal(adjacentSection('location', 1), 'photos')
-  assert.equal(adjacentSection('photos', 1), null)
+  // Không còn phần Ảnh riêng; Vật cản và Vị trí chung một phần, là phần cuối
+  assert.equal(adjacentSection('bom', 1), 'site')
+  assert.equal(adjacentSection('site', 1), null)
 })
 
 test('tình trạng từng phần: ô bắt buộc, ô cần sửa, đủ, không bắt buộc, ảnh mái', () => {
@@ -243,11 +247,13 @@ test('tình trạng từng phần: ô bắt buộc, ô cần sửa, đủ, khôn
   const errors = validateOnSiteSurvey(empty, { forCompletion: true })
   const labels = (section, roofPhotos = 0, e = errors) =>
     sectionStatus(section, { errors: e, roofPhotos }).map((p) => p.label)
-  assert.deepEqual(labels('roof'), ['Còn 2 ô bắt buộc'])
+  // Ảnh mái tính ở phần Mái
+  assert.deepEqual(labels('roof'), ['Còn 2 ô bắt buộc', 'Chưa có ảnh mái'])
+  assert.deepEqual(labels('roof', 2), ['Còn 2 ô bắt buộc'])
+  assert.deepEqual(labels('roof', 0, {}), ['Chưa có ảnh mái'])
+  assert.deepEqual(labels('roof', 1, {}), ['Đủ'])
   assert.deepEqual(labels('electric'), ['Đủ'])
-  assert.deepEqual(labels('obstacles'), ['Không bắt buộc'])
-  assert.deepEqual(labels('obstacles', 0, { [obstacleErrorKey(0, 'heightM')]: 'Sai' }), ['1 ô cần sửa'])
-  assert.deepEqual(labels('photos'), ['Chưa có ảnh mái'])
-  assert.deepEqual(labels('photos', 2), ['Đủ'])
+  assert.deepEqual(labels('site'), ['Không bắt buộc'])
+  assert.deepEqual(labels('site', 0, { [obstacleErrorKey(0, 'heightM')]: 'Sai' }), ['1 ô cần sửa'])
   assert.equal(sectionStatus('roof', { errors, roofPhotos: 0 })[0].tone, 'danger')
 })

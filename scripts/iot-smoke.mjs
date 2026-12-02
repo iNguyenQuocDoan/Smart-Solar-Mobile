@@ -4,9 +4,9 @@
 //   SMART_SOLAR_EMAIL=... SMART_SOLAR_PASSWORD=... node scripts/iot-smoke.mjs
 //   ... node scripts/iot-smoke.mjs --watch 60     hỏi số đo mới nhất mỗi 10 giây trong 60 giây (xem ONLINE / OFFLINE, số âm)
 //
-//   IOT_API_ORIGIN  mặc định http://160.187.1.242:8080
+//   IOT_API_ORIGIN  mặc định https://160-187-1-242.sslip.io
 
-const origin = (process.env.IOT_API_ORIGIN ?? 'http://160.187.1.242:8080').replace(/\/+$/, '')
+const origin = (process.env.IOT_API_ORIGIN ?? 'https://160-187-1-242.sslip.io').replace(/\/+$/, '')
 const email = process.env.SMART_SOLAR_EMAIL?.trim()
 const password = process.env.SMART_SOLAR_PASSWORD
 const watchIndex = process.argv.indexOf('--watch')

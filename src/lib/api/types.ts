@@ -788,3 +788,336 @@ export type InstallationProject = {
   } | null
   requiresPanelAndInverterAssets?: boolean
 }
+
+// ---------- Báo giá lắp đặt của kỹ thuật viên (Modules.Quotations) ----------
+// Như types/res/quotationsRes.ts của web. Tiền là VND nguyên, backend tính mọi tổng; kỹ thuật viên chỉ chọn sản phẩm và số lượng
+
+/**
+ * DRAFT: giỏ nháp; ISSUED: đã chốt giá, chờ khách quyết định tại công trình; ACCEPTED: khách đồng ý (đã lập hợp đồng 30/70);
+ * REVISION_REQUESTED: khách muốn sửa; SUPERSEDED: đã có bản mới; REJECTED, CANCELLED: đã đóng
+ */
+export type QuotationStatus =
+  | 'DRAFT'
+  | 'ISSUED'
+  | 'ACCEPTED'
+  | 'REVISION_REQUESTED'
+  | 'SUPERSEDED'
+  | 'REJECTED'
+  | 'CANCELLED'
+  | (string & {})
+
+/** Một dòng hàng chọn từ danh mục. Giỏ của kỹ thuật viên ghi mã loại sản phẩm ("SOLAR_PANEL") vào `description` */
+export type QuotationLineView = {
+  lineId: string
+  lineNumber: number
+  productId: string | null
+  sku: string | null
+  name: string
+  brand: string | null
+  model: string | null
+  unit: string
+  quantity: number
+  unitPrice: number
+  catalogUnitPrice: number | null
+  lineTotal: number
+  description: string | null
+}
+
+/** Gói dịch vụ đi kèm, tính theo tấm pin: `quantity` là số tấm pin, `totalAmount` do backend tính, không cộng thuế báo giá */
+export type QuotationServicePackageView = {
+  packageId: string
+  /** MAINTENANCE | DISASTER_PROTECTION */
+  kind: string
+  packageName: string
+  description: string | null
+  imageUrl: string | null
+  pricingUnit: string
+  unitPrice: number
+  quantity: number
+  totalAmount: number
+  durationMonths: number
+  visitMonths: number[]
+  coveredDisasterTypes: string[]
+  coveragePercent: number | null
+  perIncidentLimit: number | null
+  termLimit: number | null
+}
+
+/** GET /technician/survey-requests/{id}/quotations, /technician/quotations/{id} và mọi lệnh ghi giỏ báo giá đều trả bản này */
+export type QuotationView = {
+  quotationId: string
+  /** "QT-20261022-ABC234", giữ nguyên qua các bản sửa */
+  quoteNumber: string
+  surveyRequestId: string
+  version: number
+  previousQuotationId: string | null
+  status: QuotationStatus
+  currency: string
+  lines: QuotationLineView[]
+  equipmentSubtotal: number
+  laborCost: number
+  transportCost: number
+  otherServiceCost: number
+  subtotal: number
+  discountAmount: number
+  taxRatePercent: number
+  taxAmount: number
+  totalAmount: number
+  validUntil: string | null
+  isExpired: boolean
+  /** ISSUED, chưa hết hạn và biên bản khảo sát chưa đổi sau khi lập: ghi được "khách đồng ý" */
+  canAccept: boolean
+  terms: string | null
+  notes: string | null
+  issuedAt: string | null
+  acceptedAt: string | null
+  /** Khách muốn sửa gì (ghi lúc chọn "Khách muốn sửa") */
+  revisionReason: string | null
+  /** Gửi làm `revision` khi sửa giỏ nháp / chốt / ghi quyết định */
+  revision: number
+  /** TECHNICIAN: kỹ thuật viên lập. SALES / AUTOMATIC là báo giá cũ, chỉ xem */
+  origin: string
+  /** Biên bản khảo sát được bổ sung sau khi lập bản này: không đồng ý được, phải lập bản sửa */
+  surveyChanged: boolean
+  /** Lúc khách không đồng ý (REJECTED) hoặc bị đóng (CANCELLED) */
+  closedAt: string | null
+  /** Ghi tại công trình thì bắt đầu bằng "DECLINED_ON_SITE: " rồi tới điều khách nói */
+  closeReason: string | null
+  /** Hợp đồng 30/70 lập lúc ghi khách đồng ý */
+  contractId?: string | null
+  /** Chi phí lắp đặt (dòng hàng + thuế báo giá); máy chủ cũ không trả các trường gói dưới đây */
+  installationTotal?: number | null
+  /** Số tấm pin nguyên của các dòng SOLAR_PANEL; null khi không có tấm pin hoặc tổng lẻ */
+  panelQuantity?: number | null
+  servicePackages?: QuotationServicePackageView[] | null
+  maintenancePackagesTotal?: number
+  disasterPackagesTotal?: number
+  servicePackagesTotal?: number
+  /** Số trình bày cho khách và là tổng hợp đồng: chi phí lắp đặt + gói dịch vụ */
+  grandTotal?: number | null
+}
+
+/** GET /technician/service-packages?kind=: gói tính theo tấm pin đang bán của một loại, để gắn vào báo giá */
+export type ServicePackageView = {
+  packageId: string
+  kind: string
+  name: string
+  description: string | null
+  /** Giá một tấm pin */
+  price: number
+  durationMonths: number
+  visitMonths: number[]
+  coveredDisasterTypes: string[]
+  coveragePercent: number | null
+  perIncidentLimit: number | null
+  termLimit: number | null
+  isActive: boolean
+  pricingUnit?: string
+}
+
+/** Kỹ thuật viên ghi điều khách quyết định tại công trình. Không đồng ý / muốn sửa thì bắt buộc ghi chú */
+export type OnSiteDecision = 'AGREED' | 'DECLINED' | 'REVISION_NEEDED'
+
+// ---------- Thu từng khoản của hợp đồng 30/70 (Modules.CustomerContracts, Modules.Payments) ----------
+// Như types/res/paymentPlanRes.ts của web. Khoản 1 là 30% (DEPOSIT), khoản 2 là 70% (BALANCE)
+
+/** Một lần thanh toán: QR PayOS hoặc lựa chọn tiền mặt */
+export type PaymentAttemptView = {
+  paymentAttemptId: string
+  contractId: string | null
+  orderCode: number
+  amount: number
+  currency: string
+  /** PENDING | PROCESSING | PAID | CANCELLED | EXPIRED | FAILED | REVIEW_REQUIRED | REFUND_REQUIRED */
+  status: string
+  checkoutUrl: string | null
+  /** Chuỗi VietQR của PayOS (không phải ảnh) */
+  qrCode: string | null
+  /** Hạn của link PayOS; null với tiền mặt */
+  expiresAt: string | null
+  paidAt: string | null
+  createdAt: string
+  /** ONLINE | CASH */
+  method: string
+}
+
+/** Một khoản chia cho chi phí lắp đặt và từng loại gói đi kèm; chỉ để đọc, số phải trả luôn là `amount` của khoản */
+export type InstallmentAllocation = {
+  sequence: number
+  amount: number
+  installation: number
+  maintenancePackages: number
+  disasterPackages: number
+}
+
+/**
+ * Phiếu thu tiền mặt kỹ thuật viên gửi. SUBMITTED: chờ kinh doanh xác nhận, CHƯA trả; ACCEPTED: đã xác nhận, khoản đã trả;
+ * REJECTED: yêu cầu bổ sung (có lý do), gửi lại được; WITHDRAWN: chỉ còn trong lịch sử
+ */
+export type CashReceiptView = {
+  cashReceiptId: string
+  paymentAttemptId: string
+  contractId: string | null
+  contractInstallmentId: string | null
+  amount: number
+  receiptNumber: string
+  collectedByUserId: string
+  /** Lúc kỹ thuật viên nhận tiền (UTC) */
+  collectedAt: string
+  evidenceFileId: string
+  note: string | null
+  status: string
+  submittedAt: string
+  reviewedByUserId: string | null
+  reviewedAt: string | null
+  /** Lý do yêu cầu bổ sung (REJECTED), hoặc ghi chú khi xác nhận (ACCEPTED) */
+  reviewReason: string | null
+  revision: number
+}
+
+/** GET / POST /technician/contracts/{id}/installments/{sequence}/payment và …/cancel, …/cash-receipt */
+export type InstallmentPaymentView = {
+  contractId: string
+  contractNumber: string
+  installmentId: string
+  sequence: number
+  /** DEPOSIT | BALANCE */
+  kind: string
+  amount: number
+  currency: string
+  /** PENDING | DUE | PAID | CANCELLED */
+  installmentStatus: string
+  dueAt: string | null
+  overdue: boolean
+  paidAt: string | null
+  paidLate: boolean
+  /** NOT_PAYABLE | AWAITING_PAYMENT | ONLINE_IN_PROGRESS | AWAITING_CASH_CONFIRMATION | PAID */
+  paymentState: string
+  /** Lần đã trả, không thì lần đang mở */
+  current: PaymentAttemptView | null
+  /** Mới nhất trước */
+  attempts: PaymentAttemptView[]
+  /** Tổng giá trị hợp đồng (lắp đặt + gói đi kèm) */
+  contractTotal?: number
+  allocation?: InstallmentAllocation | null
+  /** Phiếu thu của lần thanh toán hiện tại; máy chủ chưa có phiếu thu thì không gửi trường này */
+  currentCashReceipt?: CashReceiptView | null
+  /** Mọi phiếu thu đã gửi cho khoản này */
+  cashReceipts?: CashReceiptView[] | null
+}
+
+// ---------- Hợp đồng giấy đã ký (PaperSignatureHandlers) ----------
+
+/** Một trang đã tải: tệp SIGNED_CONTRACT_PAGE đã xác minh. `replacedAt` có giá trị khi trang đã bị thay (lịch sử) */
+export type SignedPageView = {
+  pageNumber: number
+  fileId: string
+  sha256: string
+  contentType: string
+  uploadedByUserId: string
+  uploadedAt: string
+  replacedAt: string | null
+}
+
+/** Một lần tải các trang hợp đồng giấy. UPLOADING: đang tải; FINALIZED: đã chốt, khoá; SUPERSEDED: bị thay (lịch sử) */
+export type SignatureSetView = {
+  signatureSetId: string
+  contractId: string
+  version: number
+  status: string
+  expectedPageCount: number
+  uploadedPageCount: number
+  /** Trang 1..N chưa có tệp; rỗng khi đủ */
+  missingPages: number[]
+  /** YYYY-MM-DD */
+  signedOn: string | null
+  note: string | null
+  createdAt: string
+  finalizedAt: string | null
+  revision: number
+  pages: SignedPageView[]
+}
+
+/** Phần của hợp đồng mà kỹ thuật viên cần (GET /contracts/{id}); `paymentPlan` null là hợp đồng cũ trả 100% */
+export type ContractView = {
+  contractId: string
+  contractNumber: string
+  version: number
+  /** DRAFT | AWAITING_SIGNATURE | SIGNED | PAID | DISCARDED … */
+  status: string
+  paymentPlan: {
+    /** DRAFT_CREATED | DEPOSIT_VERIFIED | READY_FOR_INSTALLATION | BALANCE_DUE | BALANCE_OVERDUE | FULLY_PAID | DISCARDED */
+    stage: string
+    total: number
+    depositPaid: boolean
+    paperSigned: boolean
+    readyForInstallation: boolean
+    /** Lần tải đang dùng (đang tải hoặc đã chốt) */
+    signature: SignatureSetView | null
+  } | null
+}
+
+// ---------- Lịch thi công đã thống nhất với khách (InstallationScheduleHandlers) ----------
+
+/**
+ * Một lịch thi công. PLANNED: dự kiến, chưa xác nhận, không giữ chỗ; CONFIRMED: đã thành lịch thi công (đã lập dự án);
+ * RESCHEDULE_REQUIRED: không xác nhận được, phải hẹn lại; CANCELLED: đã huỷ (lịch sử). `revision` gửi làm `expectedRevision` khi đổi
+ */
+export type InstallationScheduleView = {
+  scheduleId: string
+  contractId: string
+  contractNumber: string
+  contractStatus: string
+  propertyName: string
+  technicianUserId: string
+  technicianName: string
+  startsAt: string
+  endsAt: string
+  status: string
+  isConfirmed: boolean
+  /** Khách đồng ý thế nào, lúc nào */
+  customerAgreementNote: string
+  changeReason: string | null
+  projectId: string | null
+  /** Trạng thái dự án thi công, khác trạng thái lịch */
+  projectStatus: string | null
+  confirmedAt: string | null
+  /** TECHNICIAN_UNAVAILABLE | INVALID_SCHEDULE | COVERAGE_CHANGED | PROJECT_NOT_ASSIGNABLE */
+  rescheduleReasonCode: string | null
+  customerChangeRequestedAt: string | null
+  customerChangeRequestNote: string | null
+  cancelledAt: string | null
+  cancellationReason: string | null
+  createdAt: string
+  revision: number
+  awaitingPayment: boolean
+  /** Đã nhận 30%, chờ chốt hợp đồng giấy thì lịch mới được xác nhận */
+  awaitingContractSignature: boolean
+}
+
+/** Một khung thi công kỹ thuật viên có thể ghi; `reason` là mã / câu gốc của backend khi không nhận được */
+export type InstallationSlotView = {
+  /** Ngày bắt đầu, YYYY-MM-DD giờ Việt Nam */
+  date: string
+  startsAt: string
+  endsAt: string
+  available: boolean
+  reason: string | null
+}
+
+export type InstallationScheduleRequest = {
+  startsAt: string
+  endsAt: string
+  customerAgreementNote: string
+  reason: string | null
+  expectedRevision: number | null
+}
+
+/** Thân gửi phiếu thu: `collectedAt` bỏ trống thì backend lấy giờ gửi */
+export type CashReceiptRequest = {
+  paymentAttemptId: string
+  receiptNumber: string
+  evidenceFileId: string
+  collectedAt: string | null
+  note: string | null
+}

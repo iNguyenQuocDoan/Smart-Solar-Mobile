@@ -5,8 +5,8 @@ import { IconButton, SCREEN_PADDING } from '@/components/ui'
 import { SURVEY_SECTIONS, sectionIndex, type SectionStatusPart, type SurveySection } from '@/lib/onsiteSurvey/form'
 import { useAppTheme, type AppTheme } from '@/theme/theme'
 
-// Biên bản khảo sát đi từng phần một: đầu màn là "Bước 3/7" kèm tên phần và thanh tiến độ; bấm vào thì mở danh sách các
-// phần kèm tình trạng để nhảy thẳng tới phần cần. Bảy phần không vừa một dải tab ngang trên màn điện thoại 360 dp
+// Biên bản khảo sát đi từng phần một: đầu màn là "Bước 3/5" kèm tên phần và thanh tiến độ; bấm vào thì mở danh sách các
+// phần kèm tình trạng để nhảy thẳng tới phần cần. Tên các phần không vừa một dải tab ngang trên màn điện thoại 360 dp
 
 const toneColor = (theme: AppTheme, tone: SectionStatusPart['tone']) =>
   tone === 'danger' ? theme.danger : tone === 'success' ? theme.success : theme.textMuted

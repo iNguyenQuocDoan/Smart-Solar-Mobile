@@ -194,7 +194,11 @@ export function Button({
       ) : icon ? (
         <Ionicons name={icon} size={19} color={palette.text} />
       ) : null}
-      <Text style={[styles.buttonLabel, { color: palette.text }]}>{loading ? 'Đang xử lý…' : label}</Text>
+      {/* key theo nhãn: Android giữ bề rộng đã đo của nhãn cũ khi nhãn đổi ("Tiếp: Điện" thành "Tiếp: Vật tư") nên chữ cuối rơi
+          xuống dòng bị che ("Tiếp: Vật"); nút mới mỗi khi nhãn đổi thì được đo lại */}
+      <Text key={loading ? 'loading' : label} style={[styles.buttonLabel, { color: palette.text }]}>
+        {loading ? 'Đang xử lý…' : label}
+      </Text>
     </Pressable>
   )
 }

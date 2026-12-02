@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { IconButton, SCREEN_PADDING } from '@/components/ui'
@@ -58,6 +58,7 @@ export function ProductPicker({
   error,
   onPick,
   onClose,
+  children,
 }: {
   visible: boolean
   title: string
@@ -69,6 +70,8 @@ export function ProductPicker({
   error?: string | null
   onPick: (product: Product) => void
   onClose: () => void
+  /** Hộp mở tiếp sau khi chọn (vd. nhập số lượng), dựng bên trong vì iOS không mở được Modal mới khi Modal này đang đóng */
+  children?: ReactNode
 }) {
   const theme = useAppTheme()
   const [search, setSearch] = useState('')
@@ -171,6 +174,7 @@ export function ProductPicker({
             )
           }}
         />
+        {children}
       </SafeAreaView>
     </Modal>
   )

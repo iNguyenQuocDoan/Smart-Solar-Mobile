@@ -25,6 +25,7 @@ import {
   CABINET_SPARE_SPACES,
   DIRECTIONS,
   INSTALLATION_FEASIBILITIES,
+  INVERTER_LOCATIONS,
   MAIN_BREAKER_SUGGESTIONS,
   ONSITE_OBSTACLE_KINDS,
   ONSITE_SURVEY_LIMITS as LIMITS,
@@ -225,6 +226,10 @@ export function ElectricSection({ value, errors, onChange, disabled }: SectionPr
   const set = (patch: Partial<CabinetParts>) =>
     onChange({ electricalCabinetNotes: composeCabinetNotes({ ...parts, ...patch }) })
   const editable = !disabled
+  // Hai ô chữ dài không hiện với biên bản mới cho gọn. Biên bản đã có chữ ở đó (bản cũ gõ tự do, sửa trên web) thì vẫn hiện để
+  // không giấu dữ liệu; xét lúc mở phần để ô không biến mất giữa chừng khi đang xoá chữ
+  const [showCabinetNote] = useState(() => parts.note.trim() !== '')
+  const [showConnection] = useState(() => value.electricalConnectionNotes.trim() !== '')
 
   return (
     <>
@@ -232,7 +237,7 @@ export function ElectricSection({ value, errors, onChange, disabled }: SectionPr
         name="electricalCabinetNotes"
         label="Tủ điện"
         required
-        hint="Ghi ít nhất một ô bên dưới."
+        hint="Chọn hoặc ghi ít nhất một mục."
         error={errors.electricalCabinetNotes}
       >
         <View style={styles.group}>
@@ -286,36 +291,62 @@ export function ElectricSection({ value, errors, onChange, disabled }: SectionPr
               <Note>Giá trị cũ: {parts.spareSpace}</Note>
             ) : null}
           </FormField>
-          <FormField label="Ghi chú thêm về tủ điện">
-            <TextBox
-              label="Ghi chú thêm về tủ điện"
-              multiline
-              value={parts.note}
-              editable={editable}
-              maxLength={cabinetNoteBudget(parts, LIMITS.longNoteLength)}
-              onChangeText={(note) => set({ note })}
-            />
-          </FormField>
+          {showCabinetNote ? (
+            <FormField label="Ghi chú thêm về tủ điện">
+              <TextBox
+                label="Ghi chú thêm về tủ điện"
+                multiline
+                value={parts.note}
+                editable={editable}
+                maxLength={cabinetNoteBudget(parts, LIMITS.longNoteLength)}
+                onChangeText={(note) => set({ note })}
+              />
+            </FormField>
+          ) : null}
         </View>
       </FormField>
-      <Divider />
-      <FormField name="electricalConnectionNotes" label="Đấu nối điện" error={errors.electricalConnectionNotes}>
-        <TextBox
-          label="Đấu nối điện"
-          multiline
-          value={value.electricalConnectionNotes}
-          editable={editable}
-          maxLength={LIMITS.longNoteLength}
-          placeholder="Đường đi dây, điểm đấu vào lưới, công tơ…"
-          onChangeText={(electricalConnectionNotes) => onChange({ electricalConnectionNotes })}
-        />
-      </FormField>
+      {showConnection || errors.electricalConnectionNotes ? (
+        <>
+          <Divider />
+          <FormField name="electricalConnectionNotes" label="Đấu nối điện" error={errors.electricalConnectionNotes}>
+            <TextBox
+              label="Đấu nối điện"
+              multiline
+              value={value.electricalConnectionNotes}
+              editable={editable}
+              maxLength={LIMITS.longNoteLength}
+              placeholder="Đường đi dây, điểm đấu vào lưới, công tơ…"
+              onChangeText={(electricalConnectionNotes) => onChange({ electricalConnectionNotes })}
+            />
+          </FormField>
+        </>
+      ) : null}
     </>
   )
 }
 
+/** Lựa chọn "Khác" của vị trí inverter; không bao giờ được ghi xuống backend */
+const OTHER_LOCATION = '__other__'
+
 export function PlanSection({ value, errors, onChange, disabled }: SectionProps) {
   const editable = !disabled
+  const inverter = value.proposedInverterLocation
+  const preset = INVERTER_LOCATIONS.includes(inverter)
+  // Giá trị không nằm trong danh sách (gõ tay, bản cũ, sửa trên web) thì mở sẵn "Khác" kèm ô chữ, giữ nguyên chữ đã có
+  const [otherLocation, setOtherLocation] = useState(() => inverter.trim() !== '' && !preset)
+  // Bố trí tấm pin không còn nhập trên điện thoại; biên bản đã có chữ thì vẫn hiện để không giấu dữ liệu
+  const [showPanelLayout] = useState(() => value.proposedPanelLayoutNotes.trim() !== '')
+
+  function pickLocation(picked: string) {
+    if (picked === OTHER_LOCATION) {
+      setOtherLocation(true)
+      if (preset) onChange({ proposedInverterLocation: '' })
+      return
+    }
+    setOtherLocation(false)
+    onChange({ proposedInverterLocation: picked })
+  }
+
   return (
     <>
       <FormField
@@ -332,26 +363,40 @@ export function PlanSection({ value, errors, onChange, disabled }: SectionProps)
         />
       </FormField>
       <FormField name="proposedInverterLocation" label="Vị trí đặt inverter" error={errors.proposedInverterLocation}>
-        <TextBox
-          label="Vị trí đặt inverter"
-          multiline
-          value={value.proposedInverterLocation}
-          editable={editable}
-          maxLength={LIMITS.inverterLocationLength}
-          onChangeText={(proposedInverterLocation) => onChange({ proposedInverterLocation })}
+        <OptionRow
+          clearable
+          options={[
+            ...INVERTER_LOCATIONS.map((location) => ({ value: location, label: location })),
+            { value: OTHER_LOCATION, label: 'Khác' },
+          ]}
+          value={otherLocation ? OTHER_LOCATION : inverter}
+          disabled={disabled}
+          onChange={pickLocation}
         />
+        {otherLocation ? (
+          <TextBox
+            label="Vị trí đặt inverter khác"
+            value={inverter}
+            editable={editable}
+            maxLength={LIMITS.inverterLocationLength}
+            placeholder="Ghi vị trí đặt inverter"
+            onChangeText={(proposedInverterLocation) => onChange({ proposedInverterLocation })}
+          />
+        ) : null}
       </FormField>
-      <FormField name="proposedPanelLayoutNotes" label="Bố trí tấm pin" error={errors.proposedPanelLayoutNotes}>
-        <TextBox
-          label="Bố trí tấm pin"
-          multiline
-          value={value.proposedPanelLayoutNotes}
-          editable={editable}
-          maxLength={LIMITS.longNoteLength}
-          placeholder="Số dãy, hướng đặt tấm, khoảng tránh vật cản…"
-          onChangeText={(proposedPanelLayoutNotes) => onChange({ proposedPanelLayoutNotes })}
-        />
-      </FormField>
+      {showPanelLayout || errors.proposedPanelLayoutNotes ? (
+        <FormField name="proposedPanelLayoutNotes" label="Bố trí tấm pin" error={errors.proposedPanelLayoutNotes}>
+          <TextBox
+            label="Bố trí tấm pin"
+            multiline
+            value={value.proposedPanelLayoutNotes}
+            editable={editable}
+            maxLength={LIMITS.longNoteLength}
+            placeholder="Số dãy, hướng đặt tấm, khoảng tránh vật cản…"
+            onChangeText={(proposedPanelLayoutNotes) => onChange({ proposedPanelLayoutNotes })}
+          />
+        </FormField>
+      ) : null}
     </>
   )
 }
@@ -365,7 +410,8 @@ export function ObstacleSection({ value, errors, onChange, disabled }: SectionPr
 
   return (
     <>
-      {rows.length === 0 ? <Note>Chưa ghi vật cản nào.</Note> : null}
+      {/* Chung phần với vị trí nên cần tiêu đề riêng */}
+      <FormField label="Vật cản">{rows.length === 0 ? <Note>Chưa ghi vật cản nào.</Note> : null}</FormField>
       {rows.map((row, i) => (
         <View key={row.key} style={[styles.obstacle, { borderBottomColor: theme.border }]}>
           <View style={styles.spread}>

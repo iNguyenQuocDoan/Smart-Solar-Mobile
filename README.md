@@ -24,7 +24,7 @@ npm run format:check  # chỉ kiểm tra, liệt kê file chưa đúng
 
 Khách mở Tổng quan → "Xem số đo" (màn `customer/monitoring`): chọn công trình, xem dòng điện thiết bị đo được, trạng thái kết nối
 và lịch sử. App chỉ đọc; đăng ký, gắn, tháo, khoá thiết bị làm trên web. App không bao giờ gửi số đo và không giữ khoá thiết bị.
-Base URL lấy từ `EXPO_PUBLIC_API_URL` (vd. `http://160.187.1.242:8080/api`).
+Base URL lấy từ `EXPO_PUBLIC_API_URL` (backend chung: `https://160-187-1-242.sslip.io/api`).
 
 Thử trọn luồng trên server chung (tài khoản và khoá chỉ đặt qua biến môi trường, không ghi vào code):
 

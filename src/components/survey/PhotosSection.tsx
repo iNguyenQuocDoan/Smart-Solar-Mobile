@@ -13,7 +13,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { FieldAnchor, FormField, Note, OptionRow } from '@/components/form'
+import { FieldAnchor, Note } from '@/components/form'
 import { Button } from '@/components/ui'
 import { useAttachmentUrl, useRemoveSurveyFile, type SurveyUploads } from '@/hooks/techJob'
 import type { OnSiteSurveyAttachmentView } from '@/lib/api/types'
@@ -23,16 +23,14 @@ import { attachmentCategoryLabel } from '@/lib/onsiteSurvey/display'
 import { pickPdfs, pickPhotos, takePhoto } from '@/lib/onsiteSurvey/pickers'
 import { localPreviewOf } from '@/lib/onsiteSurvey/surveyUpload'
 import type { UploadItem, UploadSource } from '@/lib/onsiteSurvey/uploadQueue'
-import {
-  ONSITE_ATTACHMENT_CATEGORIES,
-  ONSITE_SURVEY_LIMITS,
-  PDF_ATTACHMENT_CATEGORIES,
-} from '@/lib/onsiteSurvey/vocabulary'
+import { ONSITE_SURVEY_LIMITS, PDF_ATTACHMENT_CATEGORIES } from '@/lib/onsiteSurvey/vocabulary'
 import { useAppTheme } from '@/theme/theme'
 
-// Ảnh và tài liệu của biên bản: chọn loại, chụp hoặc chọn ảnh (nhiều ảnh một lần), PDF cho loại Giấy tờ. Ảnh hiện dạng lưới
-// 3 cột; ảnh đang tải hiện tiến độ ngay trên ô, ảnh lỗi có "Thử lại" riêng. Hàng đợi tải nằm ngoài màn (useSurveyUploads)
-// nên vẫn nhập số đo và chuyển phần được trong lúc tải. Cần ít nhất một ảnh loại Mái trước khi hoàn thành
+// Ảnh và tài liệu của biên bản, mỗi loại nằm ngay dưới phần nhập của nó: Mái ở phần Mái, Tủ điện ở phần Điện, Vật cản ở phần
+// Vật cản, vị trí. Toàn cảnh và Giấy tờ (nhận cả PDF) chỉ hiện khi biên bản đã có tệp loại đó. Chụp hoặc chọn ảnh (nhiều ảnh
+// một lần); ảnh hiện dạng lưới 3 cột, ảnh đang
+// tải hiện tiến độ ngay trên ô, ảnh lỗi có "Thử lại" riêng. Hàng đợi tải nằm ngoài màn (useSurveyUploads) nên vẫn nhập số đo và
+// chuyển phần được trong lúc tải. Cần ít nhất một ảnh loại Mái trước khi hoàn thành
 
 /** Khoá cuộn tới chỗ thêm ảnh, khi bấm "Chưa có ảnh mái" */
 export const ROOF_PHOTO_ANCHOR = 'roofPhoto'
@@ -117,55 +115,72 @@ function uploadSummary(items: UploadItem[]) {
   return { waiting, failed, failedText }
 }
 
+/** Ảnh và tài liệu của biên bản đã hoàn thành: chỉ xem */
 export function PhotosSection({
   appointmentId,
   attachments,
+}: {
+  appointmentId: string
+  attachments: OnSiteSurveyAttachmentView[]
+}) {
+  return (
+    <View style={styles.block}>
+      {attachments.length === 0 ? <Note>Chưa có ảnh hay tài liệu nào.</Note> : null}
+      <PhotoGrid appointmentId={appointmentId} tiles={tilesOf(attachments, [])} readOnly />
+    </View>
+  )
+}
+
+/** Tiêu đề khối ảnh theo loại, ở cuối phần tương ứng của biên bản */
+const SECTION_PHOTO_TITLES: Record<string, string> = {
+  ROOF: 'Ảnh mái',
+  ELECTRICAL: 'Ảnh tủ điện, đấu nối',
+  OBSTACLE: 'Ảnh vật cản',
+  SITE: 'Ảnh toàn cảnh công trình',
+  DOCUMENT: 'Giấy tờ',
+}
+
+/**
+ * Chụp / chọn ảnh một loại ngay trong phần của nó (Mái ở phần Mái, Tủ điện ở phần Điện…), không phải sang phần riêng.
+ * Loại Mái cần ít nhất một ảnh để hoàn thành; Giấy tờ nhận thêm PDF
+ */
+export function SectionPhotos({
+  appointmentId,
+  attachments,
   uploads,
+  category,
   disabled,
 }: {
   appointmentId: string
   attachments: OnSiteSurveyAttachmentView[]
-  /** Không có khi biên bản đã hoàn thành: chỉ xem */
-  uploads?: SurveyUploads
+  uploads: SurveyUploads
+  /** ROOF | ELECTRICAL | OBSTACLE | SITE | DOCUMENT */
+  category: string
   disabled?: boolean
 }) {
-  const [category, setCategory] = useState<string>('ROOF')
-  const roofPhotos = attachments.filter((a) => a.category === 'ROOF').length
-  const items = uploads?.items ?? []
-  const remaining = uploads ? remainingSlots(attachments, uploads) : 0
-  const actions = usePhotoActions(appointmentId, uploads ?? NO_UPLOADS, remaining)
-  const { waiting, failedText } = uploadSummary(items)
+  const theme = useAppTheme()
+  const remaining = remainingSlots(attachments, uploads)
+  const actions = usePhotoActions(appointmentId, uploads, remaining)
+  const required = category === 'ROOF'
+  const acceptsPdf = PDF_ATTACHMENT_CATEGORIES.includes(category)
+  const count = attachments.filter((a) => a.category === category).length
+  const { waiting, failedText } = uploadSummary(uploads.items.filter((i) => i.category === category))
   const busy = disabled || actions.opening
+  const label = attachmentCategoryLabel(category)
 
-  if (!uploads)
-    return (
-      <View style={styles.block}>
-        {attachments.length === 0 ? <Note>Chưa có ảnh hay tài liệu nào.</Note> : null}
-        <PhotoGrid appointmentId={appointmentId} tiles={tilesOf(attachments, [])} readOnly />
-      </View>
-    )
-
-  return (
-    <View style={styles.block}>
-      <Note tone={roofPhotos > 0 ? 'success' : 'warning'}>
-        {roofPhotos > 0 ? `Đã có ${roofPhotos} ảnh mái.` : 'Cần ít nhất một ảnh Mái để hoàn thành.'}
-      </Note>
-      <FieldAnchor name={ROOF_PHOTO_ANCHOR}>
-        <FormField label="Loại ảnh" hint="Chọn loại trước, rồi chụp hoặc chọn ảnh.">
-          <OptionRow
-            options={ONSITE_ATTACHMENT_CATEGORIES}
-            value={category}
-            disabled={disabled}
-            onChange={(value) => value && setCategory(value)}
-          />
-        </FormField>
-      </FieldAnchor>
+  const block = (
+    <View style={[styles.section, { borderTopColor: theme.border }]}>
+      <Text style={[styles.sectionTitle, { color: theme.text }]}>
+        {SECTION_PHOTO_TITLES[category] ?? label}
+        {required ? <Text style={{ color: theme.danger }}> *</Text> : null}
+      </Text>
       <View style={styles.actions}>
         <View style={styles.action}>
           <Button
             label="Chụp ảnh"
             icon="camera-outline"
-            hint={`Chụp ảnh loại ${attachmentCategoryLabel(category)}`}
+            variant="secondary"
+            hint={`Mở camera, ảnh được xếp vào loại ${label}`}
             disabled={busy}
             onPress={() => void actions.capture(category)}
           />
@@ -175,86 +190,52 @@ export function PhotosSection({
             label="Chọn từ máy"
             icon="images-outline"
             variant="secondary"
-            hint={`Chọn một hoặc nhiều ảnh loại ${attachmentCategoryLabel(category)}`}
+            hint={`Chọn một hoặc nhiều ảnh loại ${label}`}
             disabled={busy}
             onPress={() => void actions.pickImages(category)}
           />
         </View>
+        {acceptsPdf ? (
+          <View style={styles.action}>
+            <Button
+              label="Chọn tệp PDF"
+              icon="document-outline"
+              variant="secondary"
+              hint="Bản vẽ, giấy phép…"
+              disabled={busy}
+              onPress={() => void actions.pickPdf(category)}
+            />
+          </View>
+        ) : null}
       </View>
-      {PDF_ATTACHMENT_CATEGORIES.includes(category) ? (
-        <Button
-          label="Chọn tệp PDF"
-          icon="document-outline"
-          variant="secondary"
-          disabled={busy}
-          onPress={() => void actions.pickPdf(category)}
-        />
+      {required ? (
+        <Note tone={count ? 'success' : 'warning'}>
+          {count ? `Đã có ${count} ảnh mái.` : 'Cần ít nhất một ảnh mái để hoàn thành.'}
+        </Note>
       ) : null}
-      <Note>
-        Ảnh được thu nhỏ trước khi tải. Mỗi tệp tối đa {ONSITE_SURVEY_MAX_BYTES / MB} MB, còn thêm được{' '}
-        {Math.max(0, remaining)} tệp.
-      </Note>
-      {waiting ? <Note tone="warning">Đang tải {waiting} tệp. Vẫn nhập số đo và chuyển phần được.</Note> : null}
+      {acceptsPdf ? <Note>Mỗi tệp PDF tối đa {ONSITE_SURVEY_MAX_BYTES / MB} MB.</Note> : null}
+      {remaining <= LOW_SLOTS ? (
+        <Note tone="warning">
+          Biên bản còn thêm được {Math.max(0, remaining)}/{ONSITE_SURVEY_LIMITS.maxAttachments} tệp.
+        </Note>
+      ) : null}
+      {waiting ? <Note tone="warning">Đang tải {waiting} tệp. Vẫn nhập và chuyển phần được.</Note> : null}
       {failedText ? <Note tone="danger">{failedText}</Note> : null}
-      {attachments.length === 0 && items.length === 0 ? <Note>Chưa có ảnh hay tài liệu nào.</Note> : null}
       <PhotoGrid
         appointmentId={appointmentId}
-        tiles={tilesOf(attachments, items)}
+        tiles={tilesOf(attachments, uploads.items, category)}
         uploads={uploads}
         disabled={disabled}
       />
     </View>
   )
+
+  // "Chưa có ảnh mái" / "Tới ô thiếu" cuộn tới đây
+  return required ? <FieldAnchor name={ROOF_PHOTO_ANCHOR}>{block}</FieldAnchor> : block
 }
 
-const NO_UPLOADS: SurveyUploads = { items: [], add: () => undefined, retry: () => undefined, discard: () => undefined }
-
-/** Ở phần Mái: chụp luôn ảnh loại Mái khi đang đứng trên mái, không phải sang phần Ảnh */
-export function RoofPhotoCapture({
-  appointmentId,
-  attachments,
-  uploads,
-  disabled,
-}: {
-  appointmentId: string
-  attachments: OnSiteSurveyAttachmentView[]
-  uploads: SurveyUploads
-  disabled?: boolean
-}) {
-  const theme = useAppTheme()
-  const actions = usePhotoActions(appointmentId, uploads, remainingSlots(attachments, uploads))
-  const roofPhotos = attachments.filter((a) => a.category === 'ROOF').length
-  const roofItems = uploads.items.filter((i) => i.category === 'ROOF')
-  const { waiting, failedText } = uploadSummary(roofItems)
-
-  return (
-    <View style={[styles.roof, { borderTopColor: theme.border }]}>
-      <Text style={[styles.roofTitle, { color: theme.text }]}>
-        Ảnh mái
-        <Text style={{ color: theme.danger }}> *</Text>
-      </Text>
-      <Button
-        label="Chụp ảnh mái"
-        icon="camera-outline"
-        variant="secondary"
-        hint="Mở camera, ảnh được xếp vào loại Mái"
-        disabled={disabled || actions.opening}
-        onPress={() => void actions.capture('ROOF')}
-      />
-      <Note tone={roofPhotos ? 'success' : 'warning'}>
-        {roofPhotos ? `Đã có ${roofPhotos} ảnh mái.` : 'Cần ít nhất một ảnh mái để hoàn thành.'}
-      </Note>
-      {waiting ? <Note tone="warning">Đang tải {waiting} ảnh mái.</Note> : null}
-      {failedText ? <Note tone="danger">{failedText}</Note> : null}
-      <PhotoGrid
-        appointmentId={appointmentId}
-        tiles={tilesOf(attachments, uploads.items, 'ROOF')}
-        uploads={uploads}
-        disabled={disabled}
-      />
-    </View>
-  )
-}
+/** Còn ít chỗ thì mới báo số tệp còn thêm được (cả biên bản dùng chung một giới hạn) */
+const LOW_SLOTS = 5
 
 // ---------- Lưới ảnh ----------
 
@@ -543,8 +524,8 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   action: { flexGrow: 1, flexBasis: 140 },
-  roof: { gap: 10, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 16 },
-  roofTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  section: { gap: 10, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 16 },
+  sectionTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
   frame: { borderRadius: 6, overflow: 'hidden' },
   tileLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600', marginTop: 4 },

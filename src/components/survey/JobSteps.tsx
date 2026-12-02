@@ -5,12 +5,25 @@ import { StyleSheet, Text, View } from 'react-native'
 import { Button, Panel, SectionTitle } from '@/components/ui'
 import { Note } from '@/components/form'
 import { StartSurvey } from '@/components/survey/StartSurvey'
-import { useOnsiteSurvey } from '@/hooks/techJob'
+import {
+  useContract,
+  useContractSchedules,
+  useInstallmentPayment,
+  useOnsiteSurvey,
+  useTechQuotations,
+} from '@/hooks/techJob'
 import type { TechnicianJob } from '@/lib/api/types'
 import { formatMoment } from '@/lib/format'
+import { depositStepText } from '@/lib/payment/display'
+import { DEPOSIT_SEQUENCE, isVerifiedInstallmentPaid } from '@/lib/payment/rules'
+import { signatureStepText } from '@/lib/payment/signature'
+import { quotationStepText } from '@/lib/quotation/display'
+import { quotationStage } from '@/lib/quotation/rules'
+import { liveSchedule, scheduleStepText } from '@/lib/schedule/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Tiến độ làm việc tại công trình: Khảo sát → Báo giá → Thu tiền. Mỗi bước nói việc tiếp theo và mở màn của bước đó
+// Tiến độ làm việc tại công trình: Khảo sát → Báo giá → Thu 30% → Ký hợp đồng giấy → Hẹn ngày thi công. Mỗi bước nói việc tiếp
+// theo và mở màn của bước đó. Hẹn ngày làm được ngay khi đã nhận 30%, song song với ký giấy
 
 const WORKING_STATUSES = new Set(['ACCEPTED', 'ASSIGNED', 'COMPLETED'])
 
@@ -20,12 +33,29 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
   const router = useRouter()
   const working = WORKING_STATUSES.has(job.status)
   const survey = useOnsiteSurvey(job.appointmentId, { enabled: working })
-  if (!working) return null
-
   const view = survey.data ?? null
   const completed = job.status === 'COMPLETED' || view?.status === 'COMPLETED'
+  const quotes = useTechQuotations(job.surveyRequestId, { enabled: working && completed })
+  const contractId = quotes.data?.find((q) => q.status === 'ACCEPTED' && q.contractId)?.contractId ?? null
+  const deposit = useInstallmentPayment(contractId, DEPOSIT_SEQUENCE, { enabled: working })
+  const depositPaid = isVerifiedInstallmentPaid(deposit.data)
+  // Hợp đồng chỉ cần đọc khi đã nhận 30% (lúc đó mới ký giấy)
+  const contract = useContract(contractId, { enabled: working && depositPaid })
+  const schedules = useContractSchedules(contractId, { enabled: working && depositPaid })
+  if (!working) return null
+
   const started = completed || view?.status === 'IN_PROGRESS'
   const openSurvey = () => router.push({ pathname: '/tech/job/[id]/survey', params: { id: job.appointmentId } })
+  const openQuote = () => router.push({ pathname: '/tech/job/[id]/quote', params: { id: job.appointmentId } })
+  const openPayment = () => router.push({ pathname: '/tech/job/[id]/payment', params: { id: job.appointmentId } })
+  const openContract = () => router.push({ pathname: '/tech/job/[id]/contract', params: { id: job.appointmentId } })
+  const openSchedule = () => router.push({ pathname: '/tech/job/[id]/schedule', params: { id: job.appointmentId } })
+  const stage = quotes.data ? quotationStage(quotes.data, view?.data.installationFeasibility) : null
+  const quote = stage ? quotationStepText(stage) : null
+  const agreed = stage?.kind === 'accepted'
+  const depositStep = deposit.data ? depositStepText(deposit.data) : null
+  const paper = contract.data ? signatureStepText(contract.data, contract.data.paymentPlan?.signature ?? null) : null
+  const plan = schedules.data ? scheduleStepText(liveSchedule(schedules.data)) : null
 
   return (
     <Panel>
@@ -58,10 +88,99 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
       <Step
         index={2}
         title="Báo giá"
-        state={completed ? 'current' : 'todo'}
-        detail={completed ? 'Lập từ vật tư đã chốt.' : 'Mở khi khảo sát xong.'}
-      />
-      <Step index={3} title="Thu 30%" state="todo" detail="Thu tại chỗ khi khách đồng ý báo giá." />
+        state={!completed ? 'todo' : quote?.done ? 'done' : 'current'}
+        detail={
+          !completed
+            ? 'Mở khi khảo sát xong.'
+            : quotes.isPending
+              ? 'Đang tải báo giá…'
+              : quotes.error
+                ? quotes.error.message
+                : (quote?.detail ?? 'Lập từ vật tư đã chốt trong biên bản.')
+        }
+      >
+        {completed && quote?.action ? (
+          <Button
+            label={quote.action}
+            icon={quote.done ? 'receipt-outline' : 'calculator-outline'}
+            variant={quote.done ? 'secondary' : 'primary'}
+            onPress={openQuote}
+          />
+        ) : completed && quotes.error ? (
+          <Button label="Thử lại" variant="secondary" compact onPress={() => void quotes.refetch()} />
+        ) : null}
+      </Step>
+      <Step
+        index={3}
+        title="Thu 30%"
+        state={!agreed ? 'todo' : depositStep?.done ? 'done' : 'current'}
+        detail={
+          !agreed
+            ? 'Thu tại chỗ khi khách đồng ý báo giá.'
+            : !contractId
+              ? 'Báo giá này chưa có hợp đồng 30/70. Xử lý trên web Smart Solar.'
+              : deposit.isPending
+                ? 'Đang tải khoản 30%…'
+                : deposit.error
+                  ? deposit.error.message
+                  : (depositStep?.detail ?? 'Thu bằng mã QR hoặc tiền mặt.')
+        }
+      >
+        {agreed && contractId ? (
+          <Button
+            label={depositStep?.done ? 'Xem khoản 30%' : 'Thu 30%'}
+            icon={depositStep?.done ? 'checkmark-done-outline' : 'cash-outline'}
+            variant={depositStep?.done ? 'secondary' : 'primary'}
+            onPress={openPayment}
+          />
+        ) : null}
+      </Step>
+      <Step
+        index={4}
+        title="Ký hợp đồng giấy"
+        state={!depositPaid ? 'todo' : paper?.done ? 'done' : 'current'}
+        detail={
+          !depositPaid
+            ? 'Khách ký bản in sau khi khoản 30% được xác minh, rồi chụp từng trang.'
+            : contract.isPending
+              ? 'Đang tải hợp đồng…'
+              : contract.error
+                ? contract.error.message
+                : (paper?.detail ?? 'In hợp đồng cho khách ký, rồi chụp từng trang.')
+        }
+      >
+        {depositPaid && contractId ? (
+          <Button
+            label={paper?.done ? 'Xem hợp đồng giấy' : 'Chụp hợp đồng giấy'}
+            icon={paper?.done ? 'document-text-outline' : 'camera-outline'}
+            variant={paper?.done ? 'secondary' : 'primary'}
+            onPress={openContract}
+          />
+        ) : null}
+      </Step>
+      <Step
+        index={5}
+        title="Hẹn ngày thi công"
+        state={!depositPaid ? 'todo' : plan?.done ? 'done' : 'current'}
+        detail={
+          !depositPaid
+            ? 'Hẹn được khi khoản 30% đã được xác minh, làm song song với ký giấy.'
+            : schedules.isPending
+              ? 'Đang tải lịch thi công…'
+              : schedules.error
+                ? schedules.error.message
+                : (plan?.detail ?? 'Thống nhất ngày với khách rồi ghi lại.')
+        }
+      >
+        {depositPaid && contractId ? (
+          <Button
+            label={plan?.done ? 'Xem lịch thi công' : 'Hẹn ngày thi công'}
+            icon="calendar-outline"
+            variant={plan?.done ? 'secondary' : 'primary'}
+            onPress={openSchedule}
+          />
+        ) : null}
+      </Step>
     </Panel>
   )
 }

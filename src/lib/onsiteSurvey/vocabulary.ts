@@ -64,6 +64,15 @@ export const CABINET_LOCATION_SUGGESTIONS = [
   'Cạnh công tơ điện',
 ]
 export const CABINET_PHASES = ['1 pha', '3 pha']
+
+/** Chỗ đặt inverter hay gặp; giá trị chính là chữ ghi vào `proposedInverterLocation` (backend là ô chữ tự do) */
+export const INVERTER_LOCATIONS = [
+  'Gần tủ điện',
+  'Tường trong nhà',
+  'Nhà xe, gara',
+  'Sân thượng, có mái che',
+  'Ngoài trời, có mái che',
+]
 export const MAIN_BREAKER_SUGGESTIONS = ['32 A', '40 A', '50 A', '63 A', '80 A', '100 A', '125 A']
 export const CABINET_SPARE_SPACES = ['Còn chỗ lắp thêm aptomat', 'Hết chỗ, cần lắp tủ phụ']
 

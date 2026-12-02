@@ -4,6 +4,13 @@ import type {
   ContractedEquipment,
   AcceptResult,
   AuthTokens,
+  CashReceiptRequest,
+  ContractView,
+  InstallationScheduleRequest,
+  InstallationScheduleView,
+  InstallationSlotView,
+  InstallmentPaymentView,
+  SignatureSetView,
   AssessmentObstacle,
   AssessmentSurface,
   Commune,
@@ -22,10 +29,13 @@ import type {
   IotProjectDevice,
   IotReadingHistory,
   ProjectHandover,
+  QuotationView,
+  ServicePackageView,
   ListPage,
   OnSiteSurveyAttachmentRequest,
   OnSiteSurveyAttachmentUrlView,
   OnSiteSurveyRequest,
+  OnSiteDecision,
   OnSiteSurveyView,
   OpenAppointment,
   PreferredWindow,
@@ -257,6 +267,111 @@ export const onsiteSurveyService = {
   attachmentUrl: (appointmentId: string, attachmentId: string) =>
     apiGet<OnSiteSurveyAttachmentUrlView>(
       `${survey(appointmentId)}/attachments/${encode(attachmentId)}/url?disposition=inline`,
+    ),
+}
+
+// Báo giá lắp đặt của kỹ thuật viên đã khảo sát: giỏ chọn sản phẩm danh mục và số lượng, backend tính giá, thuế, tổng. Mọi lệnh
+// ghi gửi `revision` đang xem (lệch thì 409) và trả lại cả báo giá. Xem services/technicianQuotationService.ts của web
+const quotation = (quotationId: string) => `/technician/quotations/${encode(quotationId)}`
+
+export const techQuotationService = {
+  /** Mọi bản của yêu cầu mình đã khảo sát, kể cả bản nháp và bản đã bị thay */
+  list: (surveyRequestId: string) =>
+    apiGet<QuotationView[]>(`/technician/survey-requests/${encode(surveyRequestId)}/quotations`),
+  /** Tạo giỏ nháp, hoặc trả lại giỏ nháp đang có. Cần biên bản đã hoàn thành và kết luận lắp được */
+  createCart: (surveyRequestId: string) =>
+    apiPost<QuotationView>(`/technician/survey-requests/${encode(surveyRequestId)}/quotation`, {}),
+  /** Thêm lại sản phẩm đã có trong giỏ thì backend cộng dồn số lượng */
+  addLine: (quotationId: string, revision: number, productId: string, quantity: number) =>
+    apiPost<QuotationView>(`${quotation(quotationId)}/lines`, { revision, productId, quantity }),
+  updateLine: (quotationId: string, lineId: string, revision: number, quantity: number) =>
+    apiPut<QuotationView>(`${quotation(quotationId)}/lines/${encode(lineId)}`, { revision, quantity }),
+  removeLine: (quotationId: string, lineId: string, revision: number) =>
+    apiDelete<QuotationView>(`${quotation(quotationId)}/lines/${encode(lineId)}?revision=${revision}`),
+  /** Chốt giá: backend định giá lại theo danh mục, tính thuế, đặt hạn hiệu lực. Không gửi gì vào ứng dụng của khách */
+  issue: (quotationId: string, revision: number) =>
+    apiPost<QuotationView>(`${quotation(quotationId)}/issue`, { revision }),
+  /** Bản nháp mới từ bản đã chốt / khách muốn sửa / khách không đồng ý */
+  revise: (quotationId: string) => apiPost<QuotationView>(`${quotation(quotationId)}/revisions`),
+  /** AGREED lập (hoặc trả lại) hợp đồng 30/70; DECLINED / REVISION_NEEDED cần ghi chú */
+  decide: (quotationId: string, decision: OnSiteDecision, revision: number, note: string | null) =>
+    apiPost<QuotationView>(`${quotation(quotationId)}/on-site-decision`, { decision, revision, note }),
+  /** Gói tính theo tấm pin đang bán của một loại */
+  servicePackages: (kind: string) =>
+    apiGet<ServicePackageView[]>(`/technician/service-packages?kind=${encode(kind)}`),
+  /** Chọn / đổi gói của một loại; số tấm pin và giá do backend lấy */
+  setServicePackage: (quotationId: string, kind: string, revision: number, packageId: string) =>
+    apiPut<QuotationView>(`${quotation(quotationId)}/service-packages/${encode(kind)}`, { packageId, revision }),
+  removeServicePackage: (quotationId: string, kind: string, revision: number) =>
+    apiDelete<QuotationView>(`${quotation(quotationId)}/service-packages/${encode(kind)}?revision=${revision}`),
+}
+
+// Thu từng khoản của hợp đồng 30/70 tại công trình (1 = 30%, 2 = 70%). Chỉ kỹ thuật viên đã khảo sát công trình mới gọi được
+// (người khác nhận 404). Tiền mặt chỉ là lựa chọn: kỹ thuật viên gửi phiếu thu, kinh doanh xác nhận mới thành đã trả. Xem
+// services/installmentService.ts và cashReceiptService.ts của web
+const installment = (contractId: string, sequence: number) =>
+  `/technician/contracts/${encode(contractId)}/installments/${sequence}/payment`
+
+export const techInstallmentService = {
+  /** Trạng thái thanh toán; link PayOS đang mở được backend đối soát mỗi lần đọc */
+  get: (contractId: string, sequence: number) => apiGet<InstallmentPaymentView>(installment(contractId, sequence)),
+  /** ONLINE trả mã QR / link PayOS, CASH ghi lựa chọn tiền mặt. Mở lại cùng cách trả thì nhận lại lần đang mở */
+  start: (contractId: string, sequence: number, method: 'ONLINE' | 'CASH') =>
+    apiPost<InstallmentPaymentView>(installment(contractId, sequence), { method }),
+  /** Huỷ lần đang mở (đổi cách trả). PayOS đã báo nhận tiền thì 409 PAYMENT_ALREADY_PAID */
+  cancel: (contractId: string, sequence: number) =>
+    apiPost<InstallmentPaymentView>(`${installment(contractId, sequence)}/cancel`),
+  /** Gửi phiếu thu của lần trả tiền mặt đang mở; khoản vẫn chưa trả tới khi kinh doanh xác nhận */
+  submitCashReceipt: (contractId: string, sequence: number, body: CashReceiptRequest) =>
+    apiPost<InstallmentPaymentView>(`${installment(contractId, sequence)}/cash-receipt`, body),
+  /** Link xem ảnh phiếu thu đã gửi, sống vài phút: chỉ xin khi xem */
+  receiptEvidenceUrl: (contractId: string, sequence: number, receiptId: string) =>
+    apiGet<SignedFileUrl>(
+      `${installment(contractId, sequence)}/cash-receipts/${encode(receiptId)}/evidence/url?disposition=inline`,
+    ),
+}
+
+// Hợp đồng giấy 30/70: khách ký bản in sau khi khoản 30% được xác minh, kỹ thuật viên đã khảo sát chụp từng trang 1..N rồi chốt.
+// Mỗi trang một tệp SIGNED_CONTRACT_PAGE đã xác minh; thay được trước khi chốt, chốt xong là khoá và hợp đồng thành đã ký. Mọi kỹ
+// thuật viên đọc được hợp đồng; chỉ người đã khảo sát mới ghi (người khác 404). Xem services/signatureSetService.ts của web
+const signatureSet = (contractId: string) => `/technician/contracts/${encode(contractId)}/signature-set`
+
+export const techContractService = {
+  get: (contractId: string) => apiGet<ContractView>(`/contracts/${encode(contractId)}`),
+  /** Mọi lần tải (đang tải, đã chốt, bị thay) */
+  signatureSets: (contractId: string) =>
+    apiGet<SignatureSetView[]>(`/contracts/${encode(contractId)}/signature-sets`),
+  /** Link xem một trang đã tải, sống vài phút: chỉ xin khi xem */
+  pageUrl: (contractId: string, fileId: string) =>
+    apiGet<SignedFileUrl>(`/contracts/${encode(contractId)}/signed-pages/${encode(fileId)}/url?disposition=inline`),
+  /** Ghi số trang (1–50) để bắt đầu; đổi số trang thì các trang đã tải chuyển vào lịch sử */
+  startSignature: (contractId: string, body: { expectedPageCount: number; signedOn: string | null; note: string | null }) =>
+    apiPost<SignatureSetView>(signatureSet(contractId), body),
+  /** Gắn hoặc thay (khi chưa chốt) trang `pageNumber` bằng tệp đã xác minh của chính mình */
+  putPage: (contractId: string, pageNumber: number, fileId: string) =>
+    apiPut<SignatureSetView>(`${signatureSet(contractId)}/pages/${pageNumber}`, { fileId }),
+  /** Chốt khi đủ trang 1..N; backend kiểm lại từng tệp trên kho */
+  finalize: (contractId: string, expectedRevision: number) =>
+    apiPost<SignatureSetView>(`${signatureSet(contractId)}/finalize`, { expectedRevision }),
+}
+
+// Lịch thi công kỹ thuật viên đã khảo sát thống nhất trực tiếp với khách, hẹn được từ khi khoản 30% được xác minh. Lịch chỉ là dự
+// kiến, không giữ chỗ; chốt hợp đồng giấy thì backend tự xác nhận và lập dự án thi công. Xem services/installationScheduleService.ts
+const contractSchedule = (contractId: string) => `/technicians/me/contracts/${encode(contractId)}/installation-schedule`
+
+export const techScheduleService = {
+  /** Lịch sử lịch của một hợp đồng, mới nhất trước */
+  list: (contractId: string) => apiGet<InstallationScheduleView[]>(contractSchedule(contractId)),
+  /** Ghi hoặc đổi ngày; đổi lịch đang có thì bắt buộc lý do và `expectedRevision` của lịch đó */
+  propose: (contractId: string, body: InstallationScheduleRequest) =>
+    apiPost<InstallationScheduleView>(contractSchedule(contractId), body),
+  /** Huỷ lịch dự kiến / phải hẹn lại, lý do bắt buộc. Lịch đã xác nhận thì quản lý xử lý */
+  cancel: (scheduleId: string, reason: string) =>
+    apiPost<InstallationScheduleView>(`/technicians/me/installation-schedules/${encode(scheduleId)}/cancel`, { reason }),
+  /** Khung trống của chính mình: mỗi ngày bắt đầu trong [from, to] (≤ 31 ngày) một khung dài `durationDays` ngày làm việc */
+  availability: (contractId: string, from: string, to: string, durationDays: number) =>
+    apiGet<InstallationSlotView[]>(
+      `/technicians/me/contracts/${encode(contractId)}/installation-availability?from=${encode(from)}&to=${encode(to)}&durationDays=${durationDays}`,
     ),
 }
 

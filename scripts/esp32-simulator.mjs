@@ -4,13 +4,13 @@
 //   DEVICE_ID=ESP32-TEST-01 DEVICE_KEY=ssdk_... node scripts/esp32-simulator.mjs
 //
 // Biến tuỳ chọn:
-//   IOT_API_ORIGIN   origin của backend, mặc định http://160.187.1.242:8080 (production phải là HTTPS)
+//   IOT_API_ORIGIN   origin của backend, mặc định https://160-187-1-242.sslip.io
 //   CURRENT          gửi đúng một giá trị cố định (vd. -0.2145 để thử kẹp ngược chiều); bỏ trống thì gửi sóng quanh 0,8 A
 //   NEGATIVE=1       đảo dấu mọi giá trị (thử số âm)
 //   COUNT            số lần gửi rồi dừng; bỏ trống là chạy tới khi Ctrl+C
 //   INTERVAL_SECONDS chu kỳ gửi, mặc định 10 (backend giới hạn 12 lần / phút / thiết bị)
 
-const origin = (process.env.IOT_API_ORIGIN ?? 'http://160.187.1.242:8080').replace(/\/+$/, '')
+const origin = (process.env.IOT_API_ORIGIN ?? 'https://160-187-1-242.sslip.io').replace(/\/+$/, '')
 const deviceId = process.env.DEVICE_ID?.trim()
 const deviceKey = process.env.DEVICE_KEY?.trim()
 const fixed = process.env.CURRENT === undefined || process.env.CURRENT === '' ? null : Number(process.env.CURRENT)

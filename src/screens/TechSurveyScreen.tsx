@@ -16,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { ActionBar, FieldRegistryProvider, Note, useFieldScroller } from '@/components/form'
 import { MenuButton } from '@/components/SideMenu'
 import { BomSection } from '@/components/survey/BomSection'
-import { PhotosSection, ROOF_PHOTO_ANCHOR, RoofPhotoCapture } from '@/components/survey/PhotosSection'
+import { PhotosSection, ROOF_PHOTO_ANCHOR, SectionPhotos } from '@/components/survey/PhotosSection'
 import { SectionSheet, StepHeader } from '@/components/survey/SectionStepper'
 import { StartSurvey } from '@/components/survey/StartSurvey'
 import { SurveySummary } from '@/components/survey/SurveySummary'
@@ -28,7 +28,7 @@ import {
   RoofSection,
   declaredOf,
 } from '@/components/survey/SurveySections'
-import { BackButton, Button, QueryState, SCREEN_PADDING, StatusText } from '@/components/ui'
+import { BackButton, Button, Divider, QueryState, SCREEN_PADDING, StatusText } from '@/components/ui'
 import { useTechJob } from '@/hooks/queries'
 import { useCatalog, useCompleteSurvey, useOnsiteSurvey, useSaveSurvey, useSurveyUploads } from '@/hooks/techJob'
 import { ApiError, isStaleRevisionError } from '@/lib/api/errors'
@@ -297,11 +297,11 @@ function SurveyEditor({
     goToSection(sectionOfField(key), key)
   }
 
-  /** Ô bắt buộc đầu tiên còn thiếu, kể cả ở phần khác; đủ ô rồi thì tới phần Ảnh khi chưa có ảnh mái */
+  /** Ô bắt buộc đầu tiên còn thiếu, kể cả ở phần khác; đủ ô rồi thì tới chỗ chụp ảnh mái (cuối phần Mái) khi chưa có */
   function goToMissing() {
     const first = firstErrorKey(Object.fromEntries(missing.map((k) => [k, completion[k]])))
     if (first) goToField(first)
-    else if (roofPhotos === 0) goToSection('photos', ROOF_PHOTO_ANCHOR)
+    else if (roofPhotos === 0) goToSection('roof', ROOF_PHOTO_ANCHOR)
   }
 
   function change(patch: Partial<OnSiteSurveyForm>) {
@@ -381,7 +381,7 @@ function SurveyEditor({
     }
     if (roofPhotos === 0) {
       setActionError('Cần ít nhất một ảnh Mái.')
-      goToSection('photos', ROOF_PHOTO_ANCHOR)
+      goToSection('roof', ROOF_PHOTO_ANCHOR)
       return
     }
     Alert.alert(
@@ -440,21 +440,34 @@ function SurveyEditor({
 
   function renderSection() {
     const props = { value: form, errors, onChange: change, disabled: busy || blocked }
+    // Ảnh của từng loại nằm cuối phần của nó, không có phần Ảnh riêng
+    const photos = (category: string) => (
+      <SectionPhotos
+        key={category}
+        appointmentId={appointmentId}
+        attachments={survey.attachments}
+        uploads={uploads}
+        category={category}
+        disabled={busy}
+      />
+    )
+    const hasFiles = (category: string) =>
+      survey.attachments.some((a) => a.category === category) || uploads.items.some((i) => i.category === category)
     switch (section) {
       case 'roof':
         return (
           <>
             <RoofSection {...props} declared={declaredOf(job)} />
-            <RoofPhotoCapture
-              appointmentId={appointmentId}
-              attachments={survey.attachments}
-              uploads={uploads}
-              disabled={busy}
-            />
+            {photos('ROOF')}
           </>
         )
       case 'electric':
-        return <ElectricSection {...props} />
+        return (
+          <>
+            <ElectricSection {...props} />
+            {photos('ELECTRICAL')}
+          </>
+        )
       case 'plan':
         return <PlanSection {...props} />
       case 'bom':
@@ -468,18 +481,18 @@ function SurveyEditor({
             }}
           />
         )
-      case 'obstacles':
-        return <ObstacleSection {...props} />
-      case 'location':
-        return <LocationSection {...props} />
-      case 'photos':
+      case 'site':
         return (
-          <PhotosSection
-            appointmentId={appointmentId}
-            attachments={survey.attachments}
-            uploads={uploads}
-            disabled={busy}
-          />
+          <>
+            <ObstacleSection {...props} />
+            {photos('OBSTACLE')}
+            <Divider />
+            <LocationSection {...props} />
+            {/* Ảnh toàn cảnh và Giấy tờ không còn thêm trên điện thoại. Biên bản đã có tệp loại đó (thêm trên web, bản cũ)
+                thì vẫn hiện để không giấu tệp đang chiếm chỗ trong giới hạn của biên bản */}
+            {hasFiles('SITE') ? photos('SITE') : null}
+            {hasFiles('DOCUMENT') ? photos('DOCUMENT') : null}
+          </>
         )
     }
   }

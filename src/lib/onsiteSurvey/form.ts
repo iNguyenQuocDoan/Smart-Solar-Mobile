@@ -216,16 +216,18 @@ export function serverOnSiteSurveyErrors(fieldErrors: Record<string, unknown>, f
 
 // ---------- Chia form theo phần trên màn điện thoại ----------
 
-export type SurveySection = 'roof' | 'electric' | 'plan' | 'bom' | 'obstacles' | 'location' | 'photos'
+/**
+ * Ảnh không có phần riêng: mỗi loại ảnh nằm cuối phần của nó (ảnh mái ở phần Mái…). Vật cản và vị trí chung một phần
+ * `site` vì cả hai đều không bắt buộc và ngắn
+ */
+export type SurveySection = 'roof' | 'electric' | 'plan' | 'bom' | 'site'
 
 export const SURVEY_SECTIONS: { key: SurveySection; label: string }[] = [
   { key: 'roof', label: 'Mái' },
   { key: 'electric', label: 'Điện' },
   { key: 'plan', label: 'Phương án' },
   { key: 'bom', label: 'Vật tư' },
-  { key: 'obstacles', label: 'Vật cản' },
-  { key: 'location', label: 'Vị trí' },
-  { key: 'photos', label: 'Ảnh' },
+  { key: 'site', label: 'Vật cản, vị trí' },
 ]
 
 const SECTION_OF_FIELD: Record<string, SurveySection> = {
@@ -242,24 +244,27 @@ const SECTION_OF_FIELD: Record<string, SurveySection> = {
   installationFeasibility: 'plan',
   proposedInverterLocation: 'plan',
   proposedPanelLayoutNotes: 'plan',
-  measuredLatitude: 'location',
-  measuredLongitude: 'location',
-  notes: 'location',
+  measuredLatitude: 'site',
+  measuredLongitude: 'site',
+  notes: 'site',
 }
 
 /** Phần chứa một ô (khoá lỗi): vật cản `obstacle-…`, bảng vật tư `billOfMaterials…` */
 export function sectionOfField(key: string): SurveySection {
-  if (key.startsWith('obstacle')) return 'obstacles'
+  if (key.startsWith('obstacle')) return 'site'
   if (key.startsWith(BOM_ERROR_KEY) || BOM_FIELDS.includes(key)) return 'bom'
-  return SECTION_OF_FIELD[key] ?? 'location'
+  return SECTION_OF_FIELD[key] ?? 'site'
 }
 
-/** Thứ tự các ô trên màn, để "còn thiếu" nhảy tới ô đầu tiên */
+/** Thứ tự các ô trên màn, để "còn thiếu" nhảy tới ô đầu tiên. `obstacles` đứng cho mọi ô `obstacle-…` */
 const FIELD_ORDER = [
   ...REQUIRED_FIELDS.map(([field]) => field as string),
   'electricalConnectionNotes',
   'proposedInverterLocation',
   'proposedPanelLayoutNotes',
+  'obstacles',
+  'measuredLatitude',
+  'measuredLongitude',
   'notes',
 ]
 
@@ -269,7 +274,7 @@ export function firstErrorKey(errors: OnSiteSurveyErrors): string | null {
   if (keys.length === 0) return null
   const sectionIndex = (k: string) => SURVEY_SECTIONS.findIndex((s) => s.key === sectionOfField(k))
   const fieldIndex = (k: string) => {
-    const i = FIELD_ORDER.indexOf(k)
+    const i = FIELD_ORDER.indexOf(k.startsWith('obstacle-') ? 'obstacles' : k)
     return i < 0 ? FIELD_ORDER.length : i
   }
   return [...keys].sort(
@@ -300,8 +305,8 @@ export function adjacentSection(section: SurveySection, step: -1 | 1): SurveySec
 
 const REQUIRED_KEYS = new Set<string>(REQUIRED_FIELDS.map(([field]) => field))
 
-/** Phần có thứ phải có trước khi hoàn thành. Ảnh: ít nhất một ảnh Mái (backend bắt) */
-const REQUIRED_SECTIONS = new Set<SurveySection>([...REQUIRED_FIELDS.map(([f]) => sectionOfField(f)), 'photos'])
+/** Phần có thứ phải có trước khi hoàn thành. Phần Mái còn cần ít nhất một ảnh Mái (backend bắt) */
+const REQUIRED_SECTIONS = new Set<SurveySection>(REQUIRED_FIELDS.map(([f]) => sectionOfField(f)))
 
 export type SectionStatusPart = { tone: 'danger' | 'success' | 'muted'; label: string }
 
@@ -313,8 +318,6 @@ export function sectionStatus(
   section: SurveySection,
   { errors, roofPhotos }: { errors: OnSiteSurveyErrors; roofPhotos: number },
 ): SectionStatusPart[] {
-  if (section === 'photos')
-    return [roofPhotos > 0 ? { tone: 'success', label: 'Đủ' } : { tone: 'danger', label: 'Chưa có ảnh mái' }]
   let required = 0
   let other = 0
   for (const key of Object.keys(errors)) {
@@ -325,6 +328,7 @@ export function sectionStatus(
   const parts: SectionStatusPart[] = []
   if (required) parts.push({ tone: 'danger', label: `Còn ${required} ô bắt buộc` })
   if (other) parts.push({ tone: 'danger', label: `${other} ô cần sửa` })
+  if (section === 'roof' && roofPhotos === 0) parts.push({ tone: 'danger', label: 'Chưa có ảnh mái' })
   if (parts.length) return parts
   return [
     REQUIRED_SECTIONS.has(section) ? { tone: 'success', label: 'Đủ' } : { tone: 'muted', label: 'Không bắt buộc' },

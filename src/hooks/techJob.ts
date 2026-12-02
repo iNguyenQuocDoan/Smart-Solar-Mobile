@@ -1,9 +1,25 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useSyncExternalStore } from 'react'
 import { keys } from '@/hooks/queries'
 import { isStaleRevisionError } from '@/lib/api/errors'
-import { onsiteSurveyService, productService } from '@/lib/api/services'
-import type { OnSiteSurveyRequest, OnSiteSurveyView } from '@/lib/api/types'
+import {
+  onsiteSurveyService,
+  productService,
+  techContractService,
+  techInstallmentService,
+  techQuotationService,
+  techScheduleService,
+} from '@/lib/api/services'
+import type {
+  CashReceiptRequest,
+  InstallationScheduleRequest,
+  InstallmentPaymentView,
+  OnSiteDecision,
+  OnSiteSurveyRequest,
+  OnSiteSurveyView,
+  QuotationView,
+} from '@/lib/api/types'
+import { installmentPollMs, pollWithBackoff } from '@/lib/payment/rules'
 import { ownAttachmentChanged, surveyUploads } from '@/lib/onsiteSurvey/surveyUpload'
 import type { UploadSource } from '@/lib/onsiteSurvey/uploadQueue'
 
@@ -14,6 +30,15 @@ export const techJobKeys = {
   attachmentUrl: (appointmentId: string, attachmentId: string) =>
     ['onsite-survey', appointmentId, 'attachment-url', attachmentId] as const,
   catalog: ['products', 'catalog'] as const,
+  quotations: (surveyRequestId: string) => ['technician-quotations', surveyRequestId] as const,
+  allQuotations: ['technician-quotations'] as const,
+  servicePackages: (kind: string) => ['technician-service-packages', kind] as const,
+  installment: (contractId: string, sequence: number) => ['technician-installment', contractId, sequence] as const,
+  contract: (contractId: string) => ['technician-contract', contractId] as const,
+  signatureSets: (contractId: string) => ['technician-contract', contractId, 'signature-sets'] as const,
+  schedules: (contractId: string) => ['technician-contract', contractId, 'installation-schedules'] as const,
+  availability: (contractId: string, from: string, to: string, days: number) =>
+    ['technician-installation-availability', contractId, from, to, days] as const,
 }
 
 /** Biên bản của lịch đã nhận; null khi chưa bắt đầu hay lưu lần nào */
@@ -106,3 +131,245 @@ export function useSurveyUploads(appointmentId: string) {
 }
 
 export type SurveyUploads = ReturnType<typeof useSurveyUploads>
+
+// ---------- Báo giá lắp đặt ----------
+// Lệnh ghi thành công thì thay ngay bản đó trong danh sách; xong (kể cả lỗi 409 vì bản vừa đổi ở nơi khác) thì tải lại để lệnh
+// sau luôn dùng `revision` mới nhất. Không tự gửi lại lệnh cũ. Như hooks/useTechnicianQuotations.ts của web
+
+/** Mọi bản báo giá của yêu cầu mình đã khảo sát */
+export function useTechQuotations(surveyRequestId: string | undefined, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: techJobKeys.quotations(surveyRequestId ?? ''),
+    queryFn: () => techQuotationService.list(surveyRequestId!),
+    enabled: enabled && Boolean(surveyRequestId),
+  })
+}
+
+/** Khoá chung của mọi lệnh ghi giỏ: lệnh sau cần `revision` do lệnh trước trả về, nên các nút ghi khoá khi đang ghi */
+const CART_WRITE_KEY = ['technician-cart-write'] as const
+
+/** Đang có lệnh ghi báo giá nào chạy (dòng hàng, gói, chốt, ghi quyết định) */
+export function useCartWriting() {
+  return useIsMutating({ mutationKey: CART_WRITE_KEY }) > 0
+}
+
+function useCartWrite<V>(write: (vars: V) => Promise<QuotationView>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationKey: CART_WRITE_KEY,
+    mutationFn: write,
+    onSuccess: (view) =>
+      client.setQueryData<QuotationView[]>(techJobKeys.quotations(view.surveyRequestId), (list) =>
+        list?.some((q) => q.quotationId === view.quotationId)
+          ? list.map((q) => (q.quotationId === view.quotationId ? view : q))
+          : [...(list ?? []), view],
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: techJobKeys.allQuotations }),
+  })
+}
+
+export function useCreateCart() {
+  return useCartWrite((surveyRequestId: string) => techQuotationService.createCart(surveyRequestId))
+}
+
+type LineVars = { quotationId: string; revision: number }
+
+export function useAddCartLine() {
+  return useCartWrite(({ quotationId, revision, productId, quantity }: LineVars & { productId: string; quantity: number }) =>
+    techQuotationService.addLine(quotationId, revision, productId, quantity),
+  )
+}
+
+export function useUpdateCartLine() {
+  return useCartWrite(({ quotationId, revision, lineId, quantity }: LineVars & { lineId: string; quantity: number }) =>
+    techQuotationService.updateLine(quotationId, lineId, revision, quantity),
+  )
+}
+
+export function useRemoveCartLine() {
+  return useCartWrite(({ quotationId, revision, lineId }: LineVars & { lineId: string }) =>
+    techQuotationService.removeLine(quotationId, lineId, revision),
+  )
+}
+
+export function useIssueCart() {
+  return useCartWrite(({ quotationId, revision }: LineVars) => techQuotationService.issue(quotationId, revision))
+}
+
+export function useReviseCart() {
+  return useCartWrite((quotationId: string) => techQuotationService.revise(quotationId))
+}
+
+/** Khách đồng ý thì backend lập (hoặc trả lại) đúng một hợp đồng 30/70; khách đổi ý trước khi trả 30% thì hợp đồng đó bị huỷ */
+export function useOnSiteDecision() {
+  return useCartWrite(({ quotationId, revision, decision, note }: LineVars & { decision: OnSiteDecision; note: string | null }) =>
+    techQuotationService.decide(quotationId, decision, revision, note),
+  )
+}
+
+/** Gói tính theo tấm pin đang bán của một loại; chỉ tải khi mở danh sách chọn gói */
+export function useServicePackages(kind: string, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: techJobKeys.servicePackages(kind),
+    queryFn: () => techQuotationService.servicePackages(kind),
+    enabled,
+  })
+}
+
+export function useSetCartPackage() {
+  return useCartWrite(({ quotationId, revision, kind, packageId }: LineVars & { kind: string; packageId: string }) =>
+    techQuotationService.setServicePackage(quotationId, kind, revision, packageId),
+  )
+}
+
+export function useRemoveCartPackage() {
+  return useCartWrite(({ quotationId, revision, kind }: LineVars & { kind: string }) =>
+    techQuotationService.removeServicePackage(quotationId, kind, revision),
+  )
+}
+
+// ---------- Thu từng khoản của hợp đồng 30/70 ----------
+// Như hooks/usePaymentPlan.ts của web. Mở / huỷ / gửi phiếu thu bị giới hạn số lần nên chỉ gọi khi bấm, không tự gửi lại
+
+/**
+ * Trạng thái thanh toán một khoản. `poll`: hỏi lại khi khách đang quét mã (4 giây), phiếu thu đang chờ (15 giây) hoặc chờ tiền mặt
+ * (1 phút); bị giới hạn số lần thì giãn theo Retry-After. Chỉ màn thu tiền hỏi lại, các nơi khác chỉ đọc một lần
+ */
+export function useInstallmentPayment(
+  contractId: string | null | undefined,
+  sequence: number,
+  { enabled = true, poll = false }: { enabled?: boolean; poll?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: techJobKeys.installment(contractId ?? '', sequence),
+    queryFn: () => techInstallmentService.get(contractId!, sequence),
+    enabled: enabled && Boolean(contractId),
+    refetchInterval: poll ? (query) => pollWithBackoff(installmentPollMs(query.state.data), query.state.error) : false,
+  })
+}
+
+/** Lệnh ghi trả lại cả khoản: đặt thẳng vào cache; xong thì tải lại khoản và báo giá (trạng thái đồng ý / đổi ý phụ thuộc khoản) */
+function useInstallmentWrite<V extends { contractId: string; sequence: number }>(
+  write: (vars: V) => Promise<InstallmentPaymentView>,
+) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
+    onSuccess: (view) => client.setQueryData(techJobKeys.installment(view.contractId, view.sequence), view),
+    onSettled: (_data, _error, vars) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: techJobKeys.installment(vars.contractId, vars.sequence) }),
+        client.invalidateQueries({ queryKey: techJobKeys.allQuotations }),
+      ]),
+  })
+}
+
+type InstallmentVars = { contractId: string; sequence: number }
+
+export function useStartInstallment() {
+  return useInstallmentWrite(({ contractId, sequence, method }: InstallmentVars & { method: 'ONLINE' | 'CASH' }) =>
+    techInstallmentService.start(contractId, sequence, method),
+  )
+}
+
+export function useCancelInstallment() {
+  return useInstallmentWrite(({ contractId, sequence }: InstallmentVars) =>
+    techInstallmentService.cancel(contractId, sequence),
+  )
+}
+
+export function useSubmitCashReceipt() {
+  return useInstallmentWrite(({ contractId, sequence, body }: InstallmentVars & { body: CashReceiptRequest }) =>
+    techInstallmentService.submitCashReceipt(contractId, sequence, body),
+  )
+}
+
+// ---------- Hợp đồng giấy đã ký ----------
+
+/** Hợp đồng (trạng thái, đã nhận 30% chưa, lần tải trang ký đang dùng) */
+export function useContract(contractId: string | null | undefined, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: techJobKeys.contract(contractId ?? ''),
+    queryFn: () => techContractService.get(contractId!),
+    enabled: enabled && Boolean(contractId),
+  })
+}
+
+/** Mọi lần tải trang hợp đồng giấy */
+export function useSignatureSets(contractId: string | null | undefined, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: techJobKeys.signatureSets(contractId ?? ''),
+    queryFn: () => techContractService.signatureSets(contractId!),
+    enabled: enabled && Boolean(contractId),
+  })
+}
+
+/**
+ * Lệnh ghi trên một hợp đồng (số trang, gắn trang, chốt, ghi / huỷ lịch): xong thì tải lại mọi thứ dưới khoá của hợp đồng (hợp
+ * đồng, các lần tải trang, lịch thi công), vì chốt hợp đồng giấy đổi trạng thái hợp đồng và tự xác nhận lịch
+ */
+function useContractWrite<V extends { contractId: string }, R>(write: (vars: V) => Promise<R>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
+    onSettled: (_data, _error, vars) =>
+      client.invalidateQueries({ queryKey: techJobKeys.contract(vars.contractId) }),
+  })
+}
+
+export function useStartSignature() {
+  return useContractWrite(
+    ({ contractId, body }: { contractId: string; body: { expectedPageCount: number; signedOn: string | null; note: string | null } }) =>
+      techContractService.startSignature(contractId, body),
+  )
+}
+
+export function usePutSignedPage() {
+  return useContractWrite(({ contractId, pageNumber, fileId }: { contractId: string; pageNumber: number; fileId: string }) =>
+    techContractService.putPage(contractId, pageNumber, fileId),
+  )
+}
+
+export function useFinalizeSignature() {
+  return useContractWrite(({ contractId, expectedRevision }: { contractId: string; expectedRevision: number }) =>
+    techContractService.finalize(contractId, expectedRevision),
+  )
+}
+
+// ---------- Lịch thi công ----------
+// Lịch nằm dưới khoá của hợp đồng: ghi lịch, chốt hợp đồng giấy (tự xác nhận lịch) đều tải lại cùng lúc
+
+/** Lịch sử lịch thi công của hợp đồng, mới nhất trước */
+export function useContractSchedules(contractId: string | null | undefined, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: techJobKeys.schedules(contractId ?? ''),
+    queryFn: () => techScheduleService.list(contractId!),
+    enabled: enabled && Boolean(contractId),
+  })
+}
+
+/** Khung trống của mình; chỉ hỏi khi bấm "Xem khung trống" (backend giới hạn 15 lần / phút), không tự hỏi lại */
+export function useScheduleAvailability(
+  contractId: string,
+  args: { from: string; to: string; durationDays: number } | null,
+) {
+  return useQuery({
+    queryKey: techJobKeys.availability(contractId, args?.from ?? '', args?.to ?? '', args?.durationDays ?? 0),
+    queryFn: () => techScheduleService.availability(contractId, args!.from, args!.to, args!.durationDays),
+    enabled: args !== null,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+}
+
+export function useProposeSchedule() {
+  return useContractWrite(({ contractId, body }: { contractId: string; body: InstallationScheduleRequest }) =>
+    techScheduleService.propose(contractId, body),
+  )
+}
+
+export function useCancelSchedule() {
+  return useContractWrite(({ scheduleId, reason }: { contractId: string; scheduleId: string; reason: string }) =>
+    techScheduleService.cancel(scheduleId, reason),
+  )
+}
