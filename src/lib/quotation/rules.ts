@@ -251,7 +251,9 @@ export function panelQuantityProblem(q: Pick<QuotationView, 'panelQuantity' | 'l
  * Gói đi kèm sửa được chỉ trên giỏ nháp của kỹ thuật viên, khi máy chủ có gói đi kèm. Chọn / đổi gói cần số tấm pin hợp lệ; bỏ gói
  * thì luôn được (để gỡ gói trước khi bỏ tấm pin cuối cùng). `serverMissing`: giỏ nháp nhưng máy chủ chưa có gói đi kèm
  */
-export function packageEditing(q: Pick<QuotationView, 'status' | 'origin' | 'servicePackages' | 'panelQuantity' | 'lines'>) {
+export function packageEditing(
+  q: Pick<QuotationView, 'status' | 'origin' | 'servicePackages' | 'panelQuantity' | 'lines'>,
+) {
   const draft = isTechnicianDraft(q)
   const editable = draft && supportsServicePackages(q)
   const problem = editable ? panelQuantityProblem(q) : null

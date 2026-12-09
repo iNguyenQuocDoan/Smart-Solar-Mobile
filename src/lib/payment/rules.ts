@@ -144,7 +144,10 @@ export function installmentPollMs(view: View | null | undefined): number | false
 /** Bị giới hạn số lần thì chờ theo Retry-After (ít nhất 60 giây) để không dồn thêm lệnh */
 export function pollWithBackoff(base: number | false, error: unknown) {
   if (base === false) return false
-  const e = (typeof error === 'object' && error !== null ? error : {}) as { status?: number; retryAfter?: number | null }
+  const e = (typeof error === 'object' && error !== null ? error : {}) as {
+    status?: number
+    retryAfter?: number | null
+  }
   if (e.status !== 429) return base
   return Math.max(base, (e.retryAfter ?? 0) * 1000, RATE_LIMIT_BACKOFF_MS)
 }
@@ -283,7 +286,8 @@ export function submitFailure(error: unknown): SubmitFailure {
   }
   if (code === 'PAYMENT_CASH_RECEIPT_DUPLICATE')
     return { action: 'fields', fields: { receiptNumber: 'Số phiếu thu này đã dùng cho một lần thanh toán khác.' } }
-  if (code === 'PAYMENT_CASH_RECEIPT_EVIDENCE_REUSED' || code === 'FILE_NOT_OWNED') return { action: 'replace-evidence' }
+  if (code === 'PAYMENT_CASH_RECEIPT_EVIDENCE_REUSED' || code === 'FILE_NOT_OWNED')
+    return { action: 'replace-evidence' }
   if (code && REUPLOAD_CODES.has(code)) return { action: 'reupload' }
   if (code === 'PAYMENT_CASH_RECEIPT_ATTEMPT_MISMATCH') return { action: 'reload-retry' }
   if (code && RELOAD_CLOSE_CODES.has(code)) return { action: 'reload-close' }

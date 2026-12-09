@@ -56,11 +56,8 @@ export function TechContractScreen() {
   const current = currentSignatureSet(sets.data, c)
   const finalized = current?.status === 'FINALIZED'
   const startable = canStartSignature(c)
-  const history = (sets.data ?? [])
-    .filter((s) => s.status === 'SUPERSEDED')
-    .sort((a, b) => b.version - a.version)
-  const loading =
-    job.isPending || quotes.isPending || (Boolean(contractId) && (contract.isPending || sets.isPending))
+  const history = (sets.data ?? []).filter((s) => s.status === 'SUPERSEDED').sort((a, b) => b.version - a.version)
+  const loading = job.isPending || quotes.isPending || (Boolean(contractId) && (contract.isPending || sets.isPending))
   const loadError = job.error ?? quotes.error ?? (contractId ? (contract.error ?? sets.error) : null)
   const status = current ? (SET_STATUSES[current.status] ?? { label: current.status, tone: 'neutral' as Tone }) : null
 
@@ -123,7 +120,10 @@ export function TechContractScreen() {
         </Callout>
       ) : finalized && current ? (
         <View style={styles.stack}>
-          <Callout tone="success" title={`Đã chốt ${current.expectedPageCount} trang lúc ${formatMoment(current.finalizedAt)}`}>
+          <Callout
+            tone="success"
+            title={`Đã chốt ${current.expectedPageCount} trang lúc ${formatMoment(current.finalizedAt)}`}
+          >
             Bộ trang đã khoá; hợp đồng sẵn sàng thi công. Khoản 70% mở khi khách nghiệm thu công trình.
           </Callout>
           <Text style={[styles.meta, { color: theme.textMuted }]}>{setMetaText(current)}</Text>

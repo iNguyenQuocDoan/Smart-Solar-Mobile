@@ -1,9 +1,10 @@
+import { useRouter } from 'expo-router'
 import { StyleSheet, Text, View } from 'react-native'
 import { useHandovers, useMyProjects } from '@/hooks/queries'
 import type { ProjectAsset } from '@/lib/api/types'
 import { formatDate } from '@/lib/format'
 import { assetTypeLabel, assetUnits, projectTitle } from '@/lib/installation'
-import { ListRow, PageHeader, QueryState, Screen, SectionTitle, StateView } from '@/components/ui'
+import { Button, ListRow, PageHeader, QueryState, Screen, SectionTitle, StateView } from '@/components/ui'
 import { useAppTheme } from '@/theme/theme'
 
 // Thiết bị đã lắp ở các công trình của khách. Hạn bảo hành lấy từ biên bản bàn giao: dòng của biên bản không có mã nên
@@ -41,12 +42,26 @@ function AssetRow({ asset, handed, last }: { asset: ProjectAsset; handed: Projec
 }
 
 export function DevicesScreen() {
+  const router = useRouter()
   const projects = useMyProjects()
   const { handovers, pending, error } = useHandovers(projects.data)
   const withAssets = (projects.data ?? []).filter((p) => p.status !== 'CANCELLED' && p.assets.length > 0)
   return (
     <Screen refreshing={projects.isRefetching} onRefresh={() => void projects.refetch()}>
-      <PageHeader title="Thiết bị" />
+      <PageHeader
+        title="Thiết bị"
+        action={
+          withAssets.some((p) => p.handoverAt) ? (
+            <Button
+              label="Báo lỗi"
+              icon="warning-outline"
+              variant="danger"
+              compact
+              onPress={() => router.push('/customer/service/new')}
+            />
+          ) : undefined
+        }
+      />
       <QueryState
         loading={projects.isPending || pending}
         error={projects.error ?? error}

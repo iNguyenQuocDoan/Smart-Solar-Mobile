@@ -86,7 +86,12 @@ function PageThumb({ contractId, page }: { contractId: string; page: SignedPageV
         <ActivityIndicator color={theme.brand} />
       )}
       {url.data && !broken ? (
-        <Image source={{ uri: url.data.url }} style={styles.thumbImage} resizeMode="cover" onError={() => setBroken(true)} />
+        <Image
+          source={{ uri: url.data.url }}
+          style={styles.thumbImage}
+          resizeMode="cover"
+          onError={() => setBroken(true)}
+        />
       ) : null}
     </Pressable>
   )
@@ -239,11 +244,7 @@ export function UploadingSet({
       <Note>Chụp thẳng, đủ sáng, thấy rõ chữ và chữ ký. Chạm ảnh nhỏ để xem lại cỡ lớn.</Note>
 
       {editable && firstMissing ? (
-        <Button
-          label={`Chụp trang ${firstMissing}`}
-          icon="camera-outline"
-          onPress={() => void capture(firstMissing)}
-        />
+        <Button label={`Chụp trang ${firstMissing}`} icon="camera-outline" onPress={() => void capture(firstMissing)} />
       ) : null}
 
       <View>
@@ -253,7 +254,10 @@ export function UploadingSet({
           return (
             <View
               key={n}
-              style={[styles.pageRow, n > 1 && { borderTopColor: theme.border, borderTopWidth: StyleSheet.hairlineWidth }]}
+              style={[
+                styles.pageRow,
+                n > 1 && { borderTopColor: theme.border, borderTopWidth: StyleSheet.hairlineWidth },
+              ]}
             >
               {job ? (
                 <View style={[styles.thumb, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>

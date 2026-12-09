@@ -150,7 +150,13 @@ export function TechInstallScheduleScreen() {
               <Text style={[styles.body, { color: theme.textMuted }]}>
                 Chốt đủ các trang hợp đồng giấy đã ký thì lịch được xác nhận tự động.
               </Text>
-              <Button label="Chụp hợp đồng giấy" icon="camera-outline" variant="secondary" compact onPress={openContract} />
+              <Button
+                label="Chụp hợp đồng giấy"
+                icon="camera-outline"
+                variant="secondary"
+                compact
+                onPress={openContract}
+              />
             </Callout>
           ) : live?.status === 'PLANNED' ? (
             <Callout tone="info" title="Lịch dự kiến, hệ thống đang xác nhận">
@@ -161,7 +167,10 @@ export function TechInstallScheduleScreen() {
               {rescheduleReasonText(live.rescheduleReasonCode)}
             </Callout>
           ) : live?.status === 'CONFIRMED' ? (
-            <Callout tone="success" title={`Đã xác nhận${live.confirmedAt ? ` lúc ${formatMoment(live.confirmedAt)}` : ''}`}>
+            <Callout
+              tone="success"
+              title={`Đã xác nhận${live.confirmedAt ? ` lúc ${formatMoment(live.confirmedAt)}` : ''}`}
+            >
               <Text style={[styles.body, { color: theme.textMuted }]}>
                 Dự án thi công đã được lập. Bắt đầu, ảnh, thiết bị và báo cáo hoàn thành làm ở mục Lắp đặt.
               </Text>
@@ -327,7 +336,9 @@ function History({ history }: { history: InstallationScheduleView[] }) {
               <Text style={[styles.meta, { color: theme.textMuted }]}>Lý do đổi: {s.changeReason}</Text>
             ) : null}
             {s.status === 'RESCHEDULE_REQUIRED' ? (
-              <Text style={[styles.meta, { color: theme.textMuted }]}>{rescheduleReasonText(s.rescheduleReasonCode)}</Text>
+              <Text style={[styles.meta, { color: theme.textMuted }]}>
+                {rescheduleReasonText(s.rescheduleReasonCode)}
+              </Text>
             ) : null}
             {cancelled ? <Text style={[styles.meta, { color: theme.textMuted }]}>{cancelled}</Text> : null}
           </View>

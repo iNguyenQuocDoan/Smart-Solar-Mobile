@@ -132,7 +132,15 @@ export function BundledPackagesEditor({
 const CLOSE_ON = new Set(['QUOTATION_STALE_REVISION', 'QUOTATION_NOT_DRAFT', 'QUOTATION_NOT_FOUND'])
 
 /** Gói tính theo tấm pin đang bán của một loại. Gửi gói và revision; thành tiền đọc lại từ báo giá backend trả */
-function PackagePicker({ quotation: q, kind, onClose }: { quotation: QuotationView; kind: BundledKind; onClose: () => void }) {
+function PackagePicker({
+  quotation: q,
+  kind,
+  onClose,
+}: {
+  quotation: QuotationView
+  kind: BundledKind
+  onClose: () => void
+}) {
   const theme = useAppTheme()
   const query = useServicePackages(kind)
   const set = useSetCartPackage()

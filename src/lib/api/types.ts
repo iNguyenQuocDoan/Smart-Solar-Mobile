@@ -817,14 +817,7 @@ export type InstallationProject = {
  * REVISION_REQUESTED: khách muốn sửa; SUPERSEDED: đã có bản mới; REJECTED, CANCELLED: đã đóng
  */
 export type QuotationStatus =
-  | 'DRAFT'
-  | 'ISSUED'
-  | 'ACCEPTED'
-  | 'REVISION_REQUESTED'
-  | 'SUPERSEDED'
-  | 'REJECTED'
-  | 'CANCELLED'
-  | (string & {})
+  'DRAFT' | 'ISSUED' | 'ACCEPTED' | 'REVISION_REQUESTED' | 'SUPERSEDED' | 'REJECTED' | 'CANCELLED' | (string & {})
 
 /** Một dòng hàng chọn từ danh mục. Giỏ của kỹ thuật viên ghi mã loại sản phẩm ("SOLAR_PANEL") vào `description` */
 export type QuotationLineView = {
@@ -1140,4 +1133,174 @@ export type CashReceiptRequest = {
   evidenceFileId: string
   collectedAt: string | null
   note: string | null
+}
+
+// ---------- Bảo hành, sửa chữa (sau bán) ----------
+// Viết tay theo record C# của backend (AfterSalesViews.cs, EquipmentPickupHandlers.cs), giống web smart-solar
+
+/** Thiết bị đã lắp của công trình; `serialNumber` null là lô ghi theo số lượng */
+export type InstalledAsset = {
+  assetId: string
+  assetType: string
+  manufacturer: string
+  model: string
+  serialNumber: string | null
+  positionCode: string | null
+  /** ACTIVE | REPLACED | ... */
+  status: string
+  quantity: number
+  warrantyMonths: number | null
+  warrantyEndsAt: string | null
+  /** "Đang bảo hành" / "Đang sửa chữa" khi thiết bị đang được mang đi sửa */
+  offSiteLabel?: string | null
+}
+
+/** Hạng mục kỹ thuật viên chẩn đoán */
+export type ServiceItem = {
+  itemId: string
+  assetId: string | null
+  description: string
+  diagnosis: string
+  requiredParts: string | null
+  /** PENDING | INSTALLATION_WARRANTY | REPAIR_WARRANTY | MANUFACTURER_WARRANTY | DISASTER_PROTECTION | CHARGEABLE */
+  coverage: string
+  /** OPEN | QUOTED | AUTHORIZED | DECLINED | DONE */
+  status: string
+  workResult: string | null
+  partsUsed: string | null
+}
+
+/** `visitId`: buổi hẹn đã gắn ảnh; view buổi hẹn trả cả ảnh của các buổi trước trong cùng yêu cầu */
+export type ServiceEvidence = { evidenceId: string; visitId?: string | null; caption: string | null; addedAt: string }
+
+/** Buổi hẹn bảo hành, sửa chữa, bảo trì của kỹ thuật viên; mọi thao tác ghi trả lại buổi hẹn mới nhất */
+export type AfterSalesVisit = {
+  visitId: string
+  requestId: string
+  requestNumber: string
+  /** FAULT | MAINTENANCE | ONE_TIME_MAINTENANCE */
+  requestKind: string
+  /** INSPECTION | REPAIR | MAINTENANCE | REWORK */
+  purpose: string
+  /** SCHEDULED | IN_PROGRESS | REPORTED | CUSTOMER_ABSENT | DECLINED */
+  status: string
+  /** PENDING: chờ bạn nhận; ACCEPTED: đã nhận */
+  assignmentStatus: string | null
+  startsAt: string
+  endsAt: string
+  customerConfirmationRequired: boolean
+  customerConfirmedAt: string | null
+  siteAddress: string | null
+  description: string
+  items: ServiceItem[]
+  assets: InstalledAsset[]
+  /** Đã báo cáo kiểm tra và đang chờ tại công trình để sửa luôn (làm trên web) */
+  waitingOnSite: boolean
+  evidence: ServiceEvidence[]
+}
+
+/** PENDING_ACKNOWLEDGEMENT: chờ khách xác nhận; CONFIRMED: thiết bị đã rời công trình; CANCELLED: kỹ thuật viên rút phiếu */
+export type PickupItem = {
+  pickupItemId: string
+  assetId: string
+  serviceItemId: string
+  manufacturer: string
+  model: string
+  originalSerialNumber: string
+  physicalCondition: string
+  reportedFault: string
+  /** UNDER_REPAIR | RETURNED | REPLACED | CANCELLED */
+  status: string
+  label: string | null
+  coverage: string
+  /** REPAIRED | NOT_REPAIRED | REPLACED_BY_MANUFACTURER */
+  repairOutcome: string | null
+  progressNote: string | null
+  replacement: { manufacturer: string; model: string; serialNumber: string } | null
+  returnedSerialNumber: string | null
+  reinstalledAt: string | null
+  originalDisposition: string | null
+}
+
+/** Phiếu nhận thiết bị mang đi sửa / bảo hành */
+export type PickupReceipt = {
+  receiptId: string
+  receiptNumber: string
+  requestId: string
+  visitId: string
+  technicianName: string | null
+  /** COMPANY_WORKSHOP | MANUFACTURER | SERVICE_CENTER */
+  destinationType: string
+  destinationName: string
+  manufacturerReference: string | null
+  expectedReturnAt: string | null
+  notes: string | null
+  status: string
+  pickedUpAt: string
+  customerAcknowledgedAt: string | null
+  customerAcknowledgementNote: string | null
+  cancellationReason: string | null
+  itemCount: number
+  items: PickupItem[]
+}
+
+/** MATCH: của công trình này; OTHER_INSTALLATION: của công trình khác; NOT_REGISTERED: chưa có trong hệ thống */
+export type SerialCheck = { result: string; serialNumber: string; asset: InstalledAsset | null }
+
+/** Thiết bị vừa tách khỏi lô và phần còn lại của lô */
+export type IdentifiedDevice = { device: InstalledAsset; remainingLot: InstalledAsset | null }
+
+/** Một dòng GET /customers/me/after-sales/requests */
+export type ServiceRequestSummary = {
+  requestId: string
+  requestNumber: string
+  kind: string
+  status: string
+  projectId: string
+  description: string
+  createdAt: string
+}
+
+export type ServiceVisit = {
+  visitId: string
+  purpose: string
+  status: string
+  technicianName: string | null
+  startsAt: string
+  endsAt: string
+  assignmentStatus: string | null
+  customerConfirmationRequired: boolean
+  customerConfirmedAt: string | null
+  report: string | null
+  reportedAt: string | null
+  /** Lý do quản lý hẹn ngoài giờ làm của kỹ thuật viên; null khi buổi trong giờ */
+  afterHoursReason?: string | null
+}
+
+/** Yêu cầu bảo hành / sửa chữa / bảo trì của khách; mọi thao tác ghi trả lại yêu cầu mới nhất */
+export type ServiceRequest = ServiceRequestSummary & {
+  preferredStartsAt: string | null
+  withinInstallationWarranty: boolean
+  installationWarrantyEndsAt: string | null
+  /** NO_FAULT_FOUND | REPAIRED | MAINTENANCE_DONE | CUSTOMER_ABSENT */
+  outcome: string | null
+  completedAt: string | null
+  repairWarrantyEndsAt: string | null
+  cancellationRequestedAt: string | null
+  cancellationReason: string | null
+  items: ServiceItem[]
+  visits: ServiceVisit[]
+  quotations: { quotationId: string; status: string }[]
+  evidence: ServiceEvidence[]
+  equipmentPickups?: PickupReceipt[] | null
+}
+
+/** Hạn bảo hành lắp đặt và thiết bị của một công trình đã bàn giao */
+export type WarrantyView = {
+  projectId: string
+  warrantyEndsAt: string | null
+  underWarranty: boolean
+  /** NOT_HANDED_OVER | NOT_RECORDED | ACTIVE | EXPIRED */
+  warrantyStatus: string
+  assets: InstalledAsset[]
 }

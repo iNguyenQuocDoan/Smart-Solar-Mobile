@@ -77,7 +77,12 @@ export function SignatureStartForm({
 
   return (
     <View style={styles.stack}>
-      <FormField label="Số trang của hợp đồng giấy" required error={errors.count} hint={`Từ 1 tới ${SIGNED_PAGES_MAX} trang.`}>
+      <FormField
+        label="Số trang của hợp đồng giấy"
+        required
+        error={errors.count}
+        hint={`Từ 1 tới ${SIGNED_PAGES_MAX} trang.`}
+      >
         <NumberBox
           label="Số trang của hợp đồng giấy"
           keyboardType="number-pad"

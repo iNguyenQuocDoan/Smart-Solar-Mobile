@@ -58,6 +58,47 @@ export function PhotoButtons({
   )
 }
 
+/** Một ảnh chưa tải lên giữ trong form (ảnh thiết bị, ảnh tem serial): chụp ngay, hoặc chọn từ thư viện; tải lên lúc gửi */
+export function PhotoSlot({
+  label,
+  image,
+  onChange,
+  disabled,
+}: {
+  label: string
+  image: PickedImage | null
+  onChange: (image: PickedImage) => void
+  disabled?: boolean
+}) {
+  const theme = useAppTheme()
+  const [error, setError] = useState('')
+  async function pick(source: 'camera' | 'library') {
+    setError('')
+    try {
+      const [first] = await pickPhotos(source)
+      if (first) onChange(first)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Chưa lấy được ảnh.')
+    }
+  }
+  return (
+    <View style={styles.slot}>
+      <Text style={[styles.slotLabel, { color: theme.text }]}>{label}</Text>
+      <View style={styles.slotRow}>
+        <View style={[styles.thumb, { backgroundColor: theme.surfaceMuted, borderColor: theme.border }]}>
+          {image ? (
+            <Image source={{ uri: image.uri }} style={styles.image} resizeMode="cover" accessibilityLabel={label} />
+          ) : (
+            <Text style={[styles.caption, { color: theme.textMuted }]}>Chưa có</Text>
+          )}
+        </View>
+        <PhotoButtons disabled={disabled} onPick={(source) => void pick(source)} />
+      </View>
+      {error ? <Text style={[styles.caption, { color: theme.danger }]}>{error}</Text> : null}
+    </View>
+  )
+}
+
 export type PhotoItem = { id: string; label: string; fetchUrl: () => Promise<SignedFileUrl> }
 
 /** Lưới ảnh đã tải lên; chạm ảnh để mở cỡ lớn */
@@ -148,4 +189,16 @@ const styles = StyleSheet.create({
   tileFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40 },
   caption: { fontSize: 12, lineHeight: 16 },
   label: { flex: 1, fontWeight: '600' },
+  slot: { gap: 6 },
+  slotLabel: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  slotRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  thumb: {
+    width: 64,
+    height: 64,
+    borderRadius: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 })

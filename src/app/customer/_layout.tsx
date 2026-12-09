@@ -13,6 +13,12 @@ function CustomerMenu({ children }: { children: ReactNode }) {
     { label: 'Tổng quan', icon: 'sunny-outline', href: '/customer' },
     { label: 'Thiết bị', icon: 'hardware-chip-outline', href: '/customer/devices' },
     {
+      label: 'Bảo hành, sửa chữa',
+      icon: 'shield-checkmark-outline',
+      href: '/customer/service',
+      match: (p) => p.startsWith('/customer/service'),
+    },
+    {
       label: 'Yêu cầu khảo sát',
       icon: 'calendar-outline',
       href: '/customer/requests',

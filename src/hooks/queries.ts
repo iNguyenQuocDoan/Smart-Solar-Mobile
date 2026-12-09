@@ -5,11 +5,15 @@ import {
   installationService,
   notificationService,
   techInstallationService,
+  visitService,
+  serviceRequestService,
   productService,
   technicianService,
 } from '@/lib/api/services'
 import type {
   ContractedEquipment,
+  AfterSalesVisit,
+  ServiceRequest,
   CustomerDispatch,
   CustomerNotification,
   CustomerProject,
@@ -37,6 +41,12 @@ export const keys = {
   installations: ['technician-installations'] as const,
   installation: (id: string) => ['technician-installations', id] as const,
   contracted: (id: string) => ['technician-installations', id, 'contracted'] as const,
+  visits: ['technician-visits'] as const,
+  visit: (id: string) => ['technician-visits', id] as const,
+  pickups: (visitId: string) => ['technician-visits', visitId, 'pickups'] as const,
+  serviceRequests: ['service-requests'] as const,
+  serviceRequest: (id: string) => ['service-requests', id] as const,
+  warranty: (projectId: string) => ['warranty', projectId] as const,
   products: (search: string) => ['products', search] as const,
   product: (id: string) => ['products', 'detail', id] as const,
   communes: ['communes', '79'] as const,
@@ -129,13 +139,17 @@ export function useMyDrafts(enabled: boolean) {
   return useQuery({ queryKey: keys.myDrafts, queryFn: assessmentService.listDrafts, enabled, staleTime: 0 })
 }
 
-/** Yêu cầu xếp kỹ thuật viên của khách; đề xuất có hạn trả lời nên tải lại mỗi phút */
+/** Chưa có hay đã xong thì không tự tải lại; đang chờ nhân viên hoặc chờ khách trả lời (đề xuất có hạn) thì mỗi phút */
+const dispatchRefetch = (query: { state: { data?: CustomerDispatch | null } }) =>
+  isActiveDispatch(query.state.data?.status) ? 60_000 : false
+
+/** Yêu cầu xếp kỹ thuật viên của khách, cùng cache với danh sách */
 export function useCustomerDispatch(id: string, enabled: boolean) {
   return useQuery({
     queryKey: keys.dispatch(id),
     queryFn: () => customerService.getDispatch(id),
     enabled: Boolean(id) && enabled,
-    refetchInterval: 60_000,
+    refetchInterval: dispatchRefetch,
   })
 }
 
@@ -148,15 +162,16 @@ function byRequest(results: UseQueryResult<CustomerDispatch | null>[]) {
 
 /**
  * Yêu cầu xếp kỹ thuật viên của các yêu cầu chưa có lịch, cho danh sách và số đỏ (danh sách chưa có trạng thái này).
- * Dùng chung cache với màn chi tiết; chỉ tự tải lại khi đang chờ nhân viên hoặc chờ khách trả lời
+ * Tab và màn danh sách dùng chung khoá nên mỗi yêu cầu chỉ một lệnh; kết quả giữ 5 phút để chuyển tab không hỏi lại.
+ * Thao tác điều phối tự tải lại khoá này. shortcut: vẫn mỗi yêu cầu một lệnh vì backend chưa có API gộp
  */
 export function useCustomerDispatches(requests: CustomerRequest[] | undefined) {
   return useQueries({
     queries: (requests ?? []).filter(canBook).map((r) => ({
       queryKey: keys.dispatch(r.surveyRequestId),
       queryFn: () => customerService.getDispatch(r.surveyRequestId),
-      refetchInterval: (query: { state: { data?: CustomerDispatch | null } }) =>
-        isActiveDispatch(query.state.data?.status) ? 60_000 : false,
+      staleTime: 5 * 60_000,
+      refetchInterval: dispatchRefetch,
     })),
     combine: byRequest,
   })
@@ -350,5 +365,80 @@ export function useMarkNotificationRead() {
       client.setQueryData<CustomerNotification[]>(keys.notifications, (list) =>
         list?.map((n) => (n.notificationId === view.notificationId ? { ...n, readAt: view.readAt } : n)),
       ),
+  })
+}
+
+export function useVisits() {
+  return useQuery({ queryKey: keys.visits, queryFn: visitService.list, refetchInterval: JOBS_REFRESH_MS })
+}
+
+export function useVisit(id: string) {
+  return useQuery({ queryKey: keys.visit(id), queryFn: () => visitService.get(id), enabled: Boolean(id) })
+}
+
+/** Lệnh ghi trả lại buổi hẹn mới: đặt vào cache, xong thì tải lại danh sách */
+export function useVisitWrite<V>(id: string, write: (vars: V) => Promise<AfterSalesVisit>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
+    onSuccess: (view) => client.setQueryData(keys.visit(id), view),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.visits }),
+  })
+}
+
+/** Phiếu nhận thiết bị của yêu cầu có buổi hẹn này */
+export function usePickups(visitId: string) {
+  return useQuery({ queryKey: keys.pickups(visitId), queryFn: () => visitService.pickups(visitId) })
+}
+
+/** Lệnh trên phiếu nhận / thiết bị: tải lại phiếu và buổi hẹn (thiết bị của công trình đổi theo) */
+export function usePickupWrite<V, R>(visitId: string, write: (vars: V) => Promise<R>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.pickups(visitId) }),
+        client.invalidateQueries({ queryKey: keys.visit(visitId), exact: true }),
+      ]),
+  })
+}
+
+export function useServiceRequests() {
+  return useQuery({ queryKey: keys.serviceRequests, queryFn: serviceRequestService.list, refetchInterval: 60_000 })
+}
+
+export function useServiceRequest(id: string) {
+  return useQuery({
+    queryKey: keys.serviceRequest(id),
+    queryFn: () => serviceRequestService.get(id),
+    enabled: Boolean(id),
+  })
+}
+
+/** Thiết bị của công trình có mã để chọn thiết bị nghi bị lỗi */
+export function useWarranty(projectId: string) {
+  return useQuery({
+    queryKey: keys.warranty(projectId),
+    queryFn: () => serviceRequestService.warranty(projectId),
+    enabled: Boolean(projectId),
+  })
+}
+
+/** Lệnh của khách trên một yêu cầu: kết quả là yêu cầu mới thì đặt vào cache; luôn tải lại yêu cầu và danh sách */
+export function useServiceRequestWrite<V, R>(id: string, write: (vars: V) => Promise<R>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
+    onSuccess: (view) => {
+      // Lệnh trên phiếu nhận trả về phiếu; view yêu cầu không có phiếu nhận nên giữ phiếu đang có
+      const request = view as Partial<ServiceRequest>
+      if (request.requestId === id && request.visits)
+        client.setQueryData<ServiceRequest>(keys.serviceRequest(id), (old) => ({
+          ...(view as ServiceRequest),
+          equipmentPickups: old?.equipmentPickups ?? [],
+        }))
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.serviceRequests }),
   })
 }

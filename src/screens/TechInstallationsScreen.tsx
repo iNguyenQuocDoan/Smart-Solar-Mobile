@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRouter, type Href } from 'expo-router'
 import { useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import { ListRow, PageHeader, QueryState, Screen, StateView, StatusText, TabBar } from '@/components/ui'
+import { ListRow, PageHeader, PagedList, QueryState, Screen, StateView, StatusText, TabBar } from '@/components/ui'
 import { useTechInstallations } from '@/hooks/queries'
 import type { InstallationProject } from '@/lib/api/types'
 import { dateOf, formatShortDate } from '@/lib/format'
@@ -47,11 +47,15 @@ export function TechInstallationsScreen() {
           }
         />
       ) : null}
-      <View>
-        {shown.map((project, i) => (
-          <InstallationRow key={project.projectId} project={project} last={i === shown.length - 1} />
-        ))}
-      </View>
+      {shown.length > 0 ? (
+        <PagedList key={tab} items={shown} noun="công trình">
+          {(rows) =>
+            rows.map((project, i) => (
+              <InstallationRow key={project.projectId} project={project} last={i === rows.length - 1} />
+            ))
+          }
+        </PagedList>
+      ) : null}
     </Screen>
   )
 }

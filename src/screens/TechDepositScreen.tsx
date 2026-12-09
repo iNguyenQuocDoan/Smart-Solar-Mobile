@@ -160,7 +160,9 @@ export function TechDepositScreen() {
         <PageHeader title="Thu 30%" description={job.data?.property.name} />
         {view && state ? (
           <View style={styles.metaRow}>
-            <StatusText tone={view.overdue ? 'danger' : state.tone}>{view.overdue ? 'Quá hạn' : state.label}</StatusText>
+            <StatusText tone={view.overdue ? 'danger' : state.tone}>
+              {view.overdue ? 'Quá hạn' : state.label}
+            </StatusText>
             <Text style={[styles.code, { color: theme.textMuted }]}>Hợp đồng {view.contractNumber}</Text>
           </View>
         ) : null}
@@ -211,8 +213,8 @@ export function TechDepositScreen() {
           ) : view.paymentState === 'AWAITING_PAYMENT' ? (
             <View style={styles.stack}>
               <Text style={[styles.body, { color: theme.text }]}>
-                Khách đọc đủ điều khoản hợp đồng rồi trả 30% bằng mã QR hoặc tiền mặt. Có tiền được xác minh mới cho khách ký
-                hợp đồng giấy.
+                Khách đọc đủ điều khoản hợp đồng rồi trả 30% bằng mã QR hoặc tiền mặt. Có tiền được xác minh mới cho
+                khách ký hợp đồng giấy.
               </Text>
               <Button
                 label="Hiện mã QR"
@@ -291,7 +293,9 @@ function QrBlock({
       {attempt.qrCode ? (
         <PaymentQr value={attempt.qrCode} label={`Mã QR thanh toán ${formatMoney(attempt.amount)}`} />
       ) : (
-        <Text style={[styles.body, { color: theme.textMuted }]}>Chưa có mã QR. Mở trang thanh toán bằng nút bên dưới.</Text>
+        <Text style={[styles.body, { color: theme.textMuted }]}>
+          Chưa có mã QR. Mở trang thanh toán bằng nút bên dưới.
+        </Text>
       )}
       <Text style={[styles.body, styles.center, { color: theme.text }]}>
         Khách quét mã bằng ứng dụng ngân hàng, không cần đăng nhập Smart Solar.

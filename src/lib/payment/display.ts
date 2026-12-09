@@ -136,7 +136,8 @@ export function depositStepText(view: InstallmentPaymentView): { detail: string;
       const step = technicianReceiptStep(view)
       if (step === 'submitted') return { detail: 'Đã gửi phiếu thu, chờ kinh doanh xác nhận.', done: false }
       if (step === 'rejected') return { detail: 'Kinh doanh yêu cầu bổ sung phiếu thu.', done: false }
-      if (step === 'capture') return { detail: `Khách trả tiền mặt ${amount}. Chụp phiếu thu gửi kinh doanh.`, done: false }
+      if (step === 'capture')
+        return { detail: `Khách trả tiền mặt ${amount}. Chụp phiếu thu gửi kinh doanh.`, done: false }
       return { detail: 'Chờ kinh doanh xác nhận tiền mặt.', done: false }
     }
     default:

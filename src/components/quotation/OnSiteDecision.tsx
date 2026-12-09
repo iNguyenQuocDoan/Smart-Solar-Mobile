@@ -21,7 +21,13 @@ import {
   quotationErrorMessage,
   quotationTitle,
 } from '@/lib/quotation/display'
-import { canRecordAgreed, customerTotal, decisionNoteError, DECISION_NOTE_MAX, hasServicePackages } from '@/lib/quotation/rules'
+import {
+  canRecordAgreed,
+  customerTotal,
+  decisionNoteError,
+  DECISION_NOTE_MAX,
+  hasServicePackages,
+} from '@/lib/quotation/rules'
 import { useAppTheme } from '@/theme/theme'
 
 // Báo giá đã chốt, trình bày và chốt tại công trình trên máy kỹ thuật viên: màn xem chữ to cho khách đọc, rồi ghi điều khách quyết
@@ -121,15 +127,7 @@ export function DecisionSheet({
   onClose: () => void
   onDone: (view: QuotationView, decision: OnSiteDecision) => void
 }) {
-  return (
-    <DecisionForm
-      key={decision ?? 'closed'}
-      quotation={q}
-      decision={decision}
-      onClose={onClose}
-      onDone={onDone}
-    />
-  )
+  return <DecisionForm key={decision ?? 'closed'} quotation={q} decision={decision} onClose={onClose} onDone={onDone} />
 }
 
 function DecisionForm({
@@ -191,8 +189,8 @@ function DecisionForm({
       }
     >
       <Text style={[styles.body, { color: theme.textMuted }]}>
-        {quotationTitle(q)}, tổng {money(customerTotal(q))}. Ghi bằng tài khoản của bạn, kèm giờ và bản báo giá đang trình
-        bày.
+        {quotationTitle(q)}, tổng {money(customerTotal(q))}. Ghi bằng tài khoản của bạn, kèm giờ và bản báo giá đang
+        trình bày.
       </Text>
       {decision === 'AGREED' ? (
         <Note>Ghi xong, hệ thống lập hợp đồng 30/70 theo đúng báo giá này. Khách đọc hợp đồng rồi trả khoản 30%.</Note>
@@ -233,6 +231,12 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: SCREEN_PADDING, paddingTop: 12, paddingBottom: 24, gap: 18 },
   hero: { gap: 4 },
   total: { fontSize: 32, lineHeight: 40, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  footer: { paddingHorizontal: SCREEN_PADDING, paddingTop: 8, paddingBottom: 8, gap: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  footer: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: 8,
+    paddingBottom: 8,
+    gap: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   row: { flexDirection: 'row', gap: 8 },
 })

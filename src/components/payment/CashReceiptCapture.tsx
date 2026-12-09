@@ -139,7 +139,10 @@ export function CashReceiptCapture({
           setFileId(evidenceFileId)
         } catch (e) {
           if (e instanceof ApiError && e.status === 429) setWaitUntil(Date.now() + (e.retryAfter ?? 60) * 1000)
-          if (e instanceof ApiError && (e.status === 422 || e.code === 'FILE_TYPE_NOT_ALLOWED' || e.code === 'FILE_TOO_LARGE')) {
+          if (
+            e instanceof ApiError &&
+            (e.status === 422 || e.code === 'FILE_TYPE_NOT_ALLOWED' || e.code === 'FILE_TOO_LARGE')
+          ) {
             choose(null)
             setErrors({ evidence: uploadErrorText(e) })
           } else setError(uploadErrorText(e))
@@ -159,7 +162,9 @@ export function CashReceiptCapture({
             note: note.trim() || null,
           },
         })
-        onSent(rejected ? 'Đã gửi lại phiếu thu. Chờ kinh doanh xác nhận.' : 'Đã gửi phiếu thu. Chờ kinh doanh xác nhận.')
+        onSent(
+          rejected ? 'Đã gửi lại phiếu thu. Chờ kinh doanh xác nhận.' : 'Đã gửi phiếu thu. Chờ kinh doanh xác nhận.',
+        )
       } catch (e) {
         const failure = submitFailure(e)
         const text = submitErrorText(e, failure)

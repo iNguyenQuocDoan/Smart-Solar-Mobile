@@ -41,7 +41,11 @@ export function Callout({ tone, title, children }: { tone: Tone; title: string; 
   return (
     <View style={[styles.callout, { borderLeftColor: toneColor(theme, tone) }]}>
       <Text style={[styles.calloutTitle, { color: theme.text }]}>{title}</Text>
-      {typeof children === 'string' ? <Text style={[styles.body, { color: theme.textMuted }]}>{children}</Text> : children}
+      {typeof children === 'string' ? (
+        <Text style={[styles.body, { color: theme.textMuted }]}>{children}</Text>
+      ) : (
+        children
+      )}
     </View>
   )
 }
@@ -131,7 +135,17 @@ export function QuotationPackages({ quotation, large = false }: { quotation: Quo
   )
 }
 
-function TotalRow({ label, value, strong, large }: { label: string; value: string; strong?: boolean; large?: boolean }) {
+function TotalRow({
+  label,
+  value,
+  strong,
+  large,
+}: {
+  label: string
+  value: string
+  strong?: boolean
+  large?: boolean
+}) {
   const theme = useAppTheme()
   return (
     <View

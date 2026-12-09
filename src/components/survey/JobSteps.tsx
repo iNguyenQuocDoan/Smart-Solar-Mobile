@@ -62,8 +62,7 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
   const agreed = stage?.kind === 'accepted'
   const depositStep = deposit.data ? depositStepText(deposit.data) : null
   const paper = contract.data ? signatureStepText(contract.data, contract.data.paymentPlan?.signature ?? null) : null
-  const openProject = () =>
-    router.push({ pathname: '/tech/installation/[id]', params: { id: projectId } } as Href)
+  const openProject = () => router.push({ pathname: '/tech/installation/[id]', params: { id: projectId } } as Href)
   const plan = schedules.data ? scheduleStepText(live) : null
   const install = project.data ? installationStepText(project.data) : null
 
