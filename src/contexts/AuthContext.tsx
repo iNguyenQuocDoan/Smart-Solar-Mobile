@@ -60,6 +60,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const refreshToken = await getRefreshToken()
     try {
       if (refreshToken) await authService.logout(refreshToken)
+    } catch {
+      // Báo server thu hồi refresh token chỉ là phần phụ: mất mạng thì bỏ qua, trên máy vẫn đăng xuất. Không ném lỗi ra để
+      // nút "Đăng xuất" (void logout()) không thành lỗi promise không ai bắt
     } finally {
       await clearTokens()
       setSession(null)

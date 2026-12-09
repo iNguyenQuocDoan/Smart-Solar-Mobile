@@ -1,4 +1,3 @@
-import Ionicons from '@expo/vector-icons/Ionicons'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
@@ -32,7 +31,7 @@ import {
 import { useMyProjects } from '@/hooks/queries'
 import type { EnergyMonitoring, IotLatestReading, IotProjectDevice, IotReading } from '@/lib/api/types'
 import { formatDay } from '@/lib/format'
-import { formatKwhPerYear, formatKwp, projectStatus, projectTitle } from '@/lib/installation'
+import { formatKwhPerYear, formatKwp, projectTitle } from '@/lib/installation'
 import {
   chartPoints,
   connectionMeta,
@@ -61,48 +60,10 @@ import {
 } from '@/lib/iot'
 import { useAppTheme } from '@/theme/theme'
 
-// Giám sát điện năng của khách: chọn công trình, xem dòng điện thiết bị đo được, trạng thái kết nối và lịch sử. Dòng điện là số
-// backend trả. Công suất và điện năng hôm nay là ước tính cho mạch thử nghiệm DC (điện áp giả định 5 V) tính từ các số đo thật,
-// ghi rõ là ước tính, không phải sản lượng điện mặt trời. Đại lượng backend đo thật (công suất, điện năng, mua / bán điện) chỉ
+// Giám sát điện năng của một công trình (mở từ nút "Xem số đo" ở Tổng quan, mã công trình nằm trên đường dẫn): dòng điện thiết bị
+// đo được, trạng thái kết nối và lịch sử. Dòng điện là số backend trả. Công suất và điện năng hôm nay là ước tính cho mạch thử
+// nghiệm DC (điện áp giả định 5 V) tính từ các số đo thật, ghi rõ là ước tính, không phải sản lượng điện mặt trời. Đại lượng backend đo thật (công suất, điện năng, mua / bán điện) chỉ
 // hiện khi đã đo được. Sản lượng dự kiến (mô phỏng trước khi lắp) nằm ở phần riêng, không bao giờ lẫn với số đo
-
-function ProjectPicker({
-  projects,
-  selected,
-  onSelect,
-}: {
-  projects: { projectId: string; status: string }[]
-  selected: string | null
-  onSelect: (projectId: string) => void
-}) {
-  const theme = useAppTheme()
-  return (
-    <View>
-      <SectionTitle>Chọn công trình</SectionTitle>
-      {projects.map((p, index) => {
-        const active = p.projectId === selected
-        return (
-          <ListRow
-            key={p.projectId}
-            last={index === projects.length - 1}
-            onPress={() => onSelect(p.projectId)}
-            accessibilityLabel={`${projectTitle(p.projectId)}${active ? ', đang xem' : ''}`}
-          >
-            <Ionicons
-              name={active ? 'radio-button-on' : 'radio-button-off'}
-              size={20}
-              color={active ? theme.brandText : theme.textMuted}
-            />
-            <View style={styles.flex}>
-              <Text style={[styles.rowTitle, { color: theme.text }]}>{projectTitle(p.projectId)}</Text>
-              <Text style={[styles.meta, { color: theme.textMuted }]}>{projectStatus(p.status).label}</Text>
-            </View>
-          </ListRow>
-        )
-      })}
-    </View>
-  )
-}
 
 type TodayQuery = { data: TodayReadings | undefined; isPending: boolean; isError: boolean; error: Error | null }
 
@@ -285,7 +246,10 @@ function OtherQuantities({ energy }: { energy: EnergyMonitoring | undefined }) {
   )
 }
 
-function History({ projectId, maxGapMs }: { projectId: string; maxGapMs: number }) {
+/** Thiết bị đang mất kết nối từ số đo `since` (ms), biết lúc hỏi trạng thái `checkedAt` (ms) */
+type Offline = { since: number; checkedAt: number }
+
+function History({ projectId, maxGapMs, offline }: { projectId: string; maxGapMs: number; offline: Offline | null }) {
   const theme = useAppTheme()
   const [opened, setOpened] = useState(false)
   const [day, setDay] = useState<string | null>(null)
@@ -310,6 +274,12 @@ function History({ projectId, maxGapMs }: { projectId: string; maxGapMs: number 
 
   const readings = mergeHistory(query.data?.pages ?? [])
   const points = chartPoints(readings)
+  // Chỉ kéo dải đỏ tới hiện tại khi lịch sử đã có đúng số đo cuối thiết bị gửi (chưa có thì có thể còn số đo chưa tải, bấm Làm mới)
+  // và đang xem hôm nay hoặc mọi ngày
+  const offlineUntil =
+    offline && (day === null || day === today) && points[points.length - 1]?.at === offline.since
+      ? offline.checkedAt
+      : null
 
   return (
     <Panel>
@@ -357,7 +327,7 @@ function History({ projectId, maxGapMs }: { projectId: string; maxGapMs: number 
         </Text>
       ) : (
         <>
-          <CurrentChart points={points} maxGapMs={maxGapMs} />
+          <CurrentChart points={points} maxGapMs={maxGapMs} offlineUntil={offlineUntil} />
           <Button
             label={showTable ? 'Ẩn bảng số đo' : `Xem bảng số đo (${readings.length} dòng)`}
             icon={showTable ? 'chevron-up' : 'list-outline'}
@@ -432,6 +402,12 @@ function ProjectMonitoring({ projectId }: { projectId: string }) {
   const polling = live && bound && !unbound ? nextLatestPollMs(latest, interval) : false
   const maxGapMs = (device.data?.offlineAfterSeconds ?? IOT_DEFAULTS.offlineAfterSeconds) * 1000
   const today = useTodayReadings(projectId, live && bound && !unbound)
+  // Đang mất kết nối: biểu đồ lịch sử tô đỏ từ số đo cuối tới lúc hỏi trạng thái gần nhất
+  const reading = latest.data?.reading
+  const offline: Offline | null =
+    latest.data?.connectionStatus === 'OFFLINE' && reading
+      ? { since: Date.parse(reading.receivedAt), checkedAt: latest.dataUpdatedAt }
+      : null
 
   const reload = () => {
     void device.refetch()
@@ -474,7 +450,7 @@ function ProjectMonitoring({ projectId }: { projectId: string }) {
       {/* Lịch sử vẫn xem được khi đã tháo thiết bị: số đo cũ của công trình không mất */}
       {!device.isPending &&
       !(device.isError && (isMonitoringUnavailable(device.error) || isFinalReadError(device.error))) ? (
-        <History projectId={projectId} maxGapMs={maxGapMs} />
+        <History projectId={projectId} maxGapMs={maxGapMs} offline={offline} />
       ) : null}
       <Simulated energy={energy.data} />
     </>
@@ -486,14 +462,14 @@ export function MonitoringScreen() {
   const params = useLocalSearchParams<{ projectId?: string }>()
   const projects = useMyProjects()
   const list = (projects.data ?? []).filter((p) => p.status !== 'CANCELLED')
-  const [picked, setPicked] = useState<string | null>(null)
-  const wanted = picked ?? params.projectId ?? null
-  // Chỉ một công trình thì chọn sẵn; mã trên đường dẫn không thuộc danh sách thì bỏ qua
+  const wanted = params.projectId ?? null
+  // Xem đúng công trình trên đường dẫn; mã không thuộc danh sách thì bỏ qua. Chỉ một công trình thì mở luôn công trình đó
   const selected = list.some((p) => p.projectId === wanted) ? wanted : list.length === 1 ? list[0]!.projectId : null
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/customer'))
 
   return (
     <Screen refreshing={projects.isRefetching} onRefresh={() => void projects.refetch()}>
-      <BackButton onPress={() => (router.canGoBack() ? router.back() : router.replace('/customer'))} />
+      <BackButton onPress={back} />
       <PageHeader title="Giám sát điện năng" />
       <QueryState
         loading={projects.isPending}
@@ -501,9 +477,13 @@ export function MonitoringScreen() {
         onRetry={() => void projects.refetch()}
       />
       {projects.data && list.length === 0 ? <StateView title="Chưa có công trình lắp đặt" /> : null}
-      {list.length > 1 ? <ProjectPicker projects={list} selected={selected} onSelect={setPicked} /> : null}
-      {list.length === 1 && selected ? <SectionTitle>{projectTitle(selected)}</SectionTitle> : null}
-      {list.length > 1 && !selected ? <StateView title="Chọn một công trình để xem số đo" /> : null}
+      {list.length > 1 && !selected ? (
+        <StateView
+          title="Chưa rõ công trình cần xem"
+          action={<Button label="Về Tổng quan" compact onPress={() => router.replace('/customer')} />}
+        />
+      ) : null}
+      {selected ? <SectionTitle>{projectTitle(selected)}</SectionTitle> : null}
       {/* key: đổi công trình thì dựng lại từ đầu, polling cũ dừng và số của công trình trước không còn hiện */}
       {selected ? <ProjectMonitoring key={selected} projectId={selected} /> : null}
     </Screen>
@@ -520,7 +500,6 @@ const styles = StyleSheet.create({
   estimateValue: { fontSize: 22, lineHeight: 28, fontWeight: '700', fontVariant: ['tabular-nums'] },
   amps: { fontSize: 36, lineHeight: 44, fontWeight: '700', fontVariant: ['tabular-nums'] },
   placeholder: { fontSize: 18, lineHeight: 26, fontWeight: '600' },
-  rowTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
   body: { fontSize: 14, lineHeight: 20 },
   meta: { fontSize: 13, lineHeight: 18 },
   strong: { fontWeight: '700' },

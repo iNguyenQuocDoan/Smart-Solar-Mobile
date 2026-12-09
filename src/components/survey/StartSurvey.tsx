@@ -4,18 +4,14 @@ import { Button } from '@/components/ui'
 import { Note } from '@/components/form'
 import { useStartSurvey } from '@/hooks/techJob'
 import type { TechnicianJob } from '@/lib/api/types'
-import { formatMoment } from '@/lib/format'
-import { surveyStartOpensAt } from '@/lib/onsiteSurvey/display'
 
-// "Bắt đầu khảo sát": tới công trình thì bấm để backend ghi giờ bắt đầu. Mở sớm nhất 2 giờ trước giờ hẹn
-// (backend kiểm lại theo cài đặt). Như StartSurvey trên web
+// "Bắt đầu khảo sát": tới công trình thì bấm để backend ghi giờ bắt đầu. Như StartSurvey trên web, không tự khoá nút theo giờ:
+// số phút được bắt đầu sớm do quản trị đặt (onsiteSurvey.earlyStartMinutes) và kỹ thuật viên không đọc được. Backend kiểm khi bấm,
+// sớm quá thì báo ONSITE_SURVEY_TOO_EARLY ngay dưới nút
 
 export function StartSurvey({ job, onStarted }: { job: TechnicianJob; onStarted?: () => void }) {
   const start = useStartSurvey(job.appointmentId)
-  const [now] = useState(() => Date.now())
   const [error, setError] = useState<string | null>(null)
-  const opensAt = surveyStartOpensAt(job.startsAt)
-  const tooEarly = now < opensAt.getTime()
 
   async function run() {
     setError(null)
@@ -29,14 +25,8 @@ export function StartSurvey({ job, onStarted }: { job: TechnicianJob; onStarted?
 
   return (
     <View style={styles.block}>
-      <Button
-        label="Bắt đầu khảo sát"
-        icon="play"
-        disabled={tooEarly}
-        loading={start.isPending}
-        onPress={() => void run()}
-      />
-      {tooEarly ? <Note>Bắt đầu được từ {formatMoment(opensAt.toISOString())}.</Note> : null}
+      <Button label="Bắt đầu khảo sát" icon="play" loading={start.isPending} onPress={() => void run()} />
+      <Note>Tới công trình thì bấm để ghi giờ bắt đầu.</Note>
       {error ? <Note tone="danger">{error}</Note> : null}
     </View>
   )

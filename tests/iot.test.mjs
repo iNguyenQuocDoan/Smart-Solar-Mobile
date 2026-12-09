@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  chartOutages,
   chartPoints,
   chartRuns,
   connectionMeta,
@@ -22,6 +23,7 @@ import {
   nextHistoryCursor,
   nextLatestPollMs,
   niceTicks,
+  outageAt,
   NOT_MEASURED_TEXT,
   pollAfterErrorMs,
   quantityText,
@@ -177,6 +179,35 @@ test('khoảng thiếu số đo không được nối, cũng không thêm điể
     ],
   )
   assert.equal(runs.flat().length, points.length)
+})
+
+test('mất kết nối: mỗi khoảng quá ngưỡng là một lần, đang mất thì kéo tới lúc kiểm tra', () => {
+  const points = chartPoints([
+    reading('a', '2026-11-20T07:00:00Z', 1),
+    reading('b', '2026-11-20T07:00:10Z', 1),
+    reading('c', '2026-11-20T07:05:00Z', 1),
+    reading('d', '2026-11-20T07:05:30Z', 1),
+  ])
+  const at = (iso) => Date.parse(iso)
+  // Đúng 30 giây chưa tính là mất kết nối, như ngưỡng OFFLINE của backend
+  assert.deepEqual(chartOutages(points, 30_000), [
+    { from: at('2026-11-20T07:00:10Z'), to: at('2026-11-20T07:05:00Z'), ongoing: false },
+  ])
+  const now = at('2026-11-20T08:00:00Z')
+  assert.deepEqual(chartOutages(points, 30_000, now).at(-1), { from: at('2026-11-20T07:05:30Z'), to: now, ongoing: true })
+  assert.equal(chartOutages(points, 30_000, at('2026-11-20T07:05:00Z')).length, 1)
+  assert.deepEqual(chartOutages([], 30_000, now), [])
+
+  const outages = [
+    { from: 0, to: 10, ongoing: false },
+    { from: 100, to: 101, ongoing: false },
+  ]
+  const span = (o) => ({ x0: o.from, x1: o.to })
+  assert.equal(outageAt(outages, span, 5), outages[0])
+  assert.equal(outageAt(outages, span, 50), null)
+  // Khoảng hẹp 1 px được nới ra 8 px để chạm trúng
+  assert.equal(outageAt(outages, span, 104), outages[1])
+  assert.equal(outageAt(outages, span, 106), null)
 })
 
 test('trục dọc luôn gồm 0 để thấy số âm', () => {

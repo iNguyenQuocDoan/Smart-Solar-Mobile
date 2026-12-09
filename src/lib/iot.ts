@@ -219,6 +219,46 @@ export function chartRuns(points: readonly ChartPoint[], maxGapMs: number): Char
   return runs
 }
 
+/** Một khoảng mất kết nối trên biểu đồ. `ongoing`: thiết bị vẫn đang mất kết nối tới lúc kiểm tra gần nhất */
+export type ChartOutage = { from: number; to: number; ongoing: boolean }
+
+/**
+ * Các khoảng mất kết nối: hai số đo liền nhau cách quá `maxGapMs` (đúng ngưỡng backend báo OFFLINE). `offlineUntil`: thiết bị
+ * đang mất kết nối từ số đo cuối tới mốc này (lúc hỏi trạng thái gần nhất); bỏ qua nếu không sau số đo cuối
+ */
+export function chartOutages(
+  points: readonly ChartPoint[],
+  maxGapMs: number,
+  offlineUntil?: number | null,
+): ChartOutage[] {
+  const outages: ChartOutage[] = []
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1]!
+    const next = points[i]!
+    if (next.at - prev.at > maxGapMs) outages.push({ from: prev.at, to: next.at, ongoing: false })
+  }
+  const last = points[points.length - 1]
+  if (last && offlineUntil != null && offlineUntil > last.at)
+    outages.push({ from: last.at, to: offlineUntil, ongoing: true })
+  return outages
+}
+
+/** Khoảng mất kết nối nằm dưới vị trí `px`; khoảng hẹp hơn `minPx` được nới ra hai bên cho dễ chạm trúng */
+export function outageAt(
+  outages: readonly ChartOutage[],
+  span: (o: ChartOutage) => { x0: number; x1: number },
+  px: number,
+  minPx = 8,
+) {
+  return (
+    outages.find((o) => {
+      const { x0, x1 } = span(o)
+      const pad = Math.max(0, (minPx - (x1 - x0)) / 2)
+      return px > x0 - pad && px < x1 + pad
+    }) ?? null
+  )
+}
+
 /** Khoảng giá trị của trục dọc, luôn gồm 0 để thấy rõ số âm hay dương */
 export function valueRange(points: readonly ChartPoint[]) {
   let min = 0

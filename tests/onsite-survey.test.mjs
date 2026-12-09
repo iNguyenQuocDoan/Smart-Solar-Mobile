@@ -15,7 +15,7 @@ import {
   emptyCabinetParts,
   parseCabinetNotes,
 } from '../src/lib/onsiteSurvey/electricalCabinet.ts'
-import { directionLabel, surveyStartOpensAt } from '../src/lib/onsiteSurvey/display.ts'
+import { directionLabel } from '../src/lib/onsiteSurvey/display.ts'
 import {
   adjacentSection,
   clearTouchedErrors,
@@ -228,8 +228,7 @@ test('nháp trên máy: dùng lại khi bản trên hệ thống chưa đổi, h
   assert.equal(parseDraft(JSON.stringify({ appointmentId: 'a1', revision: 1, form: {} })), null)
 })
 
-test('bắt đầu khảo sát mở từ 2 giờ trước giờ hẹn; hướng mái', () => {
-  assert.equal(surveyStartOpensAt('2026-11-22T09:00:00Z').toISOString(), '2026-11-22T07:00:00.000Z')
+test('hướng mái', () => {
   assert.equal(directionLabel(185), 'Nam')
   assert.equal(directionLabel(-45), 'Tây Bắc')
 })

@@ -4,7 +4,6 @@ import {
   INSTALLATION_FEASIBILITIES,
   ONSITE_ATTACHMENT_CATEGORIES,
   ONSITE_OBSTACLE_KINDS,
-  ONSITE_SURVEY_LIMITS,
   ONSITE_SURVEY_STATUSES,
   ROOF_CONDITIONS,
 } from './vocabulary.ts'
@@ -29,14 +28,6 @@ export function feasibilityTone(value: string | null | undefined): Tone {
   if (value === 'NOT_FEASIBLE') return 'danger'
   if (value === 'FEASIBLE_WITH_CONDITIONS') return 'warning'
   return 'success'
-}
-
-/**
- * Giờ sớm nhất bấm được "Bắt đầu khảo sát" (backend vẫn kiểm lại theo cài đặt của quản trị). Web có cờ dev bỏ giới hạn
- * này; mobile chỉ giữ luật 2 giờ trước giờ hẹn
- */
-export function surveyStartOpensAt(startsAt: string) {
-  return new Date(new Date(startsAt).getTime() - ONSITE_SURVEY_LIMITS.earlyStartMinutes * 60_000)
 }
 
 /** Ví dụ 185 độ là "Nam" */

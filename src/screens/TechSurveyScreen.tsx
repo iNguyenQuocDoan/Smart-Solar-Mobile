@@ -60,7 +60,7 @@ import {
 import { useAppTheme } from '@/theme/theme'
 
 // Khảo sát tại công trình trên điện thoại, theo luật của backend (OnSiteSurveyHandlers), như OnSiteSurveyPanel của web:
-// 1. "Bắt đầu khảo sát" khi tới nơi (sớm nhất 2 giờ trước giờ hẹn).
+// 1. "Bắt đầu khảo sát" khi tới nơi (backend kiểm giờ theo cài đặt bắt đầu sớm của quản trị).
 // 2. Nhập số đo theo từng bước (một phần một màn, "Quay lại" / "Tiếp"), chụp / chọn ảnh; lưu bao nhiêu lần cũng được.
 //    Ảnh tải lần lượt ở hàng đợi riêng, trong lúc tải vẫn nhập và chuyển phần được. Số đo tự giữ trên máy (nháp) để mất mạng hay tắt app
 //    không mất; bản trên máy khác bản trên hệ thống thì báo "Chưa lưu lên hệ thống".
