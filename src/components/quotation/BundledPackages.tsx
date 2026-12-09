@@ -162,7 +162,9 @@ function PackagePicker({ quotation: q, kind, onClose }: { quotation: QuotationVi
   }
 
   return (
-    <Modal visible animationType="slide" onRequestClose={() => !set.isPending && onClose()}>
+    <Modal visible animationType="slide" onRequestClose={() => {
+        if (!set.isPending) onClose()
+      }}>
       <SafeAreaView style={[styles.fill, { backgroundColor: theme.canvas }]} edges={['top', 'bottom']}>
         <View style={styles.pickerHeader}>
           <Text accessibilityRole="header" style={[styles.pickerTitle, { color: theme.text }]}>

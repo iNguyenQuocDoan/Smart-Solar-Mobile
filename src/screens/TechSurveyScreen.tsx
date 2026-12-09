@@ -11,6 +11,8 @@ import {
   StyleSheet,
   Text,
   View,
+  type ScrollViewInstance,
+  type ViewInstance,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { ActionBar, FieldRegistryProvider, Note, useFieldScroller } from '@/components/form'
@@ -183,8 +185,8 @@ function SurveyEditor({
   const [savedAt, setSavedAt] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [recoveredCount, setRecoveredCount] = useState(0)
-  const scrollRef = useRef<ScrollView>(null)
-  const contentRef = useRef<View>(null)
+  const scrollRef = useRef<ScrollViewInstance>(null)
+  const contentRef = useRef<ViewInstance>(null)
   const pendingScroll = useRef<string | null>(null)
   const { registry, scrollTo } = useFieldScroller(scrollRef, contentRef)
 

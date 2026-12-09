@@ -9,7 +9,16 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View, type ScrollView, type TextInputProps } from 'react-native'
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type ScrollViewInstance,
+  type TextInputProps,
+  type ViewInstance,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { SCREEN_PADDING } from '@/components/ui'
 import { useAppTheme } from '@/theme/theme'
@@ -20,7 +29,7 @@ import { useAppTheme } from '@/theme/theme'
 // ---------- Cuộn tới ô ----------
 
 type FieldRegistry = {
-  register: (name: string, view: View | null) => void
+  register: (name: string, view: ViewInstance | null) => void
 }
 
 const RegistryContext = createContext<FieldRegistry | null>(null)
@@ -29,8 +38,11 @@ const RegistryContext = createContext<FieldRegistry | null>(null)
  * Giữ vị trí các ô trong một ScrollView. `scrollTo(name)` cuộn để ô nằm gần đầu màn. Ô chưa dựng (đang ở phần khác) thì
  * trả false để màn chuyển phần rồi gọi lại
  */
-export function useFieldScroller(scrollRef: RefObject<ScrollView | null>, contentRef: RefObject<View | null>) {
-  const views = useRef(new Map<string, View>())
+export function useFieldScroller(
+  scrollRef: RefObject<ScrollViewInstance | null>,
+  contentRef: RefObject<ViewInstance | null>,
+) {
+  const views = useRef(new Map<string, ViewInstance>())
   const registry = useMemo<FieldRegistry>(
     () => ({
       register: (name, view) => {

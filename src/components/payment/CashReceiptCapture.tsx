@@ -214,7 +214,9 @@ export function CashReceiptCapture({
             : 'Gửi phiếu thu'
 
   return (
-    <Modal visible animationType="slide" onRequestClose={() => !busy && onClose()}>
+    <Modal visible animationType="slide" onRequestClose={() => {
+        if (!busy) onClose()
+      }}>
       <SafeAreaView style={[styles.fill, { backgroundColor: theme.canvas }]} edges={['top', 'bottom']}>
         <View style={styles.header}>
           <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>

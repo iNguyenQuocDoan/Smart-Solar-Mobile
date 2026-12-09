@@ -207,7 +207,9 @@ export function ScheduleFormSheet({
   }
 
   return (
-    <Modal visible animationType="slide" onRequestClose={() => !busy && onClose()}>
+    <Modal visible animationType="slide" onRequestClose={() => {
+        if (!busy) onClose()
+      }}>
       <SafeAreaView style={[styles.fill, { backgroundColor: theme.canvas }]} edges={['top', 'bottom']}>
         <View style={styles.header}>
           <View style={styles.fill}>
