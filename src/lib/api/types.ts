@@ -697,12 +697,27 @@ export type StoredFile = {
 /** Một sản phẩm của báo giá đã ký so với thực tế. EQUIPMENT: thiết bị đã lắp; MATERIAL: vật tư đã dùng (null là chưa ghi) */
 export type ContractedItem = {
   productId: string
+  sku?: string | null
   name: string
   brand: string | null
   model: string | null
   productType: string
+  /** Loại thiết bị khi ghi sản phẩm này: PANEL | INVERTER | BATTERY | METER | OTHER */
+  assetType?: string
   unit: string
   contractedQuantity: number
+  /** Số thiết bị đã ghi của sản phẩm này (lô tính đủ số lượng) */
+  installedQuantity?: number
+  /** Thiết bị: max(0, hợp đồng − đã ghi) */
+  remainingQuantity?: number
+  /** Bảo hành theo danh mục mà lần ghi mới sẽ chép */
+  warrantyMonths?: number | null
+  /** false: sản phẩm đã bị xoá khỏi danh mục, không ghi mới được */
+  inCatalog?: boolean
+  /** Ghi mới được sản phẩm này; không thì xem `registrationLimitation` */
+  registrable?: boolean
+  /** PRODUCT_NOT_IN_CATALOG | FRACTIONAL_QUANTITY | RECORDED_AS_MATERIAL */
+  registrationLimitation?: string | null
   /** EQUIPMENT | MATERIAL */
   trackingKind: string
   actualQuantity: number | null
@@ -764,7 +779,8 @@ export type InstallationProject = {
   canStart: boolean
   startBlockedReason: string | null
   evidence: { evidenceId: string; fileId: string; round: number; caption: string | null; addedAt: string }[]
-  assets: (ProjectAsset & { assetId: string; productId: string | null })[]
+  /** Một dòng là một thiết bị có serial (`quantity` 1) hoặc một lô đếm số (`serialNumber` null) */
+  assets: (ProjectAsset & { assetId: string; productId: string | null; registeredAt?: string | null })[]
   acceptances: {
     round: number
     requestedAt: string
@@ -787,6 +803,10 @@ export type InstallationProject = {
     }[]
   } | null
   requiresPanelAndInverterAssets?: boolean
+  /** Lúc gửi báo cáo hoàn thành của lượt hiện tại */
+  workReportedAt?: string | null
+  /** Đang sửa lại mà quản lý chưa xếp lịch sửa: chưa ghi, sửa được */
+  reworkScheduleRequired?: boolean
 }
 
 // ---------- Báo giá lắp đặt của kỹ thuật viên (Modules.Quotations) ----------

@@ -82,3 +82,15 @@ test('status 0 là mất mạng', () => {
   assert.equal(isNetworkError(new ApiError('x', 0)), true)
   assert.equal(isNetworkError(new ApiError('x', 500)), false)
 })
+
+test('ghi serial: câu tiếng Việt cho người dùng, giữ câu gốc và details để chỉ ra serial / số lượng', () => {
+  const duplicate = apiErrorFrom(409, failure('INSTALLATION_DUPLICATE_SERIAL', 'Serial JK000003 from JINKO is already registered.'))
+  assert.doesNotMatch(duplicate.message, /already registered/)
+  assert.equal(duplicate.serverMessage, 'Serial JK000003 from JINKO is already registered.')
+  const details = { 'type:PANEL': ['Authorized 12, already registered 12, requested 1.'] }
+  const exceeded = apiErrorFrom(409, { ...failure('INSTALLATION_ASSET_QUANTITY_EXCEEDED'), error: { code: 'INSTALLATION_ASSET_QUANTITY_EXCEEDED', message: 'm', details, fieldErrors: null } })
+  assert.deepEqual(exceeded.details, details)
+  assert.doesNotMatch(exceeded.message, /Authorized/)
+  for (const code of ['INSTALLATION_SERIAL_BATCH_VALIDATION_FAILED', 'INSTALLATION_SERIALS_REQUIRED'])
+    assert.doesNotMatch(apiErrorFrom(409, failure(code)).message, /English message|Đã xảy ra lỗi/)
+})

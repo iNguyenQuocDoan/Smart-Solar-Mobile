@@ -310,8 +310,12 @@ export function useInstallationWrite<V>(id: string, write: (vars: V) => Promise<
 }
 
 /** Hợp đồng so với thực tế: thiết bị đã lắp và vật tư đã dùng */
-export function useContractedEquipment(id: string) {
-  return useQuery({ queryKey: keys.contracted(id), queryFn: () => techInstallationService.contracted(id) })
+export function useContractedEquipment(id: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.contracted(id),
+    queryFn: () => techInstallationService.contracted(id),
+    enabled: Boolean(id) && enabled,
+  })
 }
 
 /** Lệnh vật tư trả về bảng hợp đồng / thực tế: đặt vào cache, chi tiết công trình đổi revision nên tải lại; lỗi thì tải lại cả hai */

@@ -13,6 +13,7 @@ export function BottomSheet({
   onClose,
   children,
   footer,
+  scroll = true,
 }: {
   visible: boolean
   title: string
@@ -22,6 +23,8 @@ export function BottomSheet({
   children: ReactNode
   /** Hàng nút ở đáy hộp */
   footer: ReactNode
+  /** false: thân hộp tự cuộn (FlatList cho danh sách dài), không bọc thêm ScrollView */
+  scroll?: boolean
 }) {
   const theme = useAppTheme()
   const insets = useSafeAreaInsets()
@@ -44,9 +47,13 @@ export function BottomSheet({
             </Text>
             <IconButton label="Đóng" icon="close" disabled={busy} onPress={close} />
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
-            {children}
-          </ScrollView>
+          {scroll ? (
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={styles.list}>{children}</View>
+          )}
           <View style={[styles.footer, { borderTopColor: theme.border }]}>{footer}</View>
         </View>
       </KeyboardAvoidingView>
@@ -68,6 +75,7 @@ const styles = StyleSheet.create({
   },
   title: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '700' },
   body: { paddingHorizontal: SCREEN_PADDING, paddingBottom: 12, gap: 12 },
+  list: { flexShrink: 1 },
   footer: {
     flexDirection: 'row',
     gap: 8,

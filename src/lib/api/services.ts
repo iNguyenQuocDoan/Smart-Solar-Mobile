@@ -252,7 +252,7 @@ const survey = (appointmentId: string) => `/technicians/me/appointments/${encode
 export const onsiteSurveyService = {
   /** null khi chưa bắt đầu hay lưu lần nào */
   get: (appointmentId: string) => apiGet<OnSiteSurveyView | null>(survey(appointmentId)),
-  /** Ghi giờ bắt đầu tại công trình (sớm nhất khoảng 2 giờ trước giờ hẹn) */
+  /** Ghi giờ bắt đầu tại công trình; sớm hơn số phút quản trị cho phép thì 409 ONSITE_SURVEY_TOO_EARLY */
   start: (appointmentId: string) => apiPost<OnSiteSurveyView>(`${survey(appointmentId)}/start`),
   /** Ghi đè số đo, vật cản, bảng vật tư. `revision` null khi chưa có biên bản */
   save: (appointmentId: string, body: OnSiteSurveyRequest) => apiPut<OnSiteSurveyView>(survey(appointmentId), body),
@@ -407,9 +407,18 @@ export const techInstallationService = {
   },
   photoUrl: (id: string, evidenceId: string) =>
     apiGet<SignedFileUrl>(`${installationPath(id)}/evidence/${encode(evidenceId)}/url?disposition=inline`),
-  /** `key`: Idempotency-Key của một lần bấm ghi; gửi lại đúng key + thân lệnh khi lỗi mạng thì không ghi trùng */
+  /**
+   * Từng thiết bị có serial hoặc lô đếm số. `key`: Idempotency-Key của một lần bấm ghi; gửi lại đúng key + thân lệnh khi lỗi mạng
+   * thì không ghi trùng. Vượt số lượng hợp đồng (tấm pin, inverter) thì 409 INSTALLATION_ASSET_QUANTITY_EXCEEDED
+   */
   addAssets: (id: string, assets: unknown[], key: string) =>
     apiPost<InstallationProject>(`${installationPath(id)}/assets`, { assets }, { 'Idempotency-Key': key }),
+  /**
+   * Nhiều serial của một sản phẩm: `serialNumbers` (danh sách) hoặc `range` (dải liên tục), tối đa 500 serial; mỗi serial thành một
+   * thiết bị. Ghi hết hoặc không ghi gì; cùng luật Idempotency-Key và số lượng như `addAssets`
+   */
+  addSerialBatch: (id: string, body: Record<string, unknown>, key: string) =>
+    apiPost<InstallationProject>(`${installationPath(id)}/assets/serial-batch`, body, { 'Idempotency-Key': key }),
   /** Sửa một dòng ghi nhầm: gửi đủ giá trị mới, không gửi bảo hành */
   correctAsset: (id: string, assetId: string, body: unknown) =>
     apiPut<InstallationProject>(`${installationPath(id)}/assets/${encode(assetId)}`, body),
@@ -427,7 +436,10 @@ export const techInstallationService = {
     apiDelete<ContractedEquipment>(
       `${installationPath(id)}/materials/${encode(usageId)}?revision=${revision}&reason=${encodeURIComponent(reason)}`,
     ),
-  /** Cần ảnh của lượt hiện tại, tấm pin và inverter; xong thì chờ quản lý nghiệm thu */
+  /**
+   * Cần ảnh của lượt hiện tại, tấm pin và inverter, thiết bị khớp hợp đồng (hoặc đã được duyệt), không vượt số lượng, mọi tấm pin và
+   * inverter có serial (409 INSTALLATION_SERIALS_REQUIRED kèm `details.unidentified`). Xong thì chờ khách nghiệm thu, chưa phải hoàn thành
+   */
   report: (id: string, revision: number, completionReport: string) =>
     apiPost<InstallationProject>(`${installationPath(id)}/completion-report`, {
       completionReport,

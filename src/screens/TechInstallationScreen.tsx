@@ -1,16 +1,17 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Alert, Linking, StyleSheet, Text, View } from 'react-native'
 import { ContractedEquipment } from '@/components/ContractedEquipment'
+import { InstalledEquipment } from '@/components/installation/InstalledEquipment'
+import { SerialSheet, type SerialTarget } from '@/components/installation/SerialSheet'
 import { PhotoButtons, PhotoGrid, pickPhotos } from '@/components/Photos'
 import {
   BackButton,
   Button,
-  ChoiceGroup,
   Field,
   KeyValue,
-  ListRow,
   PageHeader,
   Panel,
   QueryState,
@@ -18,35 +19,33 @@ import {
   SectionTitle,
   StatusText,
 } from '@/components/ui'
-import { useInstallationWrite, useProducts, useTechInstallation } from '@/hooks/queries'
+import { useContractedEquipment, useInstallationWrite, useTechInstallation } from '@/hooks/queries'
+import { ApiError } from '@/lib/api/client'
 import { techInstallationService } from '@/lib/api/services'
-import type { InstallationProject } from '@/lib/api/types'
+import type { ContractedEquipment as ContractedView, InstallationProject } from '@/lib/api/types'
 import { formatMoment } from '@/lib/format'
-import { assetTypeLabel, assetUnits } from '@/lib/installation'
+import { unidentifiedAssets } from '@/lib/serials'
 import {
-  ASSET_TYPES,
   REASON_MAX,
   REPORT_MAX,
   assignmentEnded,
   awaitsAnswer,
   awaitsStart,
   canWork,
+  completionChecklist,
+  completionReady,
+  equipmentCards,
   installationStatus,
-  lotRequest,
-  missingAssetTypes,
   nextStep,
-  productsForAsset,
-  roundPhotoCount,
   showsWork,
-  validateLot,
-  type AssetLot,
-  type AssetLotErrors,
+  temporaryLots,
+  unitsText,
 } from '@/lib/techInstallation'
-import { keyForAttempt, newIdempotencyKey } from '@/lib/materials'
 import { useAppTheme } from '@/theme/theme'
 
-// Một công trình lắp đặt được giao: nhận / từ chối, bắt đầu, chụp ảnh, ghi thiết bị đã lắp theo lô, gửi báo cáo hoàn thành để
-// quản lý nghiệm thu. Kỹ thuật viên không thấy checklist hay nhật ký nội bộ
+// Một công trình lắp đặt được giao: nhận / từ chối, bắt đầu, chụp ảnh, ghi thiết bị đã lắp theo serial (từng thiết bị, danh
+// sách, dải) hoặc tạm theo số lượng, ghi vật tư, gửi báo cáo hoàn thành để khách nghiệm thu. Kỹ thuật viên không thấy checklist
+// hay nhật ký nội bộ
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Vui lòng thử lại.')
 
@@ -55,7 +54,18 @@ export function TechInstallationScreen() {
   const theme = useAppTheme()
   const { id = '' } = useLocalSearchParams<{ id: string }>()
   const query = useTechInstallation(id)
+  // Hợp đồng so với thực tế: số lượng được ghi và điều kiện báo hoàn thành; chỉ tải khi đã bắt đầu
+  const contracted = useContractedEquipment(id, Boolean(query.data && showsWork(query.data)))
   const [now] = useState(() => Date.now())
+  const [serialTarget, setSerialTarget] = useState<SerialTarget | null>(null)
+  // Mỗi lần mở hộp ghi serial là một hộp mới
+  const [sheetKey, setSheetKey] = useState(0)
+  const [note, setNote] = useState('')
+  const openSerials = (target: SerialTarget) => {
+    setNote('')
+    setSheetKey((k) => k + 1)
+    setSerialTarget(target)
+  }
   const view = query.data
   const step = view ? nextStep(view, now) : { text: '', tone: 'neutral' as const }
   const answering = view ? awaitsAnswer(view) : false
@@ -91,9 +101,31 @@ export function TechInstallationScreen() {
             </Panel>
           ) : null}
           {showsWork(view) ? <InstallationPhotos view={view} /> : null}
-          {showsWork(view) ? <InstalledAssets view={view} /> : null}
+          {showsWork(view) ? (
+            <InstalledEquipment
+              view={view}
+              sheetOpen={serialTarget !== null}
+              note={note}
+              onRegister={openSerials}
+            />
+          ) : null}
           {showsWork(view) ? <ContractedEquipment view={view} /> : null}
-          {canWork(view) || view.acceptances.length > 0 ? <CompletionReport view={view} /> : null}
+          {canWork(view) || view.acceptances.length > 0 ? (
+            <CompletionReport view={view} contracted={contracted.data} onAddSerials={openSerials} />
+          ) : null}
+          {serialTarget ? (
+            <SerialSheet
+              key={sheetKey}
+              view={view}
+              contracted={contracted.data}
+              target={serialTarget}
+              onClose={() => setSerialTarget(null)}
+              onDone={(text) => {
+                setNote(text)
+                setSerialTarget(null)
+              }}
+            />
+          ) : null}
           {view.site ? (
             <Panel>
               <SectionTitle>Công trình</SectionTitle>
@@ -287,196 +319,69 @@ function InstallationPhotos({ view }: { view: InstallationProject }) {
   )
 }
 
-const emptyLot = (): AssetLot => ({ assetType: 'PANEL', productId: null, quantity: '', warrantyMonths: '' })
-
-function InstalledAssets({ view }: { view: InstallationProject }) {
-  const theme = useAppTheme()
-  const [adding, setAdding] = useState(false)
-  const differences = view.equipment?.differences ?? []
-  const work = canWork(view)
-  return (
-    <Panel>
-      <SectionTitle
-        detail={view.assets.length ? `${assetUnits(view.assets).toLocaleString('vi-VN')} thiết bị` : undefined}
-      >
-        Thiết bị đã lắp
-      </SectionTitle>
-      {view.assets.length === 0 ? (
-        <Text style={[styles.meta, { color: theme.textMuted }]}>Chưa ghi thiết bị nào.</Text>
-      ) : (
-        view.assets.map((a, i) => (
-          <ListRow key={a.assetId} last={i === view.assets.length - 1}>
-            <View style={styles.flex}>
-              <Text style={[styles.name, { color: theme.text }]}>
-                {assetTypeLabel(a.assetType)}: {a.manufacturer} {a.model}
-              </Text>
-              <Text style={[styles.meta, { color: theme.textMuted }]}>
-                {a.warrantyMonths != null ? `Bảo hành ${a.warrantyMonths} tháng` : 'Chưa ghi bảo hành'}
-              </Text>
-            </View>
-            <Text style={[styles.quantity, { color: theme.text }]}>× {a.quantity.toLocaleString('vi-VN')}</Text>
-          </ListRow>
-        ))
-      )}
-      {differences.length > 0 ? (
-        <View style={styles.form}>
-          <Text style={[styles.label, { color: theme.text }]}>Chưa khớp hợp đồng</Text>
-          {differences.map((d) => (
-            <Text key={d.productId} style={[styles.meta, { color: theme.warning }]}>
-              {d.name ?? 'Sản phẩm'}: hợp đồng {d.contractedQuantity.toLocaleString('vi-VN')}, đã ghi{' '}
-              {d.installedQuantity.toLocaleString('vi-VN')}
-            </Text>
-          ))}
-        </View>
-      ) : null}
-      {work && !adding ? (
-        <Button label="Ghi thiết bị" icon="add" variant="secondary" compact onPress={() => setAdding(true)} />
-      ) : null}
-      {work && adding ? <AssetLotForm view={view} onClose={() => setAdding(false)} /> : null}
-    </Panel>
-  )
-}
-
-// Ghi một lô: loại, sản phẩm danh mục (thiết bị trong hợp đồng lên đầu), số lượng, bảo hành. Ghi nhầm thì sửa / xoá ở khối
-// "Hợp đồng và thực tế"
-function AssetLotForm({ view, onClose }: { view: InstallationProject; onClose: () => void }) {
-  const theme = useAppTheme()
-  const products = useProducts('')
-  const save = useInstallationWrite(view.projectId, ({ assets, key }: { assets: unknown[]; key: string }) =>
-    techInstallationService.addAssets(view.projectId, assets, key),
-  )
-  // Một khoá cho một lần bấm ghi; lỗi mạng mà ghi lại đúng lô đó thì dùng lại khoá, backend không ghi trùng
-  const attempt = useRef<{ key: string; body: string } | null>(null)
-  const [lot, setLot] = useState<AssetLot>(emptyLot)
-  const [errors, setErrors] = useState<AssetLotErrors>({})
-  const [error, setError] = useState('')
-  const contracted = (view.equipment?.differences ?? []).filter((d) => d.contractedQuantity > 0).map((d) => d.productId)
-  const options = productsForAsset(products.data?.items ?? [], lot.assetType, contracted)
-  const product = options.find((p) => p.id === lot.productId)
-
-  function change(patch: Partial<AssetLot>) {
-    setLot((current) => ({ ...current, ...patch }))
-    setErrors({})
-    setError('')
-  }
-
-  function askSave() {
-    const found = validateLot(lot)
-    if (Object.keys(found).length > 0 || !product) return setErrors(found)
-    Alert.alert('Ghi lô thiết bị này?', `${product.name}: ${lot.quantity} ${product.unit || 'thiết bị'}.`, [
-      { text: 'Xem lại', style: 'cancel' },
-      {
-        text: 'Ghi thiết bị',
-        onPress: () => {
-          const assets = [lotRequest(lot, product)]
-          attempt.current = keyForAttempt(attempt.current, JSON.stringify(assets), newIdempotencyKey)
-          save
-            .mutateAsync({ assets, key: attempt.current.key })
-            .then(() => {
-              attempt.current = null
-              setLot(emptyLot())
-              onClose()
-            })
-            .catch((e: unknown) => {
-              if ((e as { code?: string }).code === 'INSTALLATION_IDEMPOTENCY_KEY_REUSED') attempt.current = null
-              setError(errorText(e))
-            })
-        },
-      },
-    ])
-  }
-
-  return (
-    <View style={styles.form}>
-      <ChoiceGroup
-        label="Loại thiết bị"
-        value={lot.assetType}
-        options={ASSET_TYPES}
-        onChange={(assetType) => change({ assetType, productId: null, warrantyMonths: '' })}
-      />
-      <Text style={[styles.label, { color: theme.text }]}>Sản phẩm</Text>
-      <QueryState loading={products.isPending} error={products.error} onRetry={() => void products.refetch()} />
-      {products.isSuccess && options.length === 0 ? (
-        <Text style={[styles.meta, { color: theme.textMuted }]}>Danh mục chưa có sản phẩm loại này.</Text>
-      ) : null}
-      {options.map((p, i) => {
-        const selected = p.id === lot.productId
-        return (
-          <ListRow
-            key={p.id}
-            last={i === options.length - 1}
-            onPress={() =>
-              change({ productId: p.id!, warrantyMonths: p.warrantyMonth != null ? String(p.warrantyMonth) : '' })
-            }
-            accessibilityLabel={`Chọn ${p.name}`}
-            style={selected ? { backgroundColor: theme.brandSoft } : undefined}
-          >
-            <View style={styles.flex}>
-              <Text style={[styles.name, { color: selected ? theme.brandText : theme.text }]}>{p.name}</Text>
-              <Text style={[styles.meta, { color: theme.textMuted }]}>
-                {[contracted.includes(p.id!) ? 'Theo hợp đồng' : null, p.brand, p.model].filter(Boolean).join(', ')}
-              </Text>
-            </View>
-          </ListRow>
-        )
-      })}
-      {errors.productId ? <Text style={[styles.error, { color: theme.danger }]}>{errors.productId}</Text> : null}
-      <View style={styles.pair}>
-        <View style={styles.flex}>
-          <Field
-            label={`Số lượng${product?.unit ? ` (${product.unit})` : ''}`}
-            value={lot.quantity}
-            onChangeText={(quantity) => change({ quantity })}
-            keyboardType="number-pad"
-            error={errors.quantity}
-          />
-        </View>
-        <View style={styles.flex}>
-          <Field
-            label="Bảo hành (tháng)"
-            value={lot.warrantyMonths}
-            onChangeText={(warrantyMonths) => change({ warrantyMonths })}
-            keyboardType="number-pad"
-            error={errors.warrantyMonths}
-          />
-        </View>
-      </View>
-      <View style={styles.actions}>
-        <Button label="Thôi" variant="secondary" compact disabled={save.isPending} onPress={onClose} />
-        <Button label="Ghi thiết bị" icon="save-outline" compact loading={save.isPending} onPress={askSave} />
-      </View>
-      {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
-    </View>
-  )
-}
-
-function CompletionReport({ view }: { view: InstallationProject }) {
+/**
+ * Báo cáo hoàn thành: điều kiện theo thứ tự backend kiểm, chỉ gửi được khi đủ điều kiện bắt buộc (backend vẫn kiểm lại). Gửi xong
+ * là chờ khách nghiệm thu, chưa phải hoàn thành; thiết bị và vật tư bị khoá tới khi khách nghiệm thu hoặc trả về sửa
+ */
+function CompletionReport({
+  view,
+  contracted,
+  onAddSerials,
+}: {
+  view: InstallationProject
+  contracted: ContractedView | undefined
+  onAddSerials: (target: SerialTarget) => void
+}) {
   const theme = useAppTheme()
   const report = useInstallationWrite(view.projectId, (text: string) =>
     techInstallationService.report(view.projectId, view.revision, text),
   )
   const [text, setText] = useState('')
   const [error, setError] = useState('')
+  const [unidentified, setUnidentified] = useState<string | null>(null)
   const work = canWork(view)
-  const missing = missingAssetTypes(view).map((type) => assetTypeLabel(type).toLowerCase())
-  const photos = roundPhotoCount(view)
+  const checks = completionChecklist(view, contracted)
+  const ready = completionReady(checks)
+  const lots = temporaryLots(view.assets)
+  const canFix = work && contracted?.canModifyAssets !== false && lots.length > 0
+
+  // Mở hộp bổ sung serial cho lô backend báo (hoặc lô đầu tiên còn thiếu)
+  function addSerials() {
+    const lot = lots.find((a) => a.assetId === unidentified) ?? lots[0]
+    const card = lot ? equipmentCards(view.assets, contracted).find((c) => c.rows.includes(lot)) : undefined
+    if (lot && card?.registrable) onAddSerials({ kind: 'lot', card, lot })
+  }
+
+  function send() {
+    report
+      .mutateAsync(text.trim())
+      .then(() => setText(''))
+      .catch((e: unknown) => {
+        if (e instanceof ApiError && e.code === 'INSTALLATION_SERIALS_REQUIRED') {
+          const rows = unidentifiedAssets(e.details)
+          const counts = ['PANEL', 'INVERTER'].map((assetType) => ({
+            assetType,
+            units: rows.filter((r) => r.assetType === assetType).reduce((sum, r) => sum + r.quantity, 0),
+          }))
+          setUnidentified(rows[0]?.assetId ?? null)
+          return setError(`Còn ${unitsText(counts) || 'thiết bị'} chưa có serial. Bổ sung serial rồi gửi lại.`)
+        }
+        setError(errorText(e))
+      })
+  }
 
   function askSend() {
     setError('')
     if (!text.trim()) return setError('Viết nội dung báo cáo: đã lắp gì, đấu nối thế nào, còn gì cần lưu ý.')
-    if (photos === 0) return setError(`Cần ít nhất một ảnh của lượt ${view.currentRound}.`)
-    if (missing.length > 0) return setError(`Chưa ghi ${missing.join(' và ')} đã lắp.`)
-    Alert.alert('Gửi báo cáo hoàn thành?', 'Công trình chuyển sang chờ quản lý nghiệm thu.', [
-      { text: 'Xem lại', style: 'cancel' },
-      {
-        text: 'Gửi báo cáo',
-        onPress: () =>
-          report
-            .mutateAsync(text.trim())
-            .then(() => setText(''))
-            .catch((e: unknown) => setError(errorText(e))),
-      },
-    ])
+    if (!ready) return setError('Còn điều kiện chưa đạt ở trên.')
+    Alert.alert(
+      'Gửi báo cáo hoàn thành?',
+      'Công trình chuyển sang chờ khách nghiệm thu. Từ lúc đó không sửa được thiết bị, vật tư.',
+      [
+        { text: 'Xem lại', style: 'cancel' },
+        { text: 'Gửi báo cáo', onPress: send },
+      ],
+    )
   }
 
   return (
@@ -484,13 +389,29 @@ function CompletionReport({ view }: { view: InstallationProject }) {
       <SectionTitle>Báo cáo hoàn thành</SectionTitle>
       {work ? (
         <>
-          {photos === 0 || missing.length ? (
-            <Text style={[styles.meta, { color: theme.warning }]}>
-              Chưa{' '}
-              {[photos === 0 ? 'có ảnh lượt này' : null, missing.length ? `ghi ${missing.join(', ')}` : null]
-                .filter(Boolean)
-                .join(', chưa ')}
-            </Text>
+          <View style={styles.checks}>
+            {checks.map((c) => (
+              <View
+                key={c.key}
+                style={styles.check}
+                accessible
+                accessibilityLabel={`${c.ok ? 'Đạt' : c.blocking ? 'Chưa đạt' : 'Nhắc'}: ${c.text}`}
+              >
+                <Ionicons
+                  name={c.ok ? 'checkmark-circle' : c.blocking ? 'alert-circle' : 'ellipse-outline'}
+                  size={18}
+                  color={c.ok ? theme.success : c.blocking ? theme.warning : theme.textMuted}
+                />
+                <Text style={[styles.body, styles.flex, { color: c.ok || c.blocking ? theme.text : theme.textMuted }]}>
+                  {c.text}
+                </Text>
+              </View>
+            ))}
+          </View>
+          {canFix ? (
+            <View style={styles.actions}>
+              <Button label="Bổ sung serial" icon="barcode-outline" variant="secondary" compact onPress={addSerials} />
+            </View>
           ) : null}
           <Field
             label="Nội dung báo cáo"
@@ -503,7 +424,16 @@ function CompletionReport({ view }: { view: InstallationProject }) {
             maxLength={REPORT_MAX}
             error={error || undefined}
           />
-          <Button label="Gửi báo cáo hoàn thành" icon="send-outline" loading={report.isPending} onPress={askSend} />
+          <Button
+            label="Gửi báo cáo hoàn thành"
+            icon="send-outline"
+            loading={report.isPending}
+            disabled={!ready}
+            onPress={askSend}
+          />
+          {!ready ? (
+            <Text style={[styles.meta, { color: theme.textMuted }]}>Đạt đủ các điều kiện ở trên thì gửi được.</Text>
+          ) : null}
         </>
       ) : null}
       {[...view.acceptances]
@@ -516,8 +446,8 @@ function CompletionReport({ view }: { view: InstallationProject }) {
             <Text style={[styles.body, { color: theme.text }]}>{a.completionReport}</Text>
             <Text style={[styles.meta, { color: theme.textMuted }]}>
               {a.decision === 'PENDING'
-                ? 'Chờ nghiệm thu.'
-                : `${a.decision === 'ACCEPTED' ? 'Đã nghiệm thu' : 'Yêu cầu sửa lại'} lúc ${formatMoment(a.decidedAt)}${a.reason ? `: ${a.reason}` : '.'}`}
+                ? 'Chờ khách nghiệm thu.'
+                : `${a.decision === 'ACCEPTED' ? 'Khách đã nghiệm thu' : a.decidedBy === 'STAFF' ? 'Quản lý trả về sửa' : 'Khách yêu cầu sửa lại'} lúc ${formatMoment(a.decidedAt)}${a.reason ? `: ${a.reason}` : '.'}`}
             </Text>
           </View>
         ))}
@@ -529,13 +459,12 @@ const styles = StyleSheet.create({
   heading: { gap: 2 },
   body: { fontSize: 14, lineHeight: 20 },
   meta: { fontSize: 13, lineHeight: 18 },
-  label: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   error: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   name: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  quantity: { fontSize: 14, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   flex: { flex: 1 },
-  pair: { flexDirection: 'row', gap: 8 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   form: { gap: 8 },
+  checks: { gap: 6 },
+  check: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   history: { gap: 2, paddingTop: 4 },
 })

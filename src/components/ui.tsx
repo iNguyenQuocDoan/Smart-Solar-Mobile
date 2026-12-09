@@ -270,8 +270,9 @@ export function Field({
   label,
   error,
   hint,
+  inputStyle,
   ...props
-}: TextInputProps & { label: string; error?: string; hint?: string }) {
+}: TextInputProps & { label: string; error?: string; hint?: string; inputStyle?: TextInputProps['style'] }) {
   const theme = useAppTheme()
   return (
     <View style={styles.field}>
@@ -286,6 +287,7 @@ export function Field({
           styles.input,
           { color: theme.text, backgroundColor: theme.surface, borderColor: error ? theme.danger : theme.border },
           props.multiline && styles.textarea,
+          inputStyle,
         ]}
       />
       {error ? <Text style={[styles.fieldError, { color: theme.danger }]}>{error}</Text> : null}

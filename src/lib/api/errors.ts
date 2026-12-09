@@ -178,11 +178,18 @@ const messages: Record<string, string> = {
   INSTALLATION_SCHEDULE_EXPIRED: 'Đã hết khung giờ thi công. Báo quản lý xếp lại lịch trước khi bắt đầu.',
   INSTALLATION_CHECKLIST_INCOMPLETE: 'Quản lý chưa hoàn tất các hạng mục bắt buộc trước thi công.',
   INSTALLATION_EVIDENCE_REQUIRED: 'Cần ít nhất một ảnh thi công của lượt này trước khi gửi báo cáo hoàn thành.',
+  INSTALLATION_EVIDENCE_NOT_FOUND: 'Ảnh này không còn trong công trình. Kéo xuống để tải lại.',
+  INSTALLATION_EVIDENCE_OBJECT_MISSING: 'Tệp ảnh không còn trên kho. Chụp hoặc tải lại ảnh này.',
   INSTALLATION_ASSETS_REQUIRED: 'Ghi tấm pin và inverter đã lắp trước khi gửi báo cáo hoàn thành.',
-  INSTALLATION_DUPLICATE_SERIAL: 'Số serial này đã được ghi trên hệ thống. Kiểm tra lại.',
+  INSTALLATION_DUPLICATE_SERIAL:
+    'Serial đã được ghi trên hệ thống (ở công trình này hoặc công trình khác). Không có gì được ghi, kiểm tra lại nhãn.',
   INSTALLATION_ASSET_PRODUCT_VALIDATION_FAILED:
     'Sản phẩm đã chọn không đúng loại thiết bị hoặc đã ngừng bán. Chọn lại.',
   INSTALLATION_ASSET_QUANTITY_VALIDATION_FAILED: 'Số lượng chưa hợp lệ: ghi từ 1 đến 10.000 thiết bị.',
+  INSTALLATION_SERIAL_BATCH_VALIDATION_FAILED: 'Danh sách hoặc dải serial chưa hợp lệ. Sửa ô được đánh dấu.',
+  INSTALLATION_ASSET_QUANTITY_EXCEEDED:
+    'Vượt số lượng theo hợp đồng. Sửa hoặc xoá dòng ghi nhầm trước; thiết bị khác loại chỉ thay thế, không cộng thêm.',
+  INSTALLATION_SERIALS_REQUIRED: 'Còn tấm pin hoặc inverter chưa có serial. Bổ sung serial rồi gửi lại báo cáo.',
   INSTALLATION_SUBSTITUTION_APPROVAL_REQUIRED:
     'Thiết bị đã ghi khác hợp đồng. Chờ quản lý duyệt thay đổi rồi mới gửi được báo cáo hoàn thành.',
   INSTALLATION_ASSET_NOT_FOUND: 'Dòng thiết bị này không còn (có thể đã xoá). Đã tải lại.',
@@ -222,6 +229,8 @@ export class ApiError extends Error {
   fieldErrors: Record<string, string[]> | null
   /** `error.details` của backend: mã tệp của FILE_STORAGE_UNAVAILABLE, dòng lỗi của QUOTATION_PRICE_MISSING… */
   details: unknown
+  /** Câu gốc (tiếng Anh) của backend, chỉ để đọc thêm chi tiết như serial bị trùng; không hiện thẳng cho người dùng */
+  serverMessage: string | null
 
   constructor(
     message: string,
@@ -230,6 +239,7 @@ export class ApiError extends Error {
     retryAfter: number | null = null,
     fieldErrors: Record<string, string[]> | null = null,
     details: unknown = null,
+    serverMessage: string | null = null,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -238,6 +248,7 @@ export class ApiError extends Error {
     this.retryAfter = retryAfter
     this.fieldErrors = fieldErrors
     this.details = details
+    this.serverMessage = serverMessage
   }
 }
 
@@ -283,7 +294,15 @@ export function apiErrorFrom(status: number, body: unknown, retryAfterHeader?: s
     'Đã xảy ra lỗi. Vui lòng thử lại.'
   const fieldErrors = fieldValue && typeof fieldValue === 'object' ? (fieldValue as Record<string, string[]>) : null
   const details = raw?.error?.details ?? null
-  return new ApiError(message, status, code, parseRetryAfter(retryAfterHeader), fieldErrors, details)
+  return new ApiError(
+    message,
+    status,
+    code,
+    parseRetryAfter(retryAfterHeader),
+    fieldErrors,
+    details,
+    typeof messageValue === 'string' ? messageValue : null,
+  )
 }
 
 /** Câu tiếng Việt của một mã lỗi backend, nếu có */

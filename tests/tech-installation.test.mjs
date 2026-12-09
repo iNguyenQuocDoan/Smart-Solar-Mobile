@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  catalogIdentity,
+  completionChecklist,
+  completionReady,
+  correctionQuantityError,
+  equipmentCards,
   installationGroup,
   installationStepText,
-  lotRequest,
   missingAssetTypes,
   needsAction,
   nextStep,
   productsForAsset,
-  validateLot,
+  temporaryLots,
+  typeQuota,
+  unitsText,
 } from '../src/lib/techInstallation.ts'
 
 const base = {
@@ -81,7 +87,7 @@ test('bước Lắp đặt: trả lời phân công, bắt đầu, đang làm, c
   assert.deepEqual([done.detail, done.done], ['Khách đã nghiệm thu lúc 22/11 09:00.', true])
 })
 
-test('lô thiết bị: chọn sản phẩm đúng loại, số lượng nguyên, hãng và model lấy từ danh mục', () => {
+test('ghi thiết bị: chọn sản phẩm đúng loại, hãng và model lấy từ danh mục', () => {
   const products = [
     { id: 'inv', productType: 'INVERTER', status: 'ACTIVE' },
     { id: 'p1', productType: 'SOLAR_PANEL', status: 'ACTIVE' },
@@ -97,19 +103,148 @@ test('lô thiết bị: chọn sản phẩm đúng loại, số lượng nguyên
     productsForAsset(products, 'OTHER', []).map((p) => p.id),
     ['inv', 'p1', 'p2'],
   )
-  assert.ok(validateLot({ assetType: 'PANEL', productId: null, quantity: '', warrantyMonths: '' }).productId)
-  assert.ok(validateLot({ assetType: 'PANEL', productId: 'p1', quantity: '1,5', warrantyMonths: '' }).quantity)
-  assert.ok(validateLot({ assetType: 'PANEL', productId: 'p1', quantity: '2', warrantyMonths: '601' }).warrantyMonths)
-  const lot = { assetType: 'PANEL', productId: 'p1', quantity: '24', warrantyMonths: '144' }
-  assert.deepEqual(validateLot(lot), {})
-  assert.deepEqual(lotRequest(lot, { brand: ' JA ', model: null, name: 'Tấm JA 600W', sku: 'JA' }), {
-    assetType: 'PANEL',
-    productId: 'p1',
+  assert.deepEqual(catalogIdentity({ brand: ' JA ', model: null, name: 'Tấm JA 600W', sku: 'JA' }), {
     manufacturer: 'JA',
     model: 'Tấm JA 600W',
-    serialNumber: null,
-    positionCode: null,
-    warrantyMonths: 144,
-    quantity: 24,
   })
+  assert.deepEqual(catalogIdentity({ brand: null, model: ' ', name: null, sku: 'INV-5K' }), { manufacturer: '', model: 'INV-5K' })
+})
+
+// ---------- Số lượng theo hợp đồng, thẻ thiết bị, điều kiện báo hoàn thành (backend 0ff75df) ----------
+
+const asset = (patch) => ({
+  assetId: `a-${Math.random()}`,
+  assetType: 'PANEL',
+  productId: 'p-jinko',
+  manufacturer: 'Jinko',
+  model: 'Tiger Neo 550',
+  serialNumber: null,
+  positionCode: null,
+  warrantyMonths: 144,
+  quantity: 1,
+  ...patch,
+})
+const item = (patch) => ({
+  productId: 'p-jinko',
+  name: 'Tấm pin Jinko 550W',
+  brand: 'Jinko',
+  model: 'Tiger Neo 550',
+  productType: 'SOLAR_PANEL',
+  assetType: 'PANEL',
+  unit: 'tấm',
+  contractedQuantity: 12,
+  trackingKind: 'EQUIPMENT',
+  actualQuantity: null,
+  quantityDifference: null,
+  approvalRelevant: true,
+  materialUsageId: null,
+  ...patch,
+})
+const contract = (items) => ({ projectId: 'pr1', revision: 3, canModifyAssets: true, modifyBlockedReason: null, items, uncontracted: [] })
+const panels = (n, serial = true) =>
+  Array.from({ length: n }, (_, i) => asset({ serialNumber: serial ? `JK${String(i + 1).padStart(6, '0')}` : null }))
+const inverter = asset({ assetType: 'INVERTER', productId: 'p-inv', manufacturer: 'Huawei', model: 'SUN2000', serialNumber: 'HW1' })
+
+test('số lượng theo loại: hợp đồng, đã ghi, có serial, ghi theo số lượng, còn lại', () => {
+  const items = [item(), item({ productId: 'p-longi', contractedQuantity: 4 }), item({ productId: 'p-inv', productType: 'INVERTER', contractedQuantity: 1.6 })]
+  const assets = [...panels(10), asset({ quantity: 3 })]
+  assert.deepEqual(typeQuota(assets, items, 'PANEL'), {
+    assetType: 'PANEL',
+    authorized: 16,
+    registered: 13,
+    serialized: 10,
+    unidentified: 3,
+    remaining: 3,
+  })
+  // inverter 1,6 làm tròn xuống 1
+  assert.equal(typeQuota([], items, 'INVERTER').authorized, 1)
+  // hợp đồng không có loại đó, hoặc chưa tải được hợp đồng: không giới hạn
+  assert.equal(typeQuota(assets, [item()], 'INVERTER').remaining, null)
+  assert.equal(typeQuota(assets, null, 'PANEL').remaining, null)
+})
+
+test('sửa số lượng: giảm số ghi quá của dữ liệu cũ thì được, tăng thêm khi đã quá thì không', () => {
+  const quota = typeQuota([...panels(10), asset({ quantity: 4 })], [item()], 'PANEL') // ghi 14, hợp đồng 12
+  assert.equal(correctionQuantityError(quota, 4, 3), null)
+  assert.equal(correctionQuantityError(quota, 4, 2), null)
+  assert.match(correctionQuantityError(quota, 4, 5), /cho phép 12, sửa thành 5 thì tổng là 15/)
+  const under = typeQuota([...panels(10), asset({ quantity: 1 })], [item()], 'PANEL') // ghi 11
+  assert.equal(correctionQuantityError(under, 1, 2), null)
+  assert.ok(correctionQuantityError(under, 1, 3))
+  assert.equal(correctionQuantityError(typeQuota([], null, 'PANEL'), 1, 999), null)
+})
+
+test('thẻ thiết bị: theo sản phẩm hợp đồng, vật tư không thành thẻ, thiết bị thay và ngoài hợp đồng tách riêng', () => {
+  const contracted = contract([
+    item(),
+    item({ productId: 'p-cable', name: 'Cáp DC', productType: 'CABLE', assetType: 'OTHER', trackingKind: 'MATERIAL' }),
+    item({ productId: 'p-old', name: 'Tấm cũ', inCatalog: false, registrable: false, contractedQuantity: 2 }),
+  ])
+  const assets = [
+    ...panels(5),
+    asset({ quantity: 7 }),
+    asset({ productId: 'p-longi', manufacturer: 'Longi', model: 'Hi-MO 6', serialNumber: 'LG1' }),
+    asset({ productId: null, assetType: 'METER', manufacturer: 'Eastron', model: 'SDM630', serialNumber: 'M1' }),
+  ]
+  const cards = equipmentCards(assets, contracted)
+  assert.deepEqual(
+    cards.map((c) => [c.key, c.contracted, c.registered, c.serialized, c.unidentified, c.registrable]),
+    [
+      ['product:p-jinko', 12, 12, 5, 7, true],
+      ['product:p-old', 2, 0, 0, 0, false],
+      ['product:p-longi', null, 1, 1, 0, true],
+      ['other:METER|Eastron|SDM630', null, 1, 1, 0, false],
+    ],
+  )
+  assert.equal(cards[0].name, 'Tấm pin Jinko 550W')
+  // chưa tải được hợp đồng: vẫn thấy thiết bị đã ghi
+  assert.deepEqual(equipmentCards(assets, null).map((c) => c.key), ['product:p-jinko', 'product:p-longi', 'other:METER|Eastron|SDM630'])
+})
+
+const working = {
+  ...base,
+  evidence: [{ round: 1 }, { round: 1 }],
+  equipment: { status: 'MATCHES', differences: [] },
+}
+const keys = (checks) => checks.filter((c) => !c.ok).map((c) => c.key)
+
+test('báo hoàn thành: đủ ảnh, tấm pin, inverter có serial và đúng số lượng thì gửi được', () => {
+  const contracted = contract([item(), item({ productId: 'p-inv', productType: 'INVERTER', assetType: 'INVERTER', contractedQuantity: 1 })])
+  const checks = completionChecklist({ ...working, assets: [...panels(12), inverter] }, contracted)
+  assert.deepEqual(keys(checks), [])
+  assert.equal(completionReady(checks), true)
+})
+
+test('báo hoàn thành: còn lô đếm số thì chặn và nói rõ bao nhiêu thiết bị thiếu serial', () => {
+  const lot = asset({ quantity: 4 })
+  const view = { ...working, assets: [...panels(8), lot, inverter] }
+  const checks = completionChecklist(view, contract([item()]))
+  assert.deepEqual(keys(checks), ['serials'])
+  assert.equal(checks.find((c) => c.key === 'serials').text, 'Còn 4 tấm pin chưa có serial')
+  assert.equal(completionReady(checks), false)
+  assert.deepEqual(temporaryLots(view.assets), [lot])
+  assert.equal(unitsText([{ assetType: 'PANEL', units: 1200 }, { assetType: 'INVERTER', units: 0 }]), '1.200 tấm pin')
+})
+
+test('báo hoàn thành: thiếu ảnh, thiếu inverter, ghi quá hợp đồng, chờ duyệt thiết bị thay đều chặn', () => {
+  const noPhoto = completionChecklist({ ...working, evidence: [{ round: 0 }], currentRound: 1, assets: [...panels(12), inverter] }, contract([item()]))
+  assert.deepEqual(keys(noPhoto), ['photos'])
+  assert.deepEqual(keys(completionChecklist({ ...working, assets: panels(12) }, contract([item()]))), ['assets'])
+  const over = completionChecklist({ ...working, assets: [...panels(13), inverter] }, contract([item()]))
+  assert.deepEqual(keys(over), ['quantity:PANEL'])
+  assert.match(over.find((c) => c.key === 'quantity:PANEL').text, /Ghi 13 tấm pin, hợp đồng 12/)
+  const substitution = completionChecklist(
+    { ...working, equipment: { status: 'SUBSTITUTION_APPROVAL_REQUIRED', differences: [] }, assets: [...panels(12), inverter] },
+    contract([item()]),
+  )
+  assert.deepEqual(keys(substitution), ['substitution'])
+  assert.equal(completionReady(substitution), false)
+})
+
+test('báo hoàn thành: vật tư chưa ghi số dùng chỉ nhắc, không chặn', () => {
+  const contracted = contract([item(), item({ productId: 'p-cable', productType: 'CABLE', trackingKind: 'MATERIAL' })])
+  const checks = completionChecklist({ ...working, assets: [...panels(12), inverter] }, contracted)
+  const materials = checks.find((c) => c.key === 'materials')
+  assert.deepEqual([materials.ok, materials.blocking], [false, false])
+  assert.equal(completionReady(checks), true)
 })

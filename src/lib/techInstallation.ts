@@ -1,4 +1,4 @@
-import type { InstallationProject, Product } from '@/lib/api/types'
+import type { ContractedEquipment, ContractedItem, InstallationProject, Product } from '@/lib/api/types'
 import type { Tone } from '@/lib/status'
 import { dateOf, formatDay, formatMoment } from './format.ts'
 
@@ -9,8 +9,6 @@ type View = InstallationProject
 
 export const REASON_MAX = 500
 export const REPORT_MAX = 8000
-export const LOT_MAX = 10_000
-export const WARRANTY_MAX_MONTHS = 600
 
 const STATUS_LABELS: Record<string, string> = {
   PENDING_ASSIGNMENT: 'Chờ xếp kỹ thuật viên',
@@ -167,11 +165,6 @@ export function installationStepText(v: View): InstallationStep {
   }
 }
 
-// Một lô thiết bị đã lắp: một sản phẩm danh mục và số lượng (backend bắt lô phải có productId), không ghi serial
-
-export type AssetLot = { assetType: string; productId: string | null; quantity: string; warrantyMonths: string }
-export type AssetLotErrors = Partial<Record<keyof AssetLot, string>>
-
 const SERVICE_TYPES = new Set(['INSTALLATION_LABOR', 'TRANSPORT', 'OTHER_SERVICE'])
 
 /** Sản phẩm hợp với loại thiết bị: tấm pin là SOLAR_PANEL, inverter là INVERTER, loại khác là hàng không phải dịch vụ */
@@ -194,31 +187,221 @@ export function productsForAsset(products: readonly Product[], assetType: string
     .sort((a, b) => Number(!contracted.has(a.id!)) - Number(!contracted.has(b.id!)))
 }
 
-const wholeNumber = (text: string, max: number, min: number) => {
-  const value = text.trim()
-  return /^\d+$/.test(value) && Number(value) >= min && Number(value) <= max ? Number(value) : null
-}
-
-export function validateLot(lot: AssetLot): AssetLotErrors {
-  const errors: AssetLotErrors = {}
-  if (!lot.productId) errors.productId = 'Chọn sản phẩm trong danh mục.'
-  if (wholeNumber(lot.quantity, LOT_MAX, 1) === null)
-    errors.quantity = `Nhập số lượng đã lắp (1 đến ${LOT_MAX.toLocaleString('vi-VN')}).`
-  if (lot.warrantyMonths.trim() && wholeNumber(lot.warrantyMonths, WARRANTY_MAX_MONTHS, 0) === null)
-    errors.warrantyMonths = `Nhập số tháng từ 0 đến ${WARRANTY_MAX_MONTHS}.`
-  return errors
-}
-
-/** Thân lệnh ghi một lô; hãng và model lấy từ sản phẩm danh mục như web */
-export function lotRequest(lot: AssetLot, product: Pick<Product, 'brand' | 'model' | 'name' | 'sku'>) {
+/** Hãng và model của một sản phẩm danh mục khi ghi thiết bị, như web: model trống thì lấy tên, rồi mã */
+export function catalogIdentity(product: {
+  brand?: string | null
+  model?: string | null
+  name?: string | null
+  sku?: string | null
+}) {
   return {
-    assetType: lot.assetType,
-    productId: lot.productId,
     manufacturer: product.brand?.trim() || '',
     model: product.model?.trim() || product.name?.trim() || product.sku?.trim() || '',
-    serialNumber: null,
-    positionCode: null,
-    warrantyMonths: lot.warrantyMonths.trim() ? Number(lot.warrantyMonths.trim()) : null,
-    quantity: Number(lot.quantity.trim()),
   }
 }
+
+// ---------- Số lượng theo hợp đồng, serial, điều kiện báo hoàn thành ----------
+// Bám AuthorizedQuantityProblemAsync và ReportCompletionAsync của backend 0ff75df: mỗi loại tấm pin / inverter có trong hợp đồng
+// không được ghi quá tổng số của loại đó (đổi model chỉ là thay thế, không cộng thêm); hợp đồng không có loại đó thì không giới hạn.
+// Báo hoàn thành cần mọi tấm pin, inverter có serial riêng; lô đếm số chỉ là ghi tạm
+
+type Asset = View['assets'][number]
+
+const SERIAL_TYPES = ['PANEL', 'INVERTER'] as const
+const PRODUCT_ASSET_TYPE: Record<string, string> = { SOLAR_PANEL: 'PANEL', INVERTER: 'INVERTER' }
+
+/** Loại thiết bị bị giới hạn theo hợp đồng của một mã loại sản phẩm; null với loại khác */
+export const limitedAssetType = (productType: string | null | undefined) =>
+  PRODUCT_ASSET_TYPE[(productType ?? '').trim().toUpperCase()] ?? null
+
+export type TypeQuota = {
+  assetType: string
+  /** Tổng số theo hợp đồng (làm tròn xuống); null là không giới hạn hoặc chưa tải được hợp đồng */
+  authorized: number | null
+  /** Số thiết bị đã ghi, lô tính đủ số lượng */
+  registered: number
+  /** Số thiết bị đã có serial riêng */
+  serialized: number
+  /** Số thiết bị còn trong lô đếm số */
+  unidentified: number
+  /** Còn được ghi thêm; âm là đang ghi quá (dữ liệu cũ) */
+  remaining: number | null
+}
+
+export function typeQuota(
+  assets: readonly Pick<Asset, 'assetType' | 'serialNumber' | 'quantity'>[],
+  items: readonly Pick<ContractedItem, 'productType' | 'contractedQuantity'>[] | null,
+  assetType: string,
+): TypeQuota {
+  const mine = assets.filter((a) => a.assetType === assetType)
+  const registered = mine.reduce((sum, a) => sum + a.quantity, 0)
+  const serialized = mine.filter((a) => a.serialNumber).reduce((sum, a) => sum + a.quantity, 0)
+  const contracted = (items ?? []).filter((i) => limitedAssetType(i.productType) === assetType)
+  const authorized =
+    items && contracted.length > 0 ? Math.floor(contracted.reduce((sum, i) => sum + i.contractedQuantity, 0)) : null
+  return {
+    assetType,
+    authorized,
+    registered,
+    serialized,
+    unidentified: registered - serialized,
+    remaining: authorized === null ? null : authorized - registered,
+  }
+}
+
+/**
+ * Sửa một dòng thiết bị: backend chỉ từ chối khi làm tổng của loại vượt hợp đồng và lớn hơn trước khi sửa (giảm số ghi quá của dữ
+ * liệu cũ luôn được). Trả câu báo lỗi hoặc null
+ */
+export function correctionQuantityError(quota: TypeQuota, before: number, after: number) {
+  if (quota.authorized === null) return null
+  const will = quota.registered - before + after
+  return will > quota.authorized && will > quota.registered
+    ? `Hợp đồng cho phép ${quota.authorized}, sửa thành ${after} thì tổng là ${will}.`
+    : null
+}
+
+/** Một thẻ thiết bị trên màn: một sản phẩm của hợp đồng, hoặc thiết bị ghi ngoài hợp đồng */
+export type EquipmentCard = {
+  key: string
+  assetType: string
+  productId: string | null
+  name: string
+  manufacturer: string
+  model: string
+  unit: string
+  warrantyMonths: number | null
+  /** Số theo hợp đồng của sản phẩm này; null khi ngoài hợp đồng */
+  contracted: number | null
+  registered: number
+  serialized: number
+  unidentified: number
+  rows: Asset[]
+  /** Ghi mới được (sản phẩm còn trong danh mục) */
+  registrable: boolean
+}
+
+function cardFromRows(key: string, rows: Asset[], base: Omit<EquipmentCard, 'key' | 'rows' | 'registered' | 'serialized' | 'unidentified'>): EquipmentCard {
+  const registered = rows.reduce((sum, a) => sum + a.quantity, 0)
+  const serialized = rows.filter((a) => a.serialNumber).reduce((sum, a) => sum + a.quantity, 0)
+  return { key, rows, registered, serialized, unidentified: registered - serialized, ...base }
+}
+
+/** Thẻ theo sản phẩm hợp đồng (thiết bị, không phải vật tư) rồi tới thiết bị ngoài hợp đồng; chưa tải được hợp đồng thì theo dòng đã ghi */
+export function equipmentCards(assets: readonly Asset[], contracted: ContractedEquipment | null | undefined): EquipmentCard[] {
+  const used = new Set<string>()
+  const cards: EquipmentCard[] = []
+  for (const item of contracted?.items ?? []) {
+    if (item.trackingKind === 'MATERIAL') continue
+    const rows = assets.filter((a) => a.productId === item.productId)
+    rows.forEach((a) => used.add(a.assetId))
+    const identity = catalogIdentity(item)
+    cards.push(
+      cardFromRows(`product:${item.productId}`, rows, {
+        assetType: item.assetType ?? limitedAssetType(item.productType) ?? 'OTHER',
+        productId: item.productId,
+        name: item.name,
+        manufacturer: identity.manufacturer,
+        model: identity.model,
+        unit: item.unit,
+        warrantyMonths: item.warrantyMonths ?? null,
+        contracted: item.contractedQuantity,
+        registrable: item.registrable !== false && item.inCatalog !== false,
+      }),
+    )
+  }
+  const groups = new Map<string, Asset[]>()
+  for (const a of assets) {
+    if (used.has(a.assetId)) continue
+    const key = a.productId ? `product:${a.productId}` : `other:${a.assetType}|${a.manufacturer}|${a.model}`
+    groups.set(key, [...(groups.get(key) ?? []), a])
+  }
+  for (const [key, rows] of groups) {
+    const first = rows[0]!
+    cards.push(
+      cardFromRows(key, rows, {
+        assetType: first.assetType,
+        productId: first.productId,
+        name: `${first.manufacturer} ${first.model}`.trim(),
+        manufacturer: first.manufacturer,
+        model: first.model,
+        unit: '',
+        warrantyMonths: first.warrantyMonths,
+        contracted: null,
+        registrable: Boolean(first.productId),
+      }),
+    )
+  }
+  return cards
+}
+
+export type CompletionCheck = { key: string; ok: boolean; blocking: boolean; text: string }
+
+const typeWord = (assetType: string) => (assetType === 'PANEL' ? 'tấm pin' : 'inverter')
+
+/** "4 tấm pin, 1 inverter" */
+export function unitsText(counts: readonly { assetType: string; units: number }[]) {
+  return counts
+    .filter((c) => c.units > 0)
+    .map((c) => `${c.units.toLocaleString('vi-VN')} ${typeWord(c.assetType)}`)
+    .join(', ')
+}
+
+/**
+ * Điều kiện báo hoàn thành, theo thứ tự backend kiểm: ảnh lượt này, có tấm pin và inverter, thiết bị khác hợp đồng đã được duyệt,
+ * không vượt số lượng, mọi tấm pin / inverter có serial. Vật tư không chặn (backend không bắt), chỉ nhắc
+ */
+export function completionChecklist(view: View, contracted: ContractedEquipment | null | undefined): CompletionCheck[] {
+  const checks: CompletionCheck[] = []
+  const photos = roundPhotoCount(view)
+  checks.push({
+    key: 'photos',
+    ok: photos > 0,
+    blocking: true,
+    text: photos > 0 ? `Ảnh lượt ${view.currentRound}: ${photos}` : `Chưa có ảnh lượt ${view.currentRound}`,
+  })
+  const missing = missingAssetTypes(view)
+  if (view.requiresPanelAndInverterAssets !== false)
+    checks.push({
+      key: 'assets',
+      ok: missing.length === 0,
+      blocking: true,
+      text: missing.length === 0 ? 'Đã ghi tấm pin và inverter' : `Chưa ghi ${missing.map(typeWord).join(', ')}`,
+    })
+  if (view.equipment?.status === 'SUBSTITUTION_APPROVAL_REQUIRED')
+    checks.push({ key: 'substitution', ok: false, blocking: true, text: 'Thiết bị khác hợp đồng, chờ quản lý duyệt' })
+  else if (view.equipment?.status === 'SUBSTITUTION_APPROVED')
+    checks.push({ key: 'substitution', ok: true, blocking: true, text: 'Quản lý đã duyệt thiết bị thay' })
+  const items = contracted?.items ?? null
+  const quotas = SERIAL_TYPES.map((type) => typeQuota(view.assets, items, type))
+  for (const q of quotas)
+    if (q.remaining !== null && q.remaining < 0)
+      checks.push({
+        key: `quantity:${q.assetType}`,
+        ok: false,
+        blocking: true,
+        text: `Ghi ${q.registered} ${typeWord(q.assetType)}, hợp đồng ${q.authorized}: sửa hoặc xoá dòng ghi nhầm`,
+      })
+  const unidentified = unitsText(quotas.map((q) => ({ assetType: q.assetType, units: q.unidentified })))
+  if (unidentified) checks.push({ key: 'serials', ok: false, blocking: true, text: `Còn ${unidentified} chưa có serial` })
+  else if (quotas.some((q) => q.registered > 0))
+    checks.push({ key: 'serials', ok: true, blocking: true, text: 'Tấm pin, inverter đều có serial' })
+  const materials = (items ?? []).filter((i) => i.trackingKind === 'MATERIAL')
+  if (materials.length > 0) {
+    const open = materials.filter((i) => i.actualQuantity === null).length
+    checks.push({
+      key: 'materials',
+      ok: open === 0,
+      blocking: false,
+      text: open === 0 ? 'Đã ghi vật tư' : `Còn ${open} vật tư chưa ghi số dùng (không bắt buộc)`,
+    })
+  }
+  return checks
+}
+
+/** Gửi được báo cáo khi mọi điều kiện bắt buộc đã đạt (nội dung báo cáo kiểm riêng) */
+export const completionReady = (checks: readonly CompletionCheck[]) => checks.every((c) => c.ok || !c.blocking)
+
+/** Lô đếm số của tấm pin / inverter (phải bổ sung serial trước khi báo hoàn thành) */
+export const temporaryLots = (assets: readonly Asset[]) =>
+  assets.filter((a) => !a.serialNumber && (SERIAL_TYPES as readonly string[]).includes(a.assetType))
