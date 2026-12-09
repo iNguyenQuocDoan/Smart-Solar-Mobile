@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { createContext, useContext, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react'
 import {
   ActivityIndicator,
   Pressable,
@@ -375,6 +375,50 @@ export function TabBar<T extends string>({
   )
 }
 
+/** Chia danh sách 10 dòng một trang như web; đổi tab / bộ lọc thì truyền `key` khác để về trang 1 */
+export function PagedList<T>({
+  items,
+  noun,
+  pageSize = 10,
+  children,
+}: {
+  items: readonly T[]
+  noun: string
+  pageSize?: number
+  children: (pageItems: T[]) => ReactNode
+}) {
+  const theme = useAppTheme()
+  const [page, setPage] = useState(1)
+  const pages = Math.max(1, Math.ceil(items.length / pageSize))
+  // Danh sách ngắn lại (vd. vừa xử lý xong một việc) thì về trang cuối còn dòng
+  const current = Math.min(page, pages)
+  const start = (current - 1) * pageSize
+  const pageItems = items.slice(start, start + pageSize)
+  return (
+    <View>
+      {children(pageItems)}
+      <View style={styles.pager}>
+        <IconButton
+          label="Trang trước"
+          icon="chevron-back"
+          disabled={current <= 1}
+          onPress={() => setPage(current - 1)}
+        />
+        <Text style={[styles.pagerText, { color: theme.textMuted }]}>
+          {items.length === 0 ? `0 ${noun}` : `${start + 1}-${start + pageItems.length} / ${items.length} ${noun}`}
+          {pages > 1 ? `, trang ${current}/${pages}` : ''}
+        </Text>
+        <IconButton
+          label="Trang sau"
+          icon="chevron-forward"
+          disabled={current >= pages}
+          onPress={() => setPage(current + 1)}
+        />
+      </View>
+    </View>
+  )
+}
+
 export function StateView({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
   const theme = useAppTheme()
   return (
@@ -498,6 +542,8 @@ const styles = StyleSheet.create({
   },
   tab: { minHeight: 40, justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
   tabText: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
+  pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 8 },
+  pagerText: { flex: 1, textAlign: 'center', fontSize: 13, lineHeight: 18 },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   choice: {
     minHeight: 40,

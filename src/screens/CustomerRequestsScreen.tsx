@@ -1,10 +1,9 @@
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { View } from 'react-native'
 import { useCustomerDispatches, useCustomerRequests } from '@/hooks/queries'
 import { customerRequestTodo, isActiveDispatch } from '@/lib/status'
 import type { CustomerDispatch, CustomerRequest } from '@/lib/api/types'
-import { Button, PageHeader, QueryState, Screen, StateView } from '@/components/ui'
+import { Button, PageHeader, PagedList, QueryState, Screen, StateView } from '@/components/ui'
 import { CustomerRequestRow } from '@/components/CustomerRequestRow'
 
 type Item = { request: CustomerRequest; dispatch: CustomerDispatch | undefined }
@@ -50,16 +49,18 @@ export function CustomerRequestsScreen() {
         />
       ) : null}
       {items.length > 0 ? (
-        <View>
-          {items.map(({ request, dispatch }, index) => (
-            <CustomerRequestRow
-              key={request.surveyRequestId}
-              request={request}
-              dispatch={dispatch}
-              last={index === items.length - 1}
-            />
-          ))}
-        </View>
+        <PagedList items={items} noun="yêu cầu">
+          {(rows) =>
+            rows.map(({ request, dispatch }, index) => (
+              <CustomerRequestRow
+                key={request.surveyRequestId}
+                request={request}
+                dispatch={dispatch}
+                last={index === rows.length - 1}
+              />
+            ))
+          }
+        </PagedList>
       ) : null}
     </Screen>
   )

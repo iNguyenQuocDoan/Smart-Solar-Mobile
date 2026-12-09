@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { View } from 'react-native'
 import { useOpenJobs, useTechJobs } from '@/hooks/queries'
 import { isUpcomingJob } from '@/lib/status'
-import { PageHeader, QueryState, Screen, StateView, TabBar } from '@/components/ui'
+import { PageHeader, PagedList, QueryState, Screen, StateView, TabBar } from '@/components/ui'
 import { TechJobRow } from '@/components/TechJobRow'
 import { TechOpenJobRow } from '@/components/TechOpenJobRow'
 
@@ -44,20 +43,22 @@ export function TechJobsScreen() {
         openJobs.length === 0 ? (
           <StateView title="Không có lịch nào đang chờ" />
         ) : (
-          <View>
-            {openJobs.map((job, index) => (
-              <TechOpenJobRow key={job.appointmentId} job={job} last={index === openJobs.length - 1} />
-            ))}
-          </View>
+          <PagedList key="open" items={openJobs} noun="lịch">
+            {(rows) =>
+              rows.map((job, index) => (
+                <TechOpenJobRow key={job.appointmentId} job={job} last={index === rows.length - 1} />
+              ))
+            }
+          </PagedList>
         )
       ) : shown.length === 0 ? (
         <StateView title={tab === 'upcoming' ? 'Chưa có lịch nào cần làm' : 'Chưa có lịch nào đã khảo sát'} />
       ) : (
-        <View>
-          {shown.map((job, index) => (
-            <TechJobRow key={job.appointmentId} job={job} last={index === shown.length - 1} />
-          ))}
-        </View>
+        <PagedList key={tab} items={shown} noun="lịch">
+          {(rows) =>
+            rows.map((job, index) => <TechJobRow key={job.appointmentId} job={job} last={index === rows.length - 1} />)
+          }
+        </PagedList>
       )}
     </Screen>
   )
