@@ -10,13 +10,26 @@ export const RANGE_DIGITS_MAX = 18
 export const RANGE_AFFIX_MAX = 40
 export const LOT_UNITS_MAX = 10_000
 export const POSITION_MAX = 50
+/** Hãng, model của một thiết bị (backend: bắt buộc, tối đa 100 ký tự) */
+export const IDENTITY_MAX = 100
 export const CORRECTION_REASON_MAX = 300
 /** Tấm pin và inverter phải có serial từng thiết bị trước khi báo hoàn thành */
 export const SERIAL_REQUIRED_TYPES = ['PANEL', 'INVERTER'] as const
 
 export type SerialMode = 'single' | 'list' | 'range' | 'lot'
 export type SerialRange = { prefix: string; start: string; end: string; suffix: string }
-export type SerialField = 'productId' | 'single' | 'list' | 'prefix' | 'start' | 'end' | 'suffix' | 'range' | 'quantity'
+export type SerialField =
+  | 'productId'
+  | 'manufacturer'
+  | 'model'
+  | 'single'
+  | 'list'
+  | 'prefix'
+  | 'start'
+  | 'end'
+  | 'suffix'
+  | 'range'
+  | 'quantity'
 export type SerialErrors = Partial<Record<SerialField, string>>
 
 export const serialRequired = (assetType: string) => (SERIAL_REQUIRED_TYPES as readonly string[]).includes(assetType)
@@ -104,7 +117,10 @@ export function serialPreview(serials: readonly string[]) {
   return `${serials.length} serial: ${serials[0]} … ${serials[serials.length - 1]}`
 }
 
-/** Sản phẩm danh mục của lần ghi: hãng và model lấy từ danh mục như web, không cho kỹ thuật viên gõ */
+/**
+ * Sản phẩm danh mục của lần ghi. Hãng và model lấy từ danh mục như web (hãng cùng serial là khoá chống trùng của backend); danh mục
+ * thiếu thì kỹ thuật viên nhập theo nhãn thiết bị, như web
+ */
 export type SerialProduct = { assetType: string; productId: string | null; manufacturer: string; model: string }
 
 export type SerialInput = {
@@ -144,8 +160,12 @@ export function checkSerialInput(
   let units = 0
   // Màn này luôn ghi theo sản phẩm danh mục (tấm pin, inverter và lô thì backend bắt buộc)
   if (!product?.productId) errors.productId = 'Chọn sản phẩm trong danh mục.'
-  else if (!product.manufacturer.trim() || !product.model.trim())
-    errors.productId = 'Sản phẩm chưa có hãng hoặc model trong danh mục. Nhờ quản trị bổ sung.'
+  else {
+    if (!product.manufacturer.trim()) errors.manufacturer = 'Nhập hãng ghi trên nhãn thiết bị.'
+    else if (product.manufacturer.trim().length > IDENTITY_MAX) errors.manufacturer = `Tối đa ${IDENTITY_MAX} ký tự.`
+    if (!product.model.trim()) errors.model = 'Nhập model ghi trên nhãn thiết bị.'
+    else if (product.model.trim().length > IDENTITY_MAX) errors.model = `Tối đa ${IDENTITY_MAX} ký tự.`
+  }
 
   if (input.mode === 'single') {
     const serial = normalizeSerial(input.single)

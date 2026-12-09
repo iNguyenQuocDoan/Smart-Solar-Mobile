@@ -1304,3 +1304,144 @@ export type WarrantyView = {
   warrantyStatus: string
   assets: InstalledAsset[]
 }
+
+// ---------- Gói bảo vệ thiên tai mua riêng của khách (luồng 4, CustomerAfterSales) ----------
+// Như types/res/customerAfterSalesRes.ts và types/req/customerAfterSalesReq.ts của web. Giờ có +07:00, tiền là số nguyên VND
+
+/** GET /customers/me/after-sales/packages?kind=: gói đang bán (backend chỉ trả gói isActive), cả hai đơn vị tính */
+export type CustomerPackageView = ServicePackageView & {
+  revision: number
+  /** Ảnh bìa (https); null khi gói không có ảnh */
+  imageUrl: string | null
+  /** PER_PANEL | PER_INSTALLATION_LEGACY; máy chủ cũ không trả thì coi là gói theo hệ thống */
+  pricingUnit?: string
+}
+
+/** Đơn vị của một dòng tấm pin theo loại gói: đã được kỳ khác giữ, còn mua được */
+export type PanelUnitsView = { kind: string; heldUnits: number; availableUnits: number }
+
+/** Một dòng tấm pin đang hoạt động của công trình (tấm có serial, hoặc lô ghi theo số lượng) */
+export type PanelAssetView = {
+  assetId: string
+  manufacturer: string
+  model: string
+  serialNumber: string | null
+  isLot: boolean
+  /** Số tấm của dòng: 1 với tấm có serial */
+  quantity: number
+  positionCode: string | null
+  coverage: PanelUnitsView[]
+}
+
+/** Sức chứa mua thêm của một loại gói */
+export type KindCapacityView = {
+  kind: string
+  activePanelUnits: number
+  heldUnits: number
+  /** Số tấm còn mua được; 0 khi có `blocker` */
+  availableUnits: number
+  /** Câu tiếng Anh của backend khi loại gói này đang bị chặn */
+  blocker: string | null
+  /** Các kỳ PANEL của loại này gia hạn được ngay */
+  renewableSubscriptionIds: string[]
+}
+
+/** GET /customers/me/after-sales/contracts/{contractId}/panel-coverage: mua thêm được gì theo tấm pin */
+export type PanelEligibilityView = {
+  contractId: string
+  projectId: string | null
+  contractFullyPaid: boolean
+  handedOver: boolean
+  canPurchase: boolean
+  /** Câu tiếng Anh của backend */
+  reason: string | null
+  panels: PanelAssetView[]
+  kinds: KindCapacityView[]
+  /** Gói PER_PANEL đang bán */
+  perPanelPackages: CustomerPackageView[]
+}
+
+/** Tấm pin được một kỳ PANEL bảo vệ (tấm đã thay vẫn giữ dòng làm lịch sử) */
+export type CoverageAllocationView = {
+  allocationId: string
+  assetId: string
+  unitCount: number
+  manufacturer: string
+  model: string
+  serialNumber: string | null
+  isLot: boolean
+  /** ACTIVE, REPLACED…; UNKNOWN khi không còn đọc được thiết bị */
+  assetStatus: string
+}
+
+/**
+ * GET /customers/me/after-sales/subscriptions: một kỳ gói khách đã mua. Giá và quyền lợi là bản chụp lúc mua. `startsAt` /
+ * `endsAt` null cho tới khi đã thanh toán và công trình đã bàn giao
+ */
+export type PackageSubscriptionView = {
+  subscriptionId: string
+  contractId: string
+  projectId: string | null
+  kind: string
+  /** AWAITING_PAYMENT | CHECKOUT_EXPIRED | PAID | ACTIVE | EXPIRED | CANCELLATION_REQUESTED | CANCELLED */
+  status: string
+  packageName: string
+  price: number
+  durationMonths: number
+  visitMonths: number[]
+  coveredDisasterTypes: string[]
+  coveragePercent: number | null
+  perIncidentLimit: number | null
+  termLimit: number | null
+  startsAt: string | null
+  endsAt: string | null
+  /** Gói thiên tai: bắt đầu bảo vệ (sau thời gian chờ của kỳ mới, hoặc ngay khi gia hạn liền kỳ) */
+  coverageStartsAt: string | null
+  supportReserved: number
+  supportConsumed: number
+  supportAvailable: number | null
+  remainingVisits: number | null
+  checkoutExpiresAt: string | null
+  /** Lần thanh toán đang gắn với gói, xem bằng GET .../payments/{attemptId} */
+  currentPaymentAttemptId: string | null
+  paidAt: string | null
+  cancellationRequestedAt: string | null
+  /** INSTALLATION (cả công trình, gói cũ) | PANEL; máy chủ cũ không trả thì là INSTALLATION */
+  coverageScope?: string
+  unitPrice?: number | null
+  coveredUnits?: number | null
+  coveredPanels?: CoverageAllocationView[] | null
+  /** Có khi kỳ được tạo từ gói đi kèm hợp đồng lắp đặt */
+  contractServicePackageId?: string | null
+  /** Có khi kỳ này gia hạn một kỳ PANEL trước đó */
+  renewsSubscriptionId?: string | null
+}
+
+/** POST /customers/me/after-sales/purchases. Gói theo tấm pin: `includeContract` luôn false, 100% trả trước */
+export type PackagePurchaseRequest = {
+  contractId: string
+  maintenancePackageId: string | null
+  disasterPackageId: string | null
+  includeContract: boolean
+  paymentMethod: 'ONLINE' | 'CASH'
+  quantity?: number
+  targetAssets?: { assetId: string; units: number }[]
+  renewsSubscriptionId?: string
+}
+
+/** Lần thanh toán của khách cho gói (PayOS hoặc tiền mặt) */
+export type CustomerPaymentAttemptView = PaymentAttemptView & {
+  providerReference?: string | null
+  failureReason?: string | null
+  amountPaid?: number | null
+}
+
+export type PackagePurchaseView = { checkout: CustomerPaymentAttemptView; subscriptionIds: string[] }
+
+/** GET /customers/me/contracts: hợp đồng của khách từ lúc chờ ký trở đi, mới nhất trước. Chỉ đọc các trường cần cho mua gói */
+export type CustomerContractSummary = {
+  contractId: string
+  contractNumber: string
+  /** DRAFT | ISSUED | AWAITING_SIGNATURE | UNDER_REVIEW | SIGNATURE_REJECTED | SIGNED | PAID | SUPERSEDED | DISCARDED */
+  status: string
+}

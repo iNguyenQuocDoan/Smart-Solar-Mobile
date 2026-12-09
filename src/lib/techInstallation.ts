@@ -292,15 +292,37 @@ function cardFromRows(key: string, rows: Asset[], base: Omit<EquipmentCard, 'key
   return { key, rows, registered, serialized, unidentified: registered - serialized, ...base }
 }
 
-/** Thẻ theo sản phẩm hợp đồng (thiết bị, không phải vật tư) rồi tới thiết bị ngoài hợp đồng; chưa tải được hợp đồng thì theo dòng đã ghi */
-export function equipmentCards(assets: readonly Asset[], contracted: ContractedEquipment | null | undefined): EquipmentCard[] {
+type CatalogEntry = Pick<Product, 'id' | 'brand' | 'model' | 'name' | 'sku'>
+
+/**
+ * Hãng, model ghi cho một sản phẩm hợp đồng: theo danh mục như web (hãng cùng serial là khoá chống trùng, hai bên phải ghi giống nhau),
+ * danh mục chưa tải thì theo dòng báo giá, rồi theo thiết bị đã ghi. Hãng vẫn trống thì hộp ghi cho nhập tay
+ */
+function contractedIdentity(item: ContractedItem, catalog: CatalogEntry | undefined, row: Asset | undefined) {
+  const fromCatalog = catalog ? catalogIdentity(catalog) : null
+  return {
+    manufacturer: fromCatalog?.manufacturer || item.brand?.trim() || row?.manufacturer.trim() || '',
+    model: fromCatalog?.model || item.model?.trim() || row?.model.trim() || catalogIdentity(item).model,
+  }
+}
+
+/**
+ * Thẻ theo sản phẩm hợp đồng (thiết bị, không phải vật tư) rồi tới thiết bị ngoài hợp đồng; chưa tải được hợp đồng thì theo dòng đã ghi.
+ * `catalog`: sản phẩm danh mục đã tải, để lấy hãng / model như web
+ */
+export function equipmentCards(
+  assets: readonly Asset[],
+  contracted: ContractedEquipment | null | undefined,
+  catalog: readonly CatalogEntry[] = [],
+): EquipmentCard[] {
+  const byId = new Map(catalog.filter((p) => p.id).map((p) => [p.id!, p] as const))
   const used = new Set<string>()
   const cards: EquipmentCard[] = []
   for (const item of contracted?.items ?? []) {
     if (item.trackingKind === 'MATERIAL') continue
     const rows = assets.filter((a) => a.productId === item.productId)
     rows.forEach((a) => used.add(a.assetId))
-    const identity = catalogIdentity(item)
+    const identity = contractedIdentity(item, byId.get(item.productId), rows[0])
     cards.push(
       cardFromRows(`product:${item.productId}`, rows, {
         assetType: item.assetType ?? limitedAssetType(item.productType) ?? 'OTHER',

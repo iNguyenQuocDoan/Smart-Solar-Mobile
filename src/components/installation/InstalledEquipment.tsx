@@ -3,7 +3,7 @@ import { Alert, FlatList, StyleSheet, Text, View } from 'react-native'
 import type { SerialTarget } from '@/components/installation/SerialSheet'
 import { BottomSheet } from '@/components/quotation/BottomSheet'
 import { Button, Field, Panel, SCREEN_PADDING, SectionTitle, StatusText } from '@/components/ui'
-import { useContractedEquipment, useInstallationWrite } from '@/hooks/queries'
+import { useContractedEquipment, useInstallationWrite, useProducts } from '@/hooks/queries'
 import { techInstallationService } from '@/lib/api/services'
 import type { ContractedEquipment, InstallationProject } from '@/lib/api/types'
 import { assetTypeLabel, assetUnits } from '@/lib/installation'
@@ -53,13 +53,15 @@ export function InstalledEquipment({
 }) {
   const theme = useAppTheme()
   const query = useContractedEquipment(view.projectId)
+  // Danh mục (dùng chung với ô chọn sản phẩm): hãng, model ghi theo danh mục như web
+  const products = useProducts('')
   const data = query.data
   const [listing, setListing] = useState<string | null>(null)
   const [stored, setStored] = useState<SerialDraft | null>(null)
   const work = canWork(view)
   const editable = work && (data ? data.canModifyAssets : true)
   const blocked = work && data && !data.canModifyAssets ? modifyBlockedText(data.modifyBlockedReason) : null
-  const cards = equipmentCards(view.assets, data)
+  const cards = equipmentCards(view.assets, data, products.data?.items ?? [])
   const items = data?.items ?? null
   const quotas = new Map(
     (['PANEL', 'INVERTER'] as const).map((type) => [type, typeQuota(view.assets, items, type)] as const),

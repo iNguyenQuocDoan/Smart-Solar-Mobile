@@ -197,6 +197,21 @@ export const hasServicePackages = (q: Packages) => quotationPackages(q).length >
 
 export const packageOfKind = (q: Packages, kind: string) => quotationPackages(q).find((p) => p.kind === kind) ?? null
 
+/**
+ * Loại gói kỹ thuật viên được chọn / đổi trên báo giá: chỉ gói bảo vệ thiên tai (luồng 4). Ứng dụng không bán gói bảo trì;
+ * backend và web vẫn giữ loại này
+ */
+export const SELLABLE_BUNDLED_KINDS = ['DISASTER_PROTECTION'] as const
+
+export const isSellableBundledKind = (kind: string) => (SELLABLE_BUNDLED_KINDS as readonly string[]).includes(kind)
+
+/**
+ * Dòng gói hiện trên giỏ: loại bán được, cộng gói bảo trì đã gắn từ trước (hiện để không giấu tiền khỏi tổng, chỉ bỏ được, không
+ * chọn / đổi được)
+ */
+export const editorKinds = (q: Packages): BundledKind[] =>
+  BUNDLED_KINDS.filter((kind) => isSellableBundledKind(kind) || packageOfKind(q, kind) !== null)
+
 /** Gói theo thứ tự loại (bảo trì trước) */
 export function packagesInKindOrder<T extends { kind: string }>(list: T[]) {
   const rank = (kind: string) => {

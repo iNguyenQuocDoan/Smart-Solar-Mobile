@@ -201,6 +201,20 @@ test('thẻ thiết bị: theo sản phẩm hợp đồng, vật tư không thà
   assert.deepEqual(equipmentCards(assets, null).map((c) => c.key), ['product:p-jinko', 'product:p-longi', 'other:METER|Eastron|SDM630'])
 })
 
+test('thẻ thiết bị: hãng / model theo danh mục như web, rồi dòng báo giá, rồi thiết bị đã ghi; vẫn trống thì để nhập tay', () => {
+  const identity = (cards) => cards.map((c) => [c.manufacturer, c.model])
+  const blankLine = contract([item({ brand: null, model: null, name: 'Tấm pin 550W' })])
+  // Danh mục có: lấy danh mục, kể cả khi dòng báo giá ghi khác
+  const catalog = [{ id: 'p-jinko', brand: 'Jinko Solar', model: 'Tiger Neo 72HL4', name: 'Tấm pin Jinko' }]
+  assert.deepEqual(identity(equipmentCards([], contract([item()]), catalog)), [['Jinko Solar', 'Tiger Neo 72HL4']])
+  // Chưa tải danh mục: dòng báo giá
+  assert.deepEqual(identity(equipmentCards([], contract([item()]))), [['Jinko', 'Tiger Neo 550']])
+  // Dòng báo giá trống: thiết bị đã ghi của sản phẩm đó
+  assert.deepEqual(identity(equipmentCards([asset({ manufacturer: 'JINKO', model: 'TN-550' })], blankLine)), [['JINKO', 'TN-550']])
+  // Không còn gì: hãng trống (hộp ghi cho nhập tay), model theo tên
+  assert.deepEqual(identity(equipmentCards([], blankLine)), [['', 'Tấm pin 550W']])
+})
+
 const working = {
   ...base,
   evidence: [{ round: 1 }, { round: 1 }],

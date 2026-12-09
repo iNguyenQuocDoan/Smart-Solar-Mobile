@@ -19,6 +19,12 @@ function CustomerMenu({ children }: { children: ReactNode }) {
       match: (p) => p.startsWith('/customer/service'),
     },
     {
+      label: 'Gói bảo vệ thiên tai',
+      icon: 'umbrella-outline',
+      href: '/customer/packages',
+      match: (p) => p.startsWith('/customer/packages'),
+    },
+    {
       label: 'Yêu cầu khảo sát',
       icon: 'calendar-outline',
       href: '/customer/requests',

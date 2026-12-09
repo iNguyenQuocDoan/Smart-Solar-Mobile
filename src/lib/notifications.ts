@@ -62,11 +62,12 @@ const TYPES: Record<string, string> = {
 export const notificationLabel = (type: string) => TYPES[type] ?? 'Có cập nhật mới'
 
 /**
- * Màn trong app mở được từ thông báo; null là việc chỉ làm trên web (hợp đồng, thanh toán, gói dịch vụ) nên bấm vào chỉ đánh
- * dấu đã đọc. Thông báo có `requestId` là của một yêu cầu bảo hành, sửa chữa
+ * Màn trong app mở được từ thông báo; null là việc chỉ làm trên web (hợp đồng, thanh toán hợp đồng, lịch bảo trì) nên bấm vào chỉ
+ * đánh dấu đã đọc. Thông báo có `requestId` là của một yêu cầu bảo hành, sửa chữa; thông báo gói dịch vụ mở Gói của tôi
  */
 export function notificationTarget(type: string, requestId: string | null = null): string | null {
   if (requestId) return `/customer/service/${encodeURIComponent(requestId)}`
+  if (type.startsWith('PACKAGE_')) return '/customer/packages?tab=mine'
   if (type.startsWith('SURVEY_')) return '/customer/requests'
   if (type === 'INSTALLATION_QUOTATION_ISSUED' || type === 'INSTALLATION_SLOTS_OFFERED') return null
   if (type.startsWith('INSTALLATION_SCHEDULE_')) return null

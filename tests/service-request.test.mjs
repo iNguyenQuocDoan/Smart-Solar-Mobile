@@ -83,5 +83,5 @@ test('faultError: chọn công trình, mô tả 5 đến 2000 ký tự', () => {
 
 test('thông báo có requestId mở yêu cầu bảo hành trong app', () => {
   assert.equal(notificationTarget('EQUIPMENT_PICKUP_ACKNOWLEDGEMENT_REQUESTED', 'r 1'), '/customer/service/r%201')
-  assert.equal(notificationTarget('PACKAGE_EXPIRING', null), null)
+  assert.equal(notificationTarget('PACKAGE_EXPIRING', null), '/customer/packages?tab=mine')
 })

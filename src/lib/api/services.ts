@@ -28,7 +28,14 @@ import type {
   CustomerRequest,
   CustomerSite,
   CustomerRequestDetail,
+  CustomerContractSummary,
+  CustomerPackageView,
+  CustomerPaymentAttemptView,
   CustomerProject,
+  PackagePurchaseRequest,
+  PackagePurchaseView,
+  PackageSubscriptionView,
+  PanelEligibilityView,
   EnergyMonitoring,
   FileView,
   InstallationProject,
@@ -548,4 +555,24 @@ export const serviceRequestService = {
     apiGet<SignedFileUrl>(
       `${servicePath}/requests/${encode(id)}/evidence/${encode(evidenceId)}/url?disposition=inline`,
     ),
+}
+
+/**
+ * Gói bảo vệ thiên tai mua riêng của khách (luồng 4). Chỉ gọi bằng phiên khách; kỹ thuật viên dùng /technician/service-packages.
+ * Mua chỉ tạo đơn chờ trả: gói chỉ có hiệu lực khi backend báo lần thanh toán PAID
+ */
+export const packageService = {
+  list: (kind: string) => apiGet<CustomerPackageView[]>(`${servicePath}/packages?kind=${encode(kind)}`),
+  /** Hợp đồng của khách để chọn công trình mua gói */
+  contracts: () => apiGet<CustomerContractSummary[]>('/customers/me/contracts'),
+  /** 404 AFTER_SALES_PROJECT_NOT_FOUND khi hợp đồng không phải của khách */
+  panelCoverage: (contractId: string) =>
+    apiGet<PanelEligibilityView>(`${servicePath}/contracts/${encode(contractId)}/panel-coverage`),
+  purchase: (body: PackagePurchaseRequest) => apiPost<PackagePurchaseView>(`${servicePath}/purchases`, body),
+  /** Backend đối soát với PayOS mỗi lần đọc khi link còn mở */
+  payment: (attemptId: string) => apiGet<CustomerPaymentAttemptView>(`${servicePath}/payments/${encode(attemptId)}`),
+  subscriptions: () => apiGet<PackageSubscriptionView[]>(`${servicePath}/subscriptions`),
+  /** Chỉ đơn chưa trả tiền huỷ được; đã trả thì backend trả 409 AFTER_SALES_PAID_CANCELLATION_UNSUPPORTED */
+  cancel: (subscriptionId: string, reason: string) =>
+    apiPost<PackageSubscriptionView>(`${servicePath}/subscriptions/${encode(subscriptionId)}/cancel`, { reason }),
 }

@@ -15,8 +15,9 @@ import {
   quotationErrorMessage,
 } from '@/lib/quotation/display'
 import {
-  BUNDLED_KINDS,
+  editorKinds,
   isSelectablePackage,
+  isSellableBundledKind,
   packageEditing,
   packageOfKind,
   pickAction,
@@ -25,8 +26,9 @@ import {
 } from '@/lib/quotation/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Gói dịch vụ đi kèm trên giỏ nháp: mỗi loại chọn / đổi / bỏ một gói. Số tấm pin, thành tiền và tổng luôn là số backend trả theo
-// các dòng tấm pin hiện tại; máy chỉ gửi gói và revision. Như BundledPackagesSection.tsx và ServicePackagePicker.tsx của web
+// Gói dịch vụ đi kèm trên giỏ nháp: chọn / đổi / bỏ gói bảo vệ thiên tai. Số tấm pin, thành tiền và tổng luôn là số backend trả theo
+// các dòng tấm pin hiện tại; máy chỉ gửi gói và revision. Như BundledPackagesSection.tsx và ServicePackagePicker.tsx của web.
+// Ứng dụng không bán gói bảo trì: gói bảo trì đã gắn từ trước chỉ hiện và bỏ được
 
 export function BundledPackagesEditor({
   quotation: q,
@@ -75,8 +77,9 @@ export function BundledPackagesEditor({
         <Note tone="warning">Hệ thống chưa bật gói dịch vụ đi kèm báo giá. Báo quản trị cập nhật máy chủ.</Note>
       ) : null}
       {problem ? <Note>{problem}</Note> : null}
-      {BUNDLED_KINDS.map((kind, i) => {
+      {editorKinds(q).map((kind, i) => {
         const pkg = packageOfKind(q, kind)
+        const sellable = isSellableBundledKind(kind)
         return (
           <View
             key={kind}
@@ -98,16 +101,21 @@ export function BundledPackagesEditor({
             {flaggedKinds.includes(kind) ? (
               <Note tone="danger">Gói này không còn bán được: bỏ hoặc đổi gói rồi chốt lại.</Note>
             ) : null}
+            {!sellable && pkg ? (
+              <Note>Ứng dụng không bán gói bảo trì. Gói này đã gắn từ trước: giữ nguyên hoặc bỏ.</Note>
+            ) : null}
             {editing.editable ? (
               <View style={styles.actions}>
-                <Button
-                  label={pkg ? 'Đổi gói' : 'Chọn gói'}
-                  icon={pkg ? 'swap-horizontal' : 'add'}
-                  variant="secondary"
-                  compact
-                  disabled={writing || !editing.canSelect}
-                  onPress={() => setPicking(kind)}
-                />
+                {sellable ? (
+                  <Button
+                    label={pkg ? 'Đổi gói' : 'Chọn gói'}
+                    icon={pkg ? 'swap-horizontal' : 'add'}
+                    variant="secondary"
+                    compact
+                    disabled={writing || !editing.canSelect}
+                    onPress={() => setPicking(kind)}
+                  />
+                ) : null}
                 {pkg ? (
                   <Button
                     label="Bỏ gói"
@@ -123,7 +131,9 @@ export function BundledPackagesEditor({
           </View>
         )
       })}
-      {picking ? <PackagePicker quotation={q} kind={picking} onClose={() => setPicking(null)} /> : null}
+      {picking && isSellableBundledKind(picking) ? (
+        <PackagePicker quotation={q} kind={picking} onClose={() => setPicking(null)} />
+      ) : null}
     </View>
   )
 }
@@ -170,9 +180,13 @@ function PackagePicker({
   }
 
   return (
-    <Modal visible animationType="slide" onRequestClose={() => {
+    <Modal
+      visible
+      animationType="slide"
+      onRequestClose={() => {
         if (!set.isPending) onClose()
-      }}>
+      }}
+    >
       <SafeAreaView style={[styles.fill, { backgroundColor: theme.canvas }]} edges={['top', 'bottom']}>
         <View style={styles.pickerHeader}>
           <Text accessibilityRole="header" style={[styles.pickerTitle, { color: theme.text }]}>
@@ -183,9 +197,7 @@ function PackagePicker({
         <View style={styles.pickerIntro}>
           <Text style={[styles.body, { color: theme.textMuted }]}>
             {panels !== null ? `Áp dụng cho ${panels} tấm pin của báo giá. ` : ''}
-            {kind === 'MAINTENANCE'
-              ? 'Số lượt bảo trì là của cả kỳ, không nhân theo số tấm pin.'
-              : 'Hạn mức hỗ trợ là của cả kỳ, không nhân theo số tấm pin.'}
+            Hạn mức hỗ trợ là của cả kỳ, không nhân theo số tấm pin.
           </Text>
           {error ? <Note tone="danger">{error}</Note> : null}
         </View>

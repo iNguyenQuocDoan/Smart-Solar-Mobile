@@ -1,0 +1,208 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useState } from 'react'
+import { StyleSheet, Text, View } from 'react-native'
+import {
+  BackButton,
+  Button,
+  ListRow,
+  PageHeader,
+  PagedList,
+  QueryState,
+  Screen,
+  SectionTitle,
+  StateView,
+  StatusText,
+  TabBar,
+} from '@/components/ui'
+import { useDisasterPackages, useMyContracts, useSubscriptions } from '@/hooks/packages'
+import type { CustomerPackageView, PackageSubscriptionView } from '@/lib/api/types'
+import { formatMoney } from '@/lib/format'
+import {
+  DISASTER_LABEL,
+  bundledKindLabel,
+  contractNumberOf,
+  formatDurationMonths,
+  packageErrorMessage,
+  scopeText,
+  subscriptionStatusMeta,
+  unitPriceText,
+} from '@/lib/packages/display'
+import { pendingAttempt, splitSubscriptions } from '@/lib/packages/rules'
+import { useAppTheme } from '@/theme/theme'
+
+// Gói bảo vệ thiên tai của khách: hai tab trong trang (gói đang bán, gói của tôi), không thêm thanh tab thứ hai.
+// Gói bảo trì không bán trên ứng dụng; gói bảo trì đã mua trước đây chỉ hiện để xem
+
+type Tab = 'catalog' | 'mine'
+const TABS: readonly { value: Tab; label: string }[] = [
+  { value: 'catalog', label: 'Gói đang bán' },
+  { value: 'mine', label: 'Gói của tôi' },
+]
+
+export function PackagesScreen() {
+  const router = useRouter()
+  const params = useLocalSearchParams<{ tab?: string }>()
+  const [tab, setTab] = useState<Tab>(params.tab === 'mine' ? 'mine' : 'catalog')
+  const catalog = useDisasterPackages()
+  const subscriptions = useSubscriptions()
+  const waiting = (subscriptions.data ?? []).filter((s) => s.kind === 'DISASTER_PROTECTION' && pendingAttempt(s))
+  const active = tab === 'catalog' ? catalog : subscriptions
+
+  return (
+    <Screen refreshing={active.isRefetching} onRefresh={() => void active.refetch()}>
+      <BackButton onPress={() => (router.canGoBack() ? router.back() : router.replace('/customer'))} />
+      <PageHeader
+        title={DISASTER_LABEL}
+        description="Hỗ trợ chi phí sửa chữa tấm pin khi bão, lũ, sét. Mua theo từng tấm pin sau khi công trình đã bàn giao."
+        alert={waiting.length > 0 ? `${waiting.length} đơn đang chờ thanh toán` : undefined}
+      />
+      {waiting.length > 0 ? (
+        <Button
+          label="Tiếp tục thanh toán"
+          icon="card-outline"
+          variant="secondary"
+          compact
+          onPress={() =>
+            router.push({ pathname: '/customer/packages/payment/[id]', params: { id: pendingAttempt(waiting[0]!)! } })
+          }
+        />
+      ) : null}
+      <TabBar tabs={TABS} value={tab} onChange={setTab} />
+      {tab === 'catalog' ? <Catalog query={catalog} /> : <Mine query={subscriptions} />}
+    </Screen>
+  )
+}
+
+function Catalog({ query }: { query: ReturnType<typeof useDisasterPackages> }) {
+  const theme = useAppTheme()
+  const router = useRouter()
+  const list = query.data ?? []
+  if (query.isPending || query.error)
+    return (
+      <QueryState
+        loading={query.isPending}
+        error={query.error ? new Error(packageErrorMessage(query.error)) : null}
+        onRetry={() => void query.refetch()}
+      />
+    )
+  if (list.length === 0)
+    return (
+      <StateView
+        title="Chưa có gói bảo vệ thiên tai đang bán"
+        description="Smart Solar chưa mở bán gói nào. Kéo xuống hoặc bấm tải lại để xem lại sau."
+        action={
+          <Button label="Tải lại" icon="refresh" variant="secondary" compact onPress={() => void query.refetch()} />
+        }
+      />
+    )
+  return (
+    <View>
+      {list.map((p: CustomerPackageView, i) => (
+        <ListRow
+          key={p.packageId}
+          last={i === list.length - 1}
+          accessibilityLabel={`Xem ${p.name}`}
+          onPress={() => router.push({ pathname: '/customer/packages/package/[id]', params: { id: p.packageId } })}
+        >
+          <View style={styles.copy}>
+            <Text style={[styles.name, { color: theme.text }]}>{p.name}</Text>
+            <Text style={[styles.strong, { color: theme.text }]}>{unitPriceText(p.price, p.pricingUnit)}</Text>
+            <Text style={[styles.meta, { color: theme.textMuted }]}>
+              {formatDurationMonths(p.durationMonths)}
+              {p.coveragePercent != null ? `, hỗ trợ ${p.coveragePercent}% chi phí sửa chữa` : ''}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
+        </ListRow>
+      ))}
+    </View>
+  )
+}
+
+function Mine({ query }: { query: ReturnType<typeof useSubscriptions> }) {
+  const contracts = useMyContracts()
+  const numbers = new Map((contracts.data ?? []).map((c) => [c.contractId, c.contractNumber]))
+  const { disaster, history } = splitSubscriptions(query.data ?? [])
+  if (query.isPending || query.error)
+    return (
+      <QueryState
+        loading={query.isPending}
+        error={query.error ? new Error(packageErrorMessage(query.error)) : null}
+        onRetry={() => void query.refetch()}
+      />
+    )
+  return (
+    <View style={styles.stack}>
+      {disaster.length === 0 ? (
+        <StateView
+          title="Bạn chưa mua gói bảo vệ thiên tai nào"
+          description="Chọn gói ở tab Gói đang bán. Gói chỉ có hiệu lực khi Smart Solar xác nhận đã nhận tiền."
+        />
+      ) : (
+        <PagedList items={disaster} noun="gói">
+          {(rows) =>
+            rows.map((s, i) => (
+              <SubscriptionRow key={s.subscriptionId} s={s} numbers={numbers} last={i === rows.length - 1} />
+            ))
+          }
+        </PagedList>
+      )}
+      {history.length > 0 ? (
+        <View style={styles.stack}>
+          <SectionTitle detail="Ứng dụng không bán gói bảo trì. Các gói đã mua trước đây chỉ để xem.">
+            Gói bảo trì đã mua
+          </SectionTitle>
+          {history.map((s, i) => (
+            <SubscriptionRow key={s.subscriptionId} s={s} numbers={numbers} last={i === history.length - 1} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+function SubscriptionRow({
+  s,
+  numbers,
+  last,
+}: {
+  s: PackageSubscriptionView
+  numbers: ReadonlyMap<string, string>
+  last: boolean
+}) {
+  const theme = useAppTheme()
+  const router = useRouter()
+  const status = subscriptionStatusMeta(s.status)
+  return (
+    <ListRow
+      last={last}
+      accessibilityLabel={`Xem ${s.packageName}, ${status.label}`}
+      onPress={() =>
+        router.push({ pathname: '/customer/packages/subscription/[id]', params: { id: s.subscriptionId } })
+      }
+    >
+      <View style={styles.copy}>
+        <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>
+          {s.packageName}
+        </Text>
+        <Text style={[styles.meta, { color: theme.textMuted }]} numberOfLines={1}>
+          {bundledKindLabel(s.kind)}, hợp đồng {contractNumberOf(numbers, s.contractId)}, {formatMoney(s.price)}
+        </Text>
+        <Text style={[styles.meta, { color: theme.textMuted }]} numberOfLines={1}>
+          {scopeText(s)}
+        </Text>
+        <StatusText tone={status.tone}>{status.label}</StatusText>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
+    </ListRow>
+  )
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 8 },
+  copy: { flex: 1, gap: 1 },
+  name: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
+  strong: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  meta: { fontSize: 13, lineHeight: 18 },
+})

@@ -176,9 +176,18 @@ describe('kiểm tra trước khi ghi', () => {
     assert.deepEqual(otherMaker.errors, {})
   })
 
-  test('phải chọn sản phẩm danh mục có hãng và model', () => {
+  test('phải chọn sản phẩm danh mục; danh mục thiếu hãng / model thì báo ở ô đó để nhập tay, không chặn cả sản phẩm', () => {
     assert.ok(checkSerialInput(null, input({ single: 'A1' }), open).errors.productId)
-    assert.ok(checkSerialInput({ ...panel, manufacturer: ' ' }, input({ single: 'A1' }), open).errors.productId)
+    const noBrand = checkSerialInput({ ...panel, manufacturer: ' ' }, input({ single: 'A1' }), open).errors
+    assert.deepEqual(Object.keys(noBrand), ['manufacturer'])
+    const noModel = checkSerialInput({ ...panel, model: '' }, input({ single: 'A1' }), open).errors
+    assert.deepEqual(Object.keys(noModel), ['model'])
+    assert.ok(checkSerialInput({ ...panel, manufacturer: 'A'.repeat(101) }, input({ single: 'A1' }), open).errors.manufacturer)
+    // Nhập tay xong thì gửi được, bỏ khoảng trắng hai đầu
+    const typed = { ...panel, manufacturer: ' Jinko Solar ' }
+    const checked = checkSerialInput(typed, input({ single: 'a1' }), open)
+    assert.deepEqual(checked.errors, {})
+    assert.equal(serialRequest(typed, input({ single: 'a1' }), checked.serials, 1).body.assets[0].manufacturer, 'Jinko Solar')
   })
 })
 

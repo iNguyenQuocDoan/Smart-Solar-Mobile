@@ -62,6 +62,7 @@ function EnergyRows({ project }: { project: CustomerProject }) {
 }
 
 function ProjectPanel({ project }: { project: CustomerProject }) {
+  const router = useRouter()
   const status = projectStatus(project.status)
   const next = projectNextStep(project.status)
   return (
@@ -78,6 +79,15 @@ function ProjectPanel({ project }: { project: CustomerProject }) {
       {project.technicianName ? <KeyValue label="Kỹ thuật viên" value={project.technicianName} /> : null}
       {next ? <KeyValue label="Tiếp theo" value={next} /> : null}
       <EnergyRows project={project} />
+      {project.handoverAt ? (
+        <Button
+          label="Gói bảo vệ thiên tai"
+          icon="umbrella-outline"
+          variant="secondary"
+          compact
+          onPress={() => router.push('/customer/packages')}
+        />
+      ) : null}
     </Panel>
   )
 }

@@ -1,0 +1,318 @@
+import type {
+  CoverageAllocationView,
+  CustomerPaymentAttemptView,
+  PackageSubscriptionView,
+  PanelAssetView,
+} from '@/lib/api/types'
+import { ApiError, messageForCode } from '../api/errors.ts'
+import { formatMoment, formatMoney, shortCode } from '../format.ts'
+import { bundledKindLabel, formatDurationMonths, formatPercent } from '../quotation/display.ts'
+import type { Tone } from '../status.ts'
+import { MAINTENANCE_KIND, type PurchaseBlock } from './rules.ts'
+
+// Nhãn và câu của gói bảo vệ thiên tai mua riêng. Port từ common/afterSales.ts, common/servicePackages.ts, afterSalesDisplay.ts,
+// servicePackageDisplay.ts, SubscriptionList.tsx và PaymentDialog.tsx của web. Chỉ import tương đối để chạy được bằng node --test
+
+export { bundledKindLabel, formatDurationMonths }
+
+/** Tên chung của luồng 4 */
+export const DISASTER_LABEL = 'Gói bảo vệ thiên tai'
+
+const DISASTER_TYPES: Record<string, string> = { STORM: 'Bão', FLOOD: 'Lũ lụt', LIGHTNING: 'Sét' }
+
+/** "Bão, Lũ lụt, Sét"; mã lạ in nguyên mã */
+export const disasterTypesLabel = (types: readonly string[]) =>
+  types.length > 0 ? types.map((t) => DISASTER_TYPES[t] ?? t).join(', ') : '—'
+
+/** "700.000 ₫/tấm pin", "2.000.000 ₫/hệ thống" */
+export function unitPriceText(amount: number | null | undefined, unit: string | null | undefined) {
+  if (amount == null) return '—'
+  return `${formatMoney(amount)}${unit === 'PER_PANEL' ? '/tấm pin' : '/hệ thống'}`
+}
+
+const percentText = (value: number | null | undefined) => (value == null ? '—' : formatPercent(value))
+const limitText = (value: number | null | undefined) => (value == null ? 'không giới hạn' : formatMoney(value))
+
+type Benefits = {
+  kind: string
+  durationMonths: number
+  visitMonths: number[]
+  coveredDisasterTypes: string[]
+  coveragePercent: number | null
+  perIncidentLimit: number | null
+  termLimit: number | null
+}
+
+/** Quyền lợi của một gói (danh mục hoặc bản chụp lúc mua). Hạn mức là của cả kỳ, không nhân với số tấm pin */
+export function benefitFacts(p: Benefits): { label: string; value: string }[] {
+  const term = { label: 'Thời hạn', value: formatDurationMonths(p.durationMonths) }
+  if (p.kind === MAINTENANCE_KIND) {
+    const months = [...p.visitMonths].sort((a, b) => a - b)
+    return [
+      term,
+      {
+        label: 'Lịch bảo trì',
+        value: months.length > 0 ? `${months.length} lượt mỗi kỳ, vào tháng ${months.join(', ')}` : '—',
+      },
+    ]
+  }
+  return [
+    term,
+    { label: 'Thiên tai', value: disasterTypesLabel(p.coveredDisasterTypes) },
+    { label: 'Tỷ lệ hỗ trợ', value: `${percentText(p.coveragePercent)} chi phí sửa chữa được duyệt` },
+    { label: 'Mỗi sự cố', value: `tối đa ${limitText(p.perIncidentLimit)}` },
+    { label: 'Mỗi kỳ', value: `tối đa ${limitText(p.termLimit)}` },
+  ]
+}
+
+// ---------- Tấm pin ----------
+
+/** "JA Solar JAM72, S/N 12345, vị trí A-01"; lô: "JA Solar JAM72, lô 10 tấm, không ghi serial" */
+export function panelLabel(
+  p: Pick<PanelAssetView, 'manufacturer' | 'model' | 'serialNumber' | 'isLot' | 'quantity' | 'positionCode'>,
+) {
+  const name = [p.manufacturer, p.model].filter(Boolean).join(' ') || 'Tấm pin'
+  const identity = p.isLot || !p.serialNumber ? `lô ${p.quantity} tấm, không ghi serial` : `S/N ${p.serialNumber}`
+  return [name, identity, p.positionCode && `vị trí ${p.positionCode}`].filter(Boolean).join(', ')
+}
+
+/** Tấm pin được một kỳ PANEL bảo vệ */
+export function coveredPanelLabel(a: CoverageAllocationView) {
+  const name = [a.manufacturer, a.model].filter(Boolean).join(' ') || 'Tấm pin'
+  const identity = a.isLot || !a.serialNumber ? `${a.unitCount} tấm của lô` : `S/N ${a.serialNumber}`
+  return `${name}, ${identity}`
+}
+
+/** Tình trạng một dòng tấm pin khi chọn mua */
+export function panelStatusText(p: Pick<PanelAssetView, 'isLot' | 'quantity'>, available: number, held: number) {
+  if (available === 0) return held > 0 ? 'Đã có gói loại này' : 'Không mua thêm được'
+  if (p.isLot) return `Còn ${available}/${p.quantity} tấm mua được${held > 0 ? `, ${held} tấm đã có gói` : ''}`
+  return 'Chưa có gói loại này'
+}
+
+/** Câu cho việc chưa mua được gói (cờ backend trả, xem rules.purchaseBlock) */
+export function purchaseBlockText(block: PurchaseBlock, kind: string) {
+  const label = bundledKindLabel(kind).toLowerCase()
+  switch (block) {
+    case 'not-paid':
+      return 'Hợp đồng lắp đặt cần được thanh toán đủ trước khi mua gói theo tấm pin.'
+    case 'not-handed-over':
+      return 'Hệ thống chưa hoàn tất bàn giao. Gói theo tấm pin mua sau khi công trình đã bàn giao.'
+    case 'cancelled':
+      return 'Công trình đã huỷ nên không mua gói được.'
+    case 'no-panels':
+      return 'Công trình chưa có tấm pin nào đang hoạt động trong sổ thiết bị đã lắp.'
+    case 'kind-blocked':
+      return `Chưa mua thêm được ${label} lúc này: công trình đang có ${label} áp dụng cho toàn bộ hệ thống, hoặc ${label} đi kèm hợp đồng đang chờ đối soát.`
+    case 'sold-out':
+      return `Mọi tấm pin của công trình đã có ${label} trong thời gian này.`
+  }
+}
+
+// ---------- Hợp đồng ----------
+
+const CONTRACT_STATUSES: Record<string, string> = {
+  DRAFT: 'bản nháp',
+  ISSUED: 'đang chuẩn bị',
+  AWAITING_SIGNATURE: 'chờ bạn ký',
+  UNDER_REVIEW: 'đang kiểm tra bản ký',
+  SIGNATURE_REJECTED: 'cần ký lại',
+  SIGNED: 'chờ thanh toán',
+  PAID: 'đã thanh toán',
+  SUPERSEDED: 'đã có bản mới',
+  DISCARDED: 'đã huỷ',
+}
+
+export const contractOptionLabel = (c: { contractNumber: string; status: string }) =>
+  `Hợp đồng ${c.contractNumber} (${CONTRACT_STATUSES[c.status] ?? c.status})`
+
+/** Số hợp đồng; chưa đọc được thì mã ngắn */
+export const contractNumberOf = (numbers: ReadonlyMap<string, string>, contractId: string) =>
+  numbers.get(contractId) ?? shortCode(contractId)
+
+// ---------- Gói đã mua ----------
+
+// Đỏ chỉ cho việc khách phải làm (thanh toán đơn đang chờ)
+const SUBSCRIPTION_STATUSES: Record<string, { label: string; tone: Tone }> = {
+  AWAITING_PAYMENT: { label: 'Chờ thanh toán', tone: 'danger' },
+  CHECKOUT_EXPIRED: { label: 'Hết hạn thanh toán', tone: 'neutral' },
+  PAID: { label: 'Đã thanh toán, chờ bắt đầu', tone: 'info' },
+  ACTIVE: { label: 'Đang hiệu lực', tone: 'success' },
+  EXPIRED: { label: 'Đã hết hạn', tone: 'neutral' },
+  CANCELLATION_REQUESTED: { label: 'Chờ duyệt huỷ', tone: 'info' },
+  CANCELLED: { label: 'Đã huỷ', tone: 'neutral' },
+}
+
+export const subscriptionStatusMeta = (status: string) =>
+  SUBSCRIPTION_STATUSES[status] ?? { label: status, tone: 'neutral' as Tone }
+
+const range = (s: Pick<PackageSubscriptionView, 'startsAt' | 'endsAt'>) =>
+  `${formatMoment(s.startsAt)} đến ${formatMoment(s.endsAt)}`
+
+/** Một câu về kỳ của gói, chỉ dùng ngày backend đã ghi; chưa có ngày thì nói điều kiện còn thiếu */
+export function termText(s: PackageSubscriptionView) {
+  switch (s.status) {
+    case 'AWAITING_PAYMENT':
+      return `Trả qua PayOS trước ${formatMoment(s.checkoutExpiresAt)}. Đã chọn tiền mặt thì chờ Smart Solar xác nhận đã thu.`
+    case 'CHECKOUT_EXPIRED':
+      return 'Link thanh toán đã hết hạn. Mua lại nếu bạn vẫn cần gói.'
+    case 'PAID':
+      return s.startsAt
+        ? `Kỳ ${range(s)}, nối tiếp kỳ đang hiệu lực.`
+        : 'Kỳ của gói bắt đầu khi công trình được bàn giao.'
+    case 'ACTIVE':
+      return s.kind === MAINTENANCE_KIND
+        ? `Kỳ ${range(s)}.`
+        : `Kỳ ${range(s)}. Bảo vệ từ ${formatMoment(s.coverageStartsAt)}.`
+    case 'CANCELLATION_REQUESTED':
+      return `Đã gửi yêu cầu huỷ lúc ${formatMoment(s.cancellationRequestedAt)}, chờ quản lý duyệt.`
+    case 'EXPIRED':
+      return `Kỳ ${range(s)}.`
+    default:
+      return null
+  }
+}
+
+/** Quyền lợi đã chụp lúc mua, một câu */
+export function benefitText(s: PackageSubscriptionView) {
+  if (s.kind === MAINTENANCE_KIND) {
+    const months = [...s.visitMonths].sort((a, b) => a - b)
+    const visits = `${months.length} lượt bảo trì${months.length > 0 ? `, vào tháng ${months.join(', ')}` : ''}`
+    return s.status === 'ACTIVE' && s.remainingVisits != null
+      ? `${visits}. Còn ${s.remainingVisits} lượt.`
+      : `${visits}.`
+  }
+  const parts = [`Hỗ trợ ${percentText(s.coveragePercent)} chi phí sửa chữa được duyệt`]
+  if (s.perIncidentLimit != null) parts.push(`tối đa ${formatMoney(s.perIncidentLimit)} mỗi sự cố`)
+  if (s.termLimit != null) parts.push(`${formatMoney(s.termLimit)} mỗi kỳ`)
+  return `${parts.join(', ')}. ${disasterTypesLabel(s.coveredDisasterTypes)}.`
+}
+
+/** Gói đến từ đâu: đi kèm hợp đồng lắp đặt, gia hạn kỳ trước, hay mua riêng */
+export function originText(s: Pick<PackageSubscriptionView, 'contractServicePackageId' | 'renewsSubscriptionId'>) {
+  if (s.contractServicePackageId) return 'đi kèm hợp đồng lắp đặt'
+  if (s.renewsSubscriptionId) return 'gia hạn kỳ trước'
+  return 'mua riêng'
+}
+
+/** Kỳ PANEL chỉ bảo vệ các tấm được phân bổ; kỳ cũ bảo vệ cả công trình */
+export function scopeText(
+  s: Pick<PackageSubscriptionView, 'coverageScope' | 'coveredUnits' | 'coveredPanels' | 'unitPrice'>,
+) {
+  if (s.coverageScope !== 'PANEL') return 'Áp dụng cho toàn bộ công trình.'
+  const units = s.coveredUnits ?? (s.coveredPanels ?? []).reduce((sum, a) => sum + a.unitCount, 0)
+  return `Bảo vệ ${units} tấm pin, đơn giá ${unitPriceText(s.unitPrice, 'PER_PANEL')}.`
+}
+
+/** Hạn mức kỳ còn lại của gói đang hiệu lực; null khi không áp dụng */
+export function supportText(s: PackageSubscriptionView) {
+  if (s.status !== 'ACTIVE' || s.supportAvailable == null) return null
+  const reserved = s.supportReserved > 0 ? `, đang giữ ${formatMoney(s.supportReserved)} cho báo giá sửa chữa` : ''
+  return `Hạn mức kỳ còn ${formatMoney(s.supportAvailable)}${reserved}.`
+}
+
+// ---------- Thanh toán ----------
+
+const PAYMENT_STATUSES: Record<string, { label: string; tone: Tone }> = {
+  PENDING: { label: 'Chờ thanh toán', tone: 'danger' },
+  PROCESSING: { label: 'PayOS đang xử lý', tone: 'info' },
+  PAID: { label: 'PayOS đã xác nhận nhận tiền', tone: 'success' },
+  CANCELLED: { label: 'Link đã huỷ', tone: 'neutral' },
+  EXPIRED: { label: 'Link đã hết hạn', tone: 'neutral' },
+  FAILED: { label: 'Không tạo được link', tone: 'neutral' },
+  REVIEW_REQUIRED: { label: 'Chờ Smart Solar đối soát', tone: 'warning' },
+  REFUND_REQUIRED: { label: 'Chờ Smart Solar hoàn tiền', tone: 'warning' },
+}
+
+/** Lần trả tiền mặt: chỉ thành đã trả khi nhân viên xác nhận đã thu */
+const CASH_STATUSES: Record<string, { label: string; tone: Tone }> = {
+  PENDING: { label: 'Chờ nhân viên xác nhận thu tiền', tone: 'info' },
+  PAID: { label: 'Đã xác nhận thu tiền', tone: 'success' },
+  CANCELLED: { label: 'Đã bỏ chọn tiền mặt', tone: 'neutral' },
+}
+
+export function paymentStatusMeta(status: string, method?: string | null) {
+  if (method === 'CASH' && CASH_STATUSES[status]) return CASH_STATUSES[status]
+  return PAYMENT_STATUSES[status] ?? { label: status, tone: 'neutral' as Tone }
+}
+
+/** Câu kết quả của lần thanh toán đã xong theo trạng thái backend; null khi còn đang chờ */
+export function paymentOutcome(
+  attempt: Pick<CustomerPaymentAttemptView, 'status' | 'method'>,
+): { tone: 'success' | 'warning' | 'danger' | 'muted'; text: string } | null {
+  const cash = attempt.method === 'CASH'
+  switch (attempt.status) {
+    case 'PAID':
+      return {
+        tone: 'success',
+        text: `${cash ? 'Smart Solar đã xác nhận thu tiền mặt.' : 'PayOS đã xác nhận nhận tiền.'} Gói của bạn đã được ghi nhận.`,
+      }
+    case 'FAILED':
+      return { tone: 'danger', text: 'Không tạo được link thanh toán cho đơn này. Huỷ đơn ở Gói của tôi rồi mua lại.' }
+    case 'CANCELLED':
+    case 'EXPIRED':
+      return {
+        tone: 'muted',
+        text: `${cash ? 'Lần trả tiền mặt này đã huỷ.' : 'Link này không còn dùng được.'} Nếu vẫn cần gói, mua lại ở Gói đang bán.`,
+      }
+    case 'REVIEW_REQUIRED':
+    case 'REFUND_REQUIRED':
+      return {
+        tone: 'warning',
+        text: 'Khoản tiền này cần nhân viên Smart Solar kiểm tra thủ công (số tiền không khớp hoặc trả sau hạn).',
+      }
+    default:
+      return null
+  }
+}
+
+// ---------- Lỗi ----------
+
+// Câu riêng của luồng mua gói, rõ hơn câu chung trong bảng lỗi
+const PACKAGE_ERRORS: Record<string, string> = {
+  SERVICE_PACKAGE_NOT_FOUND: 'Không tìm thấy gói này. Danh sách gói đã được tải lại.',
+  SERVICE_PACKAGE_INACTIVE: 'Gói này đã ngừng bán. Danh sách gói đã được tải lại.',
+  SERVICE_SUBSCRIPTION_NOT_FOUND: 'Không tìm thấy gói đã mua.',
+  SERVICE_SUBSCRIPTION_OVERLAP:
+    'Tấm pin đã có hoặc đang được giữ chỗ bởi gói cùng loại trong thời gian tương ứng. Danh sách tấm pin đã được tải lại.',
+  SERVICE_PANEL_SELECTION_VALIDATION_FAILED:
+    'Danh sách hoặc số lượng tấm pin đã chọn không hợp lệ. Danh sách tấm pin đã được tải lại, kiểm tra rồi chọn lại.',
+  SERVICE_PACKAGE_PRICING_UNIT_VALIDATION_FAILED:
+    'Gói tính theo tấm và gói cho cả công trình phải mua riêng. Kiểm tra lại gói và số tấm.',
+  AFTER_SALES_NOT_HANDED_OVER: 'Hệ thống chưa hoàn tất bàn giao.',
+  AFTER_SALES_INVALID_STATE:
+    'Trạng thái hiện tại không cho phép thao tác này: hợp đồng chưa thanh toán đủ, hoặc kỳ gia hạn không còn hiệu lực.',
+  AFTER_SALES_PROJECT_NOT_FOUND: 'Không tìm thấy hợp đồng này trong tài khoản của bạn.',
+  AFTER_SALES_PAID_CANCELLATION_UNSUPPORTED:
+    'Gói đã thanh toán không huỷ được trên hệ thống, vì hệ thống không xử lý hoàn tiền. Liên hệ Smart Solar.',
+  AFTER_SALES_REASON_REQUIRED: 'Ghi lý do huỷ.',
+  PAYMENT_CHECKOUT_IN_PROGRESS:
+    'Đang có một lần thanh toán chưa xong cho gói cùng loại. Thanh toán hoặc huỷ đơn đó ở Gói của tôi trước.',
+  PAYMENT_CASH_SELECTED:
+    'Đã chọn trả tiền mặt cho một đơn gói cùng loại. Chờ Smart Solar xác nhận hoặc huỷ đơn đó trước.',
+}
+
+/** Lỗi mua / gia hạn đã đổi danh sách tấm pin: bỏ lựa chọn cũ, tải lại panel-coverage */
+export const RESELECT_CODES = new Set(['SERVICE_SUBSCRIPTION_OVERLAP', 'SERVICE_PANEL_SELECTION_VALIDATION_FAILED'])
+
+/** Gói vừa ngừng bán / không còn: tải lại danh mục */
+export const CATALOG_CODES = new Set(['SERVICE_PACKAGE_NOT_FOUND', 'SERVICE_PACKAGE_INACTIVE'])
+
+/** Mất mạng, quá giờ, lỗi máy chủ: chưa biết đơn đã tạo chưa */
+export const isAmbiguousFailure = (error: unknown) =>
+  error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status >= 500)
+
+export function packageErrorMessage(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 429)
+      return error.retryAfter
+        ? `Bạn thao tác quá nhanh. Thử lại sau ${error.retryAfter} giây.`
+        : 'Bạn thao tác quá nhanh. Chờ một lát rồi thử lại.'
+    return (error.code && (PACKAGE_ERRORS[error.code] ?? messageForCode(error.code))) || error.message
+  }
+  return error instanceof Error ? error.message : 'Đã xảy ra lỗi. Vui lòng thử lại.'
+}
+
+/** Câu khi gửi đơn mua mà không rõ kết quả: không tự gửi lại để tránh tạo hai đơn */
+export const AMBIGUOUS_PURCHASE_TEXT =
+  'Chưa rõ đơn đã tới hệ thống chưa (mất kết nối hoặc hệ thống chậm). Xem Gói của tôi trước khi mua lại để không tạo hai đơn.'
