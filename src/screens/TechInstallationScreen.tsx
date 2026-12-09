@@ -224,9 +224,7 @@ function StartInstallation({ view }: { view: InstallationProject }) {
   const [error, setError] = useState('')
   return (
     <>
-      {view.canStart ? (
-        <Text style={[styles.body, { color: theme.text }]}>Tới công trình thì bấm bắt đầu.</Text>
-      ) : null}
+      {view.canStart ? <Text style={[styles.body, { color: theme.text }]}>Tới công trình thì bấm bắt đầu.</Text> : null}
       <Button
         label="Bắt đầu lắp đặt"
         icon="play-outline"

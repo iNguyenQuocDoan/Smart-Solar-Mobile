@@ -21,14 +21,14 @@ const STATUSES: Record<string, { label: string; tone: Tone }> = {
 
 /** Bản đang chờ khách mà biên bản khảo sát đã đổi hoặc đã quá hạn thì ghi điều đó thay cho trạng thái */
 export function quotationStatusMeta(q: Pick<QuotationView, 'status' | 'isExpired' | 'surveyChanged'>) {
-  if (q.status === 'ISSUED' && q.surveyChanged)
-    return { label: 'Biên bản khảo sát đã đổi', tone: 'warning' as Tone }
+  if (q.status === 'ISSUED' && q.surveyChanged) return { label: 'Biên bản khảo sát đã đổi', tone: 'warning' as Tone }
   if (q.status === 'ISSUED' && q.isExpired) return { label: 'Hết hạn', tone: 'warning' as Tone }
   return STATUSES[q.status] ?? { label: q.status, tone: 'neutral' as Tone }
 }
 
 /** "QT-20261022-ABC234, bản 2" */
-export const quotationTitle = (q: Pick<QuotationView, 'quoteNumber' | 'version'>) => `${q.quoteNumber}, bản ${q.version}`
+export const quotationTitle = (q: Pick<QuotationView, 'quoteNumber' | 'version'>) =>
+  `${q.quoteNumber}, bản ${q.version}`
 
 export const formatQuotationMoney = (amount: number) => formatMoney(amount)
 

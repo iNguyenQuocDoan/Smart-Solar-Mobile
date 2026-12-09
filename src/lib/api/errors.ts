@@ -162,7 +162,8 @@ const messages: Record<string, string> = {
     'Khoảng thời gian chưa hợp lệ: giờ bắt đầu phải ở tương lai, trước giờ kết thúc và trong giới hạn hẹn trước.',
   INSTALLATION_SCHEDULE_TECHNICIAN_INELIGIBLE:
     'Bạn không nhận được khoảng thời gian này (ngoài giờ làm, đang nghỉ, đã có việc khác hoặc ngoài khu vực).',
-  INSTALLATION_SCHEDULE_INSTALLATION_STARTED: 'Công trình đã bắt đầu thi công hoặc đã huỷ nên không đổi lịch ở đây được.',
+  INSTALLATION_SCHEDULE_INSTALLATION_STARTED:
+    'Công trình đã bắt đầu thi công hoặc đã huỷ nên không đổi lịch ở đây được.',
   INSTALLATION_SCHEDULE_ASSIGNED_TO_OTHER_TECHNICIAN: 'Quản lý đã giao công trình này cho kỹ thuật viên khác.',
   INSTALLATION_SCHEDULE_STALE_REVISION: 'Lịch thi công vừa được đổi ở nơi khác. Đã tải lại, kiểm tra rồi thử lại.',
   INSTALLATION_SCHEDULE_NOT_LIVE: 'Lịch này đã được thay hoặc đã huỷ. Đã tải lại.',
@@ -197,6 +198,26 @@ const messages: Record<string, string> = {
   INSTALLATION_MATERIAL_ALREADY_RECORDED: 'Vật tư này đã có số ghi trước đó. Ghi lý do để sửa số.',
   INSTALLATION_MATERIAL_UNCHANGED: 'Số lượng không đổi so với lúc ghi.',
   INSTALLATION_MATERIAL_NOT_FOUND: 'Bản ghi vật tư này không còn (có thể đã bỏ). Đã tải lại.',
+  AFTER_SALES_VALIDATION_FAILED: 'Dữ liệu chưa hợp lệ. Kiểm tra lại các ô đã nhập.',
+  AFTER_SALES_INVALID_STATE: 'Buổi hẹn vừa đổi trạng thái nên không làm được thao tác này. Đã tải lại.',
+  AFTER_SALES_STALE_REVISION: 'Dữ liệu vừa được cập nhật ở nơi khác. Đã tải lại, kiểm tra rồi thử lại.',
+  AFTER_SALES_REASON_REQUIRED: 'Ghi lý do.',
+  AFTER_SALES_PAYMENT_REQUIRED: 'Khách chưa thanh toán phần phải trả nên chưa làm được.',
+  AFTER_SALES_EVIDENCE_REQUIRED: 'Cần ít nhất một ảnh hiện trường của buổi này trước khi gửi báo cáo.',
+  AFTER_SALES_ASSET_NOT_FOUND: 'Thiết bị đã chọn không thuộc công trình này.',
+  AFTER_SALES_PROJECT_NOT_FOUND: 'Không tìm thấy công trình này trong tài khoản của bạn.',
+  AFTER_SALES_NOT_HANDED_OVER: 'Công trình chưa bàn giao nên chưa báo lỗi được.',
+  EQUIPMENT_PICKUP_RECEIPT_NOT_FOUND: 'Không tìm thấy phiếu nhận thiết bị này.',
+  EQUIPMENT_PICKUP_ITEM_NOT_FOUND: 'Không tìm thấy thiết bị này trong phiếu nhận.',
+  AFTER_SALES_EQUIPMENT_ALREADY_OFF_SITE: 'Thiết bị này đang nằm trong một phiếu nhận khác.',
+  AFTER_SALES_EQUIPMENT_OFF_SITE: 'Còn thiết bị mang đi sửa chưa lắp lại nên chưa làm được bước này.',
+  AFTER_SALES_ASSET_NOT_SERIALISED:
+    'Dòng này là lô ghi theo số lượng. Tách thiết bị khỏi lô (ghi serial) rồi mới mang đi được.',
+  AFTER_SALES_SERIAL_MISMATCH: 'Serial không khớp. Kiểm tra đúng thiết bị rồi gõ lại.',
+  AFTER_SALES_PICKUP_ACKNOWLEDGEMENT_REQUIRED:
+    'Khách chưa xác nhận phiếu nhận thiết bị của buổi này. Nhờ khách xác nhận, hoặc rút phiếu nếu không mang đi nữa.',
+  AFTER_SALES_LOT_IDENTIFICATION_INVALID: 'Chọn một lô đang dùng, chưa có serial, của công trình này.',
+  AFTER_SALES_DUPLICATE_SERIAL: 'Đã có thiết bị khác cùng hãng và số serial này. Kiểm tra lại số serial.',
 }
 
 const statusMessages: Record<number, string> = {

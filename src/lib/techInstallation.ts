@@ -127,7 +127,12 @@ export type InstallationStep = { detail: string; done: boolean; action: string; 
 /** Bước "Lắp đặt" trong các bước tại công trình. Lịch thi công được xác nhận thì backend lập dự án và phân công kỹ thuật viên đã hẹn;
  * bắt đầu, ảnh, thiết bị, báo cáo làm ở màn công trình. `primary` khi đang đến lượt mình làm */
 export function installationStepText(v: View): InstallationStep {
-  const open = (detail: string, primary: boolean): InstallationStep => ({ detail, done: false, action: 'Mở công trình', primary })
+  const open = (detail: string, primary: boolean): InstallationStep => ({
+    detail,
+    done: false,
+    action: 'Mở công trình',
+    primary,
+  })
   if (awaitsAnswer(v))
     return {
       detail: `Được giao lắp đặt ${formatMoment(v.startsAt)} đến ${formatMoment(v.endsAt)}. Nhận hoặc từ chối việc.`,

@@ -175,8 +175,9 @@ export function useCreateCart() {
 type LineVars = { quotationId: string; revision: number }
 
 export function useAddCartLine() {
-  return useCartWrite(({ quotationId, revision, productId, quantity }: LineVars & { productId: string; quantity: number }) =>
-    techQuotationService.addLine(quotationId, revision, productId, quantity),
+  return useCartWrite(
+    ({ quotationId, revision, productId, quantity }: LineVars & { productId: string; quantity: number }) =>
+      techQuotationService.addLine(quotationId, revision, productId, quantity),
   )
 }
 
@@ -202,8 +203,9 @@ export function useReviseCart() {
 
 /** Khách đồng ý thì backend lập (hoặc trả lại) đúng một hợp đồng 30/70; khách đổi ý trước khi trả 30% thì hợp đồng đó bị huỷ */
 export function useOnSiteDecision() {
-  return useCartWrite(({ quotationId, revision, decision, note }: LineVars & { decision: OnSiteDecision; note: string | null }) =>
-    techQuotationService.decide(quotationId, decision, revision, note),
+  return useCartWrite(
+    ({ quotationId, revision, decision, note }: LineVars & { decision: OnSiteDecision; note: string | null }) =>
+      techQuotationService.decide(quotationId, decision, revision, note),
   )
 }
 
@@ -296,7 +298,10 @@ export function useContract(contractId: string | null | undefined, { enabled = t
 }
 
 /** Mọi lần tải trang hợp đồng giấy */
-export function useSignatureSets(contractId: string | null | undefined, { enabled = true }: { enabled?: boolean } = {}) {
+export function useSignatureSets(
+  contractId: string | null | undefined,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: techJobKeys.signatureSets(contractId ?? ''),
     queryFn: () => techContractService.signatureSets(contractId!),
@@ -312,21 +317,26 @@ function useContractWrite<V extends { contractId: string }, R>(write: (vars: V) 
   const client = useQueryClient()
   return useMutation({
     mutationFn: write,
-    onSettled: (_data, _error, vars) =>
-      client.invalidateQueries({ queryKey: techJobKeys.contract(vars.contractId) }),
+    onSettled: (_data, _error, vars) => client.invalidateQueries({ queryKey: techJobKeys.contract(vars.contractId) }),
   })
 }
 
 export function useStartSignature() {
   return useContractWrite(
-    ({ contractId, body }: { contractId: string; body: { expectedPageCount: number; signedOn: string | null; note: string | null } }) =>
-      techContractService.startSignature(contractId, body),
+    ({
+      contractId,
+      body,
+    }: {
+      contractId: string
+      body: { expectedPageCount: number; signedOn: string | null; note: string | null }
+    }) => techContractService.startSignature(contractId, body),
   )
 }
 
 export function usePutSignedPage() {
-  return useContractWrite(({ contractId, pageNumber, fileId }: { contractId: string; pageNumber: number; fileId: string }) =>
-    techContractService.putPage(contractId, pageNumber, fileId),
+  return useContractWrite(
+    ({ contractId, pageNumber, fileId }: { contractId: string; pageNumber: number; fileId: string }) =>
+      techContractService.putPage(contractId, pageNumber, fileId),
   )
 }
 
@@ -340,7 +350,10 @@ export function useFinalizeSignature() {
 // Lịch nằm dưới khoá của hợp đồng: ghi lịch, chốt hợp đồng giấy (tự xác nhận lịch) đều tải lại cùng lúc
 
 /** Lịch sử lịch thi công của hợp đồng, mới nhất trước */
-export function useContractSchedules(contractId: string | null | undefined, { enabled = true }: { enabled?: boolean } = {}) {
+export function useContractSchedules(
+  contractId: string | null | undefined,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: techJobKeys.schedules(contractId ?? ''),
     queryFn: () => techScheduleService.list(contractId!),

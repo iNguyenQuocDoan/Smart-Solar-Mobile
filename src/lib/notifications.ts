@@ -53,15 +53,20 @@ const TYPES: Record<string, string> = {
   INSTALLATION_CANCELLED: 'Công trình lắp đặt đã bị huỷ',
   EQUIPMENT_SUBSTITUTION_APPROVAL_REQUIRED: 'Có đề xuất đổi thiết bị',
   EQUIPMENT_SUBSTITUTION_RECORDED: 'Thiết bị lắp khác hợp đồng đã được Smart Solar duyệt',
+  EQUIPMENT_PICKUP_ACKNOWLEDGEMENT_REQUESTED: 'Kỹ thuật viên mang thiết bị đi sửa, mời bạn xác nhận phiếu nhận',
+  EQUIPMENT_RETURNED_TO_COMPANY: 'Thiết bị đã sửa xong, Smart Solar sẽ hẹn lắp lại',
+  EQUIPMENT_REPLACEMENT_INITIATED: 'Thiết bị không sửa được, Smart Solar đang thay thiết bị khác',
+  EQUIPMENT_REPLACEMENT_APPROVED: 'Đã có thiết bị thay thế, Smart Solar sẽ hẹn lắp',
 }
 
 export const notificationLabel = (type: string) => TYPES[type] ?? 'Có cập nhật mới'
 
 /**
- * Màn trong app mở được từ thông báo; null là việc chỉ làm trên web (hợp đồng, thanh toán, bảo hành, gói dịch vụ) nên bấm
- * vào chỉ đánh dấu đã đọc
+ * Màn trong app mở được từ thông báo; null là việc chỉ làm trên web (hợp đồng, thanh toán, gói dịch vụ) nên bấm vào chỉ đánh
+ * dấu đã đọc. Thông báo có `requestId` là của một yêu cầu bảo hành, sửa chữa
  */
-export function notificationTarget(type: string): '/customer/requests' | '/customer' | null {
+export function notificationTarget(type: string, requestId: string | null = null): string | null {
+  if (requestId) return `/customer/service/${encodeURIComponent(requestId)}`
   if (type.startsWith('SURVEY_')) return '/customer/requests'
   if (type === 'INSTALLATION_QUOTATION_ISSUED' || type === 'INSTALLATION_SLOTS_OFFERED') return null
   if (type.startsWith('INSTALLATION_SCHEDULE_')) return null

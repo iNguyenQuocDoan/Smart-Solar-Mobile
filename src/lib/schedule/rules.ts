@@ -149,8 +149,10 @@ export function scheduleWhen(s: Pick<InstallationScheduleView, 'startsAt' | 'end
 
 const RESCHEDULE_REASONS: Record<string, string> = {
   TECHNICIAN_UNAVAILABLE: 'Bạn không còn rảnh hoặc không còn nhận được khoảng thời gian này.',
-  INVALID_SCHEDULE: 'Khoảng thời gian không còn hợp lệ (thường là đã qua giờ bắt đầu trước khi hợp đồng sẵn sàng thi công).',
-  COVERAGE_CHANGED: 'Khu vực của công trình đã đổi; cần quản lý cho phép giao ngoài khu vực hoặc chọn kỹ thuật viên khác.',
+  INVALID_SCHEDULE:
+    'Khoảng thời gian không còn hợp lệ (thường là đã qua giờ bắt đầu trước khi hợp đồng sẵn sàng thi công).',
+  COVERAGE_CHANGED:
+    'Khu vực của công trình đã đổi; cần quản lý cho phép giao ngoài khu vực hoặc chọn kỹ thuật viên khác.',
   PROJECT_NOT_ASSIGNABLE: 'Dự án thi công đã được giao cho người khác hoặc không giao lại được; quản lý quyết định.',
 }
 
@@ -212,7 +214,8 @@ export function scheduleStepText(live: InstallationScheduleView | null): { detai
   if (!live) return { detail: 'Thống nhất ngày với khách rồi ghi lại.', done: false }
   const when = scheduleWhen(live)
   if (live.status === 'CONFIRMED') return { detail: `Đã xác nhận: ${when}.`, done: true }
-  if (live.status === 'RESCHEDULE_REQUIRED') return { detail: `Phải hẹn lại. ${rescheduleReasonText(live.rescheduleReasonCode)}`, done: false }
+  if (live.status === 'RESCHEDULE_REQUIRED')
+    return { detail: `Phải hẹn lại. ${rescheduleReasonText(live.rescheduleReasonCode)}`, done: false }
   if (live.awaitingContractSignature)
     return { detail: `Dự kiến ${when}. Chốt hợp đồng giấy thì lịch được xác nhận.`, done: false }
   return { detail: `Dự kiến ${when}. Hệ thống đang xác nhận.`, done: false }

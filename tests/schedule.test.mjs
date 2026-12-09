@@ -47,7 +47,14 @@ const schedule = (extra = {}) => ({
   ...extra,
 })
 
-const plan = { stage: 'DEPOSIT_VERIFIED', total: 1, depositPaid: true, paperSigned: false, readyForInstallation: false, signature: null }
+const plan = {
+  stage: 'DEPOSIT_VERIFIED',
+  total: 1,
+  depositPaid: true,
+  paperSigned: false,
+  readyForInstallation: false,
+  signature: null,
+}
 
 test('lịch đang hiệu lực, hẹn được, khoá khi đã thi công, huỷ được', () => {
   const cancelled = schedule({ scheduleId: 'old', status: 'CANCELLED' })
@@ -76,12 +83,18 @@ test('form hẹn ngày: giờ đúng dạng, ở tương lai, kết thúc sau b�
   }
   assert.deepEqual(scheduleFormErrors({ ...form, startTime: '08:00' }, false, now), {})
   assert.equal(scheduleFormErrors({ ...form, startTime: '8h' }, false, now).startTime, 'Ghi giờ bắt đầu dạng 08:00.')
-  assert.equal(scheduleFormErrors({ ...form, startTime: '08:00', date: '2026-12-01' }, false, now).date, 'Giờ bắt đầu phải ở tương lai.')
+  assert.equal(
+    scheduleFormErrors({ ...form, startTime: '08:00', date: '2026-12-01' }, false, now).date,
+    'Giờ bắt đầu phải ở tương lai.',
+  )
   assert.equal(
     scheduleFormErrors({ ...form, startTime: '08:00', endTime: '07:00' }, false, now).endDate,
     'Giờ kết thúc phải sau giờ bắt đầu.',
   )
-  assert.match(scheduleFormErrors({ ...form, startTime: '08:00', agreementNote: ' ' }, false, now).agreementNote, /đồng ý/)
+  assert.match(
+    scheduleFormErrors({ ...form, startTime: '08:00', agreementNote: ' ' }, false, now).agreementNote,
+    /đồng ý/,
+  )
   assert.equal(scheduleFormErrors({ ...form, startTime: '08:00' }, true, now).reason, 'Ghi lý do đổi ngày.')
   assert.deepEqual(scheduleBody({ ...form, startTime: '8.00', reason: ' Khách bận ' }, { revision: 4 }), {
     startsAt: '2026-12-10T08:00:00+07:00',
@@ -104,22 +117,31 @@ test('khung trống: đổ vào form theo giờ Việt Nam, lý do không nhận
     endTime: '17:00',
   })
   assert.equal(slotReasonText('TECHNICIAN_ON_LEAVE'), 'Đang nghỉ')
-  assert.equal(slotReasonText('Technician already has another installation planned'), 'Bạn đã có lịch thi công khác trong khoảng này')
+  assert.equal(
+    slotReasonText('Technician already has another installation planned'),
+    'Bạn đã có lịch thi công khác trong khoảng này',
+  )
   assert.equal(slotReasonText('Must be within 60 days'), 'Chỉ hẹn được trong 60 ngày tới')
   assert.equal(slotReasonText(null), null)
 })
 
 test('câu hiển thị: thời gian, lý do huỷ, lỗi, bước hẹn ngày', () => {
   assert.equal(scheduleWhen(schedule()), 'Thứ Năm, 10/12/2026, 08:00–17:00')
-  assert.equal(
-    scheduleWhen(schedule({ endsAt: '2026-12-11T17:00:00+07:00' })),
-    '10/12 08:00 – 11/12 17:00',
-  )
+  assert.equal(scheduleWhen(schedule({ endsAt: '2026-12-11T17:00:00+07:00' })), '10/12 08:00 – 11/12 17:00')
   assert.equal(cancellationText('REPLACED: Khách bận'), 'Đổi sang lịch mới: Khách bận')
-  const ineligible = new ApiError('x', 409, 'INSTALLATION_SCHEDULE_TECHNICIAN_INELIGIBLE', null, null, { reason: 'OUTSIDE_WORKING_HOURS' })
-  assert.equal(scheduleErrorMessage(ineligible), 'Bạn không nhận được khoảng thời gian này: ngoài giờ làm. Chọn giờ khác.')
+  const ineligible = new ApiError('x', 409, 'INSTALLATION_SCHEDULE_TECHNICIAN_INELIGIBLE', null, null, {
+    reason: 'OUTSIDE_WORKING_HOURS',
+  })
+  assert.equal(
+    scheduleErrorMessage(ineligible),
+    'Bạn không nhận được khoảng thời gian này: ngoài giờ làm. Chọn giờ khác.',
+  )
   assert.deepEqual(scheduleStepText(null), { detail: 'Thống nhất ngày với khách rồi ghi lại.', done: false })
   assert.match(scheduleStepText(schedule()).detail, /Chốt hợp đồng giấy thì lịch được xác nhận/)
   assert.equal(scheduleStepText(schedule({ status: 'CONFIRMED', awaitingContractSignature: false })).done, true)
-  assert.match(scheduleStepText(schedule({ status: 'RESCHEDULE_REQUIRED', rescheduleReasonCode: 'TECHNICIAN_UNAVAILABLE' })).detail, /Phải hẹn lại/)
+  assert.match(
+    scheduleStepText(schedule({ status: 'RESCHEDULE_REQUIRED', rescheduleReasonCode: 'TECHNICIAN_UNAVAILABLE' }))
+      .detail,
+    /Phải hẹn lại/,
+  )
 })

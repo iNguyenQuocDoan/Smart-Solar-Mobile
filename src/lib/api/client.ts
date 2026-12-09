@@ -5,7 +5,7 @@ import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from '@/lib/
 
 const fallbackUrl = Platform.OS === 'android' ? 'http://10.0.2.2:8080/api' : 'http://localhost:8080/api'
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? fallbackUrl
-const REQUEST_TIMEOUT_MS = 15_000
+const REQUEST_TIMEOUT_MS = 30_000
 
 export { ApiError, isNetworkError } from '@/lib/api/errors'
 

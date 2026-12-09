@@ -17,7 +17,9 @@ export function currentSignatureSet(list: SignatureSetView[] | undefined, contra
 /** Bắt đầu / đổi số trang được: đã nhận 30%, hợp đồng đang chờ ký và chưa chốt (backend: CONTRACT_DEPOSIT_REQUIRED) */
 export function canStartSignature(c: Pick<ContractView, 'status' | 'paymentPlan'> | null | undefined) {
   if (!c?.paymentPlan) return false
-  return c.paymentPlan.depositPaid && c.status === 'AWAITING_SIGNATURE' && c.paymentPlan.signature?.status !== 'FINALIZED'
+  return (
+    c.paymentPlan.depositPaid && c.status === 'AWAITING_SIGNATURE' && c.paymentPlan.signature?.status !== 'FINALIZED'
+  )
 }
 
 /** Chốt được: đang tải và đủ mọi trang 1..N */
@@ -101,7 +103,8 @@ export function signatureErrorMessage(error: unknown) {
         : 'Bạn thao tác quá nhanh. Chờ một lát rồi thử lại.'
     if (error.code === 'CONTRACT_SIGNED_PAGES_INCOMPLETE') {
       const missing = (error.details as { missingPages?: unknown } | null)?.missingPages
-      if (Array.isArray(missing) && missing.length > 0) return `Còn thiếu trang ${missing.join(', ')} nên chưa chốt được.`
+      if (Array.isArray(missing) && missing.length > 0)
+        return `Còn thiếu trang ${missing.join(', ')} nên chưa chốt được.`
     }
     return (error.code && messageForCode(error.code)) || error.message
   }
@@ -120,8 +123,12 @@ export function signatureStepText(
         : 'Đã chốt hợp đồng giấy.',
       done: true,
     }
-  if (!contract?.paymentPlan?.depositPaid) return { detail: 'Khách ký bản in sau khi khoản 30% được xác minh.', done: false }
+  if (!contract?.paymentPlan?.depositPaid)
+    return { detail: 'Khách ký bản in sau khi khoản 30% được xác minh.', done: false }
   if (set?.status === 'UPLOADING')
-    return { detail: `Đã chụp ${set.uploadedPageCount}/${set.expectedPageCount} trang. Đủ trang thì chốt.`, done: false }
+    return {
+      detail: `Đã chụp ${set.uploadedPageCount}/${set.expectedPageCount} trang. Đủ trang thì chốt.`,
+      done: false,
+    }
   return { detail: 'In hợp đồng cho khách ký, rồi chụp từng trang.', done: false }
 }

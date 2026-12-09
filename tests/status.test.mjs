@@ -10,6 +10,7 @@ import {
   historyStatusLabel,
   ineligibleLabel,
   isUpcomingJob,
+  isMissingDispatch,
 } from '../src/lib/status.ts'
 
 const STATUSES = ['PENDING_ACCEPTANCE', 'ESCALATED', 'ACCEPTED', 'ASSIGNED', 'COMPLETED', 'CANCELLED']
@@ -69,4 +70,14 @@ test('khách thấy bước tiếp theo khi đã có lịch hoặc đã khảo s
 test('khảo sát xong trước giờ hẹn không còn là việc phải làm', () => {
   assert.equal(isUpcomingJob({ status: 'COMPLETED' }), false)
   for (const status of ['ACCEPTED', 'ASSIGNED']) assert.equal(isUpcomingJob({ status }), true)
+})
+
+test('chỉ 404 DISPATCH_REQUEST_NOT_FOUND mới là "chưa nhờ xếp kỹ thuật viên"; lỗi khác vẫn là lỗi', () => {
+  assert.equal(isMissingDispatch({ status: 404, code: 'DISPATCH_REQUEST_NOT_FOUND' }), true)
+  assert.equal(isMissingDispatch({ status: 404, code: null }), false)
+  assert.equal(isMissingDispatch({ status: 404, code: 'SURVEY_REQUEST_NOT_FOUND' }), false)
+  assert.equal(isMissingDispatch({ status: 403, code: 'DISPATCH_REQUEST_NOT_FOUND' }), false)
+  assert.equal(isMissingDispatch({ status: 503, code: null }), false)
+  assert.equal(isMissingDispatch(new Error('mạng')), false)
+  assert.equal(isMissingDispatch(null), false)
 })

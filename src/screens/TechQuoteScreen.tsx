@@ -6,7 +6,17 @@ import { CartEditor } from '@/components/quotation/CartEditor'
 import { IssuedQuotation } from '@/components/quotation/IssuedQuotation'
 import { DecisionSheet, PresentQuotation } from '@/components/quotation/OnSiteDecision'
 import { Callout } from '@/components/quotation/QuotationContent'
-import { BackButton, Button, PageHeader, Panel, QueryState, Screen, SectionTitle, StateView, StatusText } from '@/components/ui'
+import {
+  BackButton,
+  Button,
+  PageHeader,
+  Panel,
+  QueryState,
+  Screen,
+  SectionTitle,
+  StateView,
+  StatusText,
+} from '@/components/ui'
 import { useTechJob } from '@/hooks/queries'
 import {
   useCartWriting,
@@ -155,9 +165,7 @@ export function TechQuoteScreen() {
   const footer = draft ? (
     <>
       <View style={styles.footerRow}>
-        <Text style={[styles.footerText, { color: theme.textMuted }]}>
-          {draft.lines.length} dòng, tạm tính
-        </Text>
+        <Text style={[styles.footerText, { color: theme.textMuted }]}>{draft.lines.length} dòng, tạm tính</Text>
         <Text style={[styles.footerTotal, { color: theme.text }]}>{money(customerTotal(draft))}</Text>
       </View>
       <Button

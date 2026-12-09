@@ -103,9 +103,19 @@ function FreeSlots({
       </FormField>
       <FormField label="Thi công trong" error={problem ?? undefined}>
         <View style={[styles.stepper, { borderColor: theme.border, backgroundColor: theme.surface }]}>
-          <IconButton label="Bớt một ngày" icon="remove" disabled={disabled || days <= 1} onPress={() => setDays(days - 1)} />
+          <IconButton
+            label="Bớt một ngày"
+            icon="remove"
+            disabled={disabled || days <= 1}
+            onPress={() => setDays(days - 1)}
+          />
           <Text style={[styles.stepperText, { color: theme.text }]}>{days} ngày</Text>
-          <IconButton label="Thêm một ngày" icon="add" disabled={disabled || days >= 60} onPress={() => setDays(days + 1)} />
+          <IconButton
+            label="Thêm một ngày"
+            icon="add"
+            disabled={disabled || days >= 60}
+            onPress={() => setDays(days + 1)}
+          />
         </View>
       </FormField>
       <Button
@@ -126,7 +136,9 @@ function FreeSlots({
           style={[styles.slot, i > 0 && { borderTopColor: theme.border, borderTopWidth: StyleSheet.hairlineWidth }]}
         >
           <View style={styles.fill}>
-            <Text style={[styles.body, { color: slot.available ? theme.text : theme.textMuted }]}>{scheduleWhen(slot)}</Text>
+            <Text style={[styles.body, { color: slot.available ? theme.text : theme.textMuted }]}>
+              {scheduleWhen(slot)}
+            </Text>
             {!slot.available ? (
               <Text style={[styles.meta, { color: theme.textMuted }]}>{slotReasonText(slot.reason)}</Text>
             ) : null}
@@ -220,7 +232,9 @@ export function ScheduleFormSheet({
         </View>
         <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-            {live ? <Text style={[styles.body, { color: theme.textMuted }]}>Lịch đang có: {scheduleWhen(live)}.</Text> : null}
+            {live ? (
+              <Text style={[styles.body, { color: theme.textMuted }]}>Lịch đang có: {scheduleWhen(live)}.</Text>
+            ) : null}
             {live?.customerChangeRequestNote ? (
               <Callout tone="warning" title="Khách xin đổi ngày">
                 {live.customerChangeRequestNote}
@@ -313,8 +327,8 @@ export function ScheduleFormSheet({
             ) : null}
 
             <Note>
-              Lịch chỉ là dự kiến và chưa giữ chỗ. Hệ thống xác nhận khi hợp đồng sẵn sàng thi công: đã nhận 30% và đã chốt các
-              trang hợp đồng giấy (không cần trả đủ).
+              Lịch chỉ là dự kiến và chưa giữ chỗ. Hệ thống xác nhận khi hợp đồng sẵn sàng thi công: đã nhận 30% và đã
+              chốt các trang hợp đồng giấy (không cần trả đủ).
             </Note>
             {error ? <Note tone="danger">{error}</Note> : null}
           </ScrollView>

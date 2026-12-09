@@ -157,6 +157,15 @@ export function surfaceLabel(value: string | null | undefined) {
 // Điều phối: khu vực chưa có kỹ thuật viên nhận lịch thì khách nhờ Smart Solar xếp người
 
 /** Còn đang xử lý: chờ nhân viên hoặc chờ khách trả lời đề xuất */
+/**
+ * Khách chưa từng nhờ xếp kỹ thuật viên cho yêu cầu này: backend trả 404 DISPATCH_REQUEST_NOT_FOUND. 404 khác (sai đường
+ * dẫn, mã khác) và mọi lỗi còn lại vẫn là lỗi, không coi là "chưa có"
+ */
+export function isMissingDispatch(error: unknown) {
+  const e = error as { status?: unknown; code?: unknown } | null
+  return e?.status === 404 && e.code === 'DISPATCH_REQUEST_NOT_FOUND'
+}
+
 export function isActiveDispatch(status: string | null | undefined) {
   return status === 'OPEN' || status === 'PROPOSAL_PENDING'
 }
