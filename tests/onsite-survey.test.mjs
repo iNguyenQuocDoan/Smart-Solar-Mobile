@@ -209,8 +209,12 @@ test('bảng vật tư: null khi chưa từng có, bảng rỗng khi xoá hết 
   })
   const types = { p1: 'SOLAR_PANEL', s1: 'TRANSPORT' }
   assert.deepEqual(
-    bomGaps([newBomRow('p1', '1')], [newBomRow('s1', '1')], (id) => types[id]),
-    ['inverter', 'nhân công lắp đặt'],
+    bomGaps([newBomRow('p1', '1')], (id) => types[id]),
+    ['inverter'],
+  )
+  assert.deepEqual(
+    bomGaps([], (id) => types[id]),
+    ['tấm pin', 'inverter'],
   )
 })
 

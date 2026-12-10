@@ -7,11 +7,18 @@ import { useContractedEquipment, useInstallationWrite, useProducts } from '@/hoo
 import { techInstallationService } from '@/lib/api/services'
 import type { ContractedEquipment, InstallationProject } from '@/lib/api/types'
 import { assetTypeLabel, assetUnits } from '@/lib/installation'
-import { MATERIAL_TEXT_MAX, assetCorrectionBody, formatQuantity, lotQuantityError, modifyBlockedText } from '@/lib/materials'
+import {
+  MATERIAL_TEXT_MAX,
+  assetCorrectionBody,
+  formatQuantity,
+  lotQuantityError,
+  modifyBlockedText,
+} from '@/lib/materials'
 import { clearSerialDraft, loadSerialDraft } from '@/lib/serialDraftStorage'
 import { draftHasInput, serialRequired, type SerialDraft } from '@/lib/serials'
 import {
   canWork,
+  cardCanRegister,
   correctionQuantityError,
   equipmentCards,
   typeQuota,
@@ -126,7 +133,8 @@ export function InstalledEquipment({
         if (q.authorized === null || cards.filter((c) => c.assetType === type).length < 2) return null
         return (
           <Text key={type} style={[styles.meta, { color: theme.textMuted }]}>
-            {assetTypeLabel(type)} cả công trình: hợp đồng {q.authorized}, đã ghi {q.registered}, có serial {q.serialized}.
+            {assetTypeLabel(type)} cả công trình: hợp đồng {q.authorized}, đã ghi {q.registered}, có serial{' '}
+            {q.serialized}.
           </Text>
         )
       })}
@@ -173,7 +181,7 @@ export function InstalledEquipment({
                     onPress={() => onRegister({ kind: 'lot', card, lot: lots[0]! })}
                   />
                 ) : null}
-                {editable && card.registrable && (remaining === null || remaining > 0) ? (
+                {editable && cardCanRegister(card, remaining) ? (
                   <Button
                     label="Ghi thiết bị"
                     icon="add"
@@ -253,7 +261,11 @@ function DeviceListSheet({
       onClose={() => (editing ? setEditing(null) : onClose())}
       footer={
         <View style={styles.flex}>
-          <Button label={editing ? 'Quay lại danh sách' : 'Đóng'} variant="secondary" onPress={() => (editing ? setEditing(null) : onClose())} />
+          <Button
+            label={editing ? 'Quay lại danh sách' : 'Đóng'}
+            variant="secondary"
+            onPress={() => (editing ? setEditing(null) : onClose())}
+          />
         </View>
       }
     >
@@ -276,11 +288,7 @@ function DeviceListSheet({
           ListEmptyComponent={<Text style={[styles.meta, { color: theme.textMuted }]}>Không còn dòng nào.</Text>}
           renderItem={({ item: a, index }) => (
             <View
-              style={[
-                styles.row,
-                { borderBottomColor: theme.border },
-                index === rows.length - 1 && styles.rowLast,
-              ]}
+              style={[styles.row, { borderBottomColor: theme.border }, index === rows.length - 1 && styles.rowLast]}
             >
               <View style={styles.flex}>
                 <Text style={[styles.name, { color: a.serialNumber ? theme.text : theme.warning }]}>
@@ -297,8 +305,18 @@ function DeviceListSheet({
                   {!a.serialNumber && needsSerial && card?.registrable ? (
                     <Button label="Bổ sung serial" compact onPress={() => onConvert(card, a)} />
                   ) : null}
-                  <Button label="Sửa" variant="secondary" compact onPress={() => setEditing({ kind: 'edit', asset: a })} />
-                  <Button label="Xoá" variant="danger" compact onPress={() => setEditing({ kind: 'remove', asset: a })} />
+                  <Button
+                    label="Sửa"
+                    variant="secondary"
+                    compact
+                    onPress={() => setEditing({ kind: 'edit', asset: a })}
+                  />
+                  <Button
+                    label="Xoá"
+                    variant="danger"
+                    compact
+                    onPress={() => setEditing({ kind: 'remove', asset: a })}
+                  />
                 </View>
               ) : null}
             </View>

@@ -105,17 +105,14 @@ export const FIELD_ERROR_CODES = [
   'ONSITE_SURVEY_BOM_VALIDATION_FAILED',
 ]
 
-/** Cái báo giá tự lập cần mà bảng chưa có (backend vẫn lập, kèm vấn đề cho kinh doanh xem lại) */
-export function bomGaps(
-  materials: BomRow[],
-  serviceItems: BomRow[],
-  typeOf: (productId: string) => string | null | undefined,
-) {
-  const has = (rows: BomRow[], type: string) =>
-    rows.some((r) => (typeOf(r.productId) ?? '').trim().toUpperCase() === type)
+/**
+ * Thiết bị báo giá tự lập cần mà bảng chưa có (backend vẫn lập, kèm vấn đề cho kinh doanh xem lại). Bước khảo sát trên điện thoại
+ * không ghi dịch vụ nên không nhắc nhân công lắp đặt: bước báo giá nhắc thêm dòng nhân công
+ */
+export function bomGaps(materials: BomRow[], typeOf: (productId: string) => string | null | undefined) {
+  const has = (type: string) => materials.some((r) => (typeOf(r.productId) ?? '').trim().toUpperCase() === type)
   const gaps: string[] = []
-  if (!has(materials, 'SOLAR_PANEL')) gaps.push('tấm pin')
-  if (!has(materials, 'INVERTER')) gaps.push('inverter')
-  if (!has(serviceItems, 'INSTALLATION_LABOR')) gaps.push('nhân công lắp đặt')
+  if (!has('SOLAR_PANEL')) gaps.push('tấm pin')
+  if (!has('INVERTER')) gaps.push('inverter')
   return gaps
 }

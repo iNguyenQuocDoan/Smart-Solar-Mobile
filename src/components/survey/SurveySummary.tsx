@@ -43,7 +43,7 @@ export function SurveySummary({ survey, products }: { survey: OnSiteSurveyView; 
       <KeyValue label="Khả năng lắp" value={feasibilityLabel(d.installationFeasibility)} />
       <KeyValue label="Vị trí inverter" value={t(d.proposedInverterLocation)} />
       <KeyValue label="Bố trí tấm pin" value={t(d.proposedPanelLayoutNotes)} />
-      <SectionTitle>Vật tư và dịch vụ</SectionTitle>
+      <SectionTitle>Vật tư</SectionTitle>
       {bomLines.length === 0 ? (
         <Text style={[styles.meta, { color: theme.textMuted }]}>Chưa ghi.</Text>
       ) : (

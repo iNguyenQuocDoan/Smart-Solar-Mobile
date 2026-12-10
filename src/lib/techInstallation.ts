@@ -286,7 +286,25 @@ export type EquipmentCard = {
   registrable: boolean
 }
 
-function cardFromRows(key: string, rows: Asset[], base: Omit<EquipmentCard, 'key' | 'rows' | 'registered' | 'serialized' | 'unidentified'>): EquipmentCard {
+/**
+ * Hiện nút "Ghi thiết bị" trên thẻ: sản phẩm còn ghi mới được, loại chưa hết số hợp đồng (`remaining` của tấm pin / inverter; null là
+ * loại không giới hạn) và thẻ chưa đủ số hợp đồng của chính sản phẩm đó. Thiết bị ghi thêm ngoài số hợp đồng (pin lưu trữ dự phòng…)
+ * vẫn ghi được bằng "Ghi thiết bị khác"; backend chỉ chặn vượt số với tấm pin và inverter
+ */
+export function cardCanRegister(
+  card: Pick<EquipmentCard, 'registrable' | 'contracted' | 'registered'>,
+  remaining: number | null,
+) {
+  if (!card.registrable) return false
+  if (remaining !== null && remaining <= 0) return false
+  return card.contracted === null || card.registered < card.contracted
+}
+
+function cardFromRows(
+  key: string,
+  rows: Asset[],
+  base: Omit<EquipmentCard, 'key' | 'rows' | 'registered' | 'serialized' | 'unidentified'>,
+): EquipmentCard {
   const registered = rows.reduce((sum, a) => sum + a.quantity, 0)
   const serialized = rows.filter((a) => a.serialNumber).reduce((sum, a) => sum + a.quantity, 0)
   return { key, rows, registered, serialized, unidentified: registered - serialized, ...base }
@@ -410,7 +428,8 @@ export function completionChecklist(view: View, contracted: ContractedEquipment 
         text: `Ghi ${q.registered} ${typeWord(q.assetType)}, hợp đồng ${q.authorized}: sửa hoặc xoá dòng ghi nhầm`,
       })
   const unidentified = unitsText(quotas.map((q) => ({ assetType: q.assetType, units: q.unidentified })))
-  if (unidentified) checks.push({ key: 'serials', ok: false, blocking: true, text: `Còn ${unidentified} chưa có serial` })
+  if (unidentified)
+    checks.push({ key: 'serials', ok: false, blocking: true, text: `Còn ${unidentified} chưa có serial` })
   else if (quotas.some((q) => q.registered > 0))
     checks.push({ key: 'serials', ok: true, blocking: true, text: 'Tấm pin, inverter đều có serial' })
   const materials = (items ?? []).filter((i) => i.trackingKind === 'MATERIAL')

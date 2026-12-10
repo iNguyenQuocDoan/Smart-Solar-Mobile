@@ -120,6 +120,11 @@ const messages: Record<string, string> = {
     'Khoản này chưa trả được lúc này: khoản 70% mở khi khách nghiệm thu, khoản 30% chỉ trả trước khi ký hợp đồng giấy.',
   CONTRACT_INSTALLMENT_ALREADY_PAID: 'Khoản này đã được thanh toán. Đã tải lại.',
   CONTRACT_PAYMENT_PLAN_AMOUNT_NOT_SUPPORTED: 'Tổng báo giá quá nhỏ để chia hai khoản 30% và 70%. Lập bản sửa.',
+  // Khách đồng ý thì backend lập luôn hợp đồng 30/70; hợp đồng cần thời hạn bảo hành lắp đặt mặc định do quản trị cài
+  CONTRACT_WARRANTY_REQUIRED:
+    'Hệ thống chưa có thời hạn bảo hành lắp đặt mặc định nên chưa lập được hợp đồng. Báo quản trị thêm thời hạn bảo hành lắp đặt (đặt làm mặc định) trong cài đặt, rồi bấm Khách đồng ý lại.',
+  CONTRACT_ALREADY_EXISTS:
+    'Báo giá này đã có hợp đồng lập theo cách cũ nên không lập thêm hợp đồng 30/70 được. Báo kinh doanh hoặc quản lý xử lý hợp đồng đó.',
   CONTRACT_DEPOSIT_REQUIRED: 'Khoản 30% chưa được xác minh nên chưa tải hợp đồng giấy đã ký được.',
   CONTRACT_SIGNATURE_NOT_STARTED: 'Ghi số trang của hợp đồng giấy trước khi tải từng trang.',
   CONTRACT_SIGNATURE_SET_NOT_FOUND: 'Chưa có bộ trang hợp đồng giấy nào.',

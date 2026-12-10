@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ApiError } from '../src/lib/api/errors.ts'
+import { ApiError, apiErrorFrom } from '../src/lib/api/errors.ts'
 import {
   issueErrorMessage,
   lineIdentity,
@@ -208,4 +208,15 @@ test('nhãn trạng thái, nhận dạng dòng và câu lỗi', () => {
   })
   const q = quote({ servicePackages: [{ kind: 'MAINTENANCE', packageId: 'pk1', packageName: 'Bảo trì cơ bản' }] })
   assert.match(issueErrorMessage(blocked, q), /Gói bảo trì "Bảo trì cơ bản": gói đã ngừng bán/)
+})
+
+test('khách đồng ý: lỗi lập hợp đồng báo đúng lý do, không phải câu 400 chung', () => {
+  const warranty = apiErrorFrom(400, {
+    isSuccess: false,
+    error: { code: 'CONTRACT_WARRANTY_REQUIRED', message: 'No default installation warranty is configured' },
+  })
+  assert.match(quotationErrorMessage(warranty), /bảo hành lắp đặt mặc định/)
+  assert.notEqual(quotationErrorMessage(warranty), 'Dữ liệu gửi lên chưa hợp lệ.')
+  const existing = apiErrorFrom(409, { isSuccess: false, error: { code: 'CONTRACT_ALREADY_EXISTS', message: 'x' } })
+  assert.match(quotationErrorMessage(existing), /đã có hợp đồng/)
 })

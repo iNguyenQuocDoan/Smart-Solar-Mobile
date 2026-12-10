@@ -18,8 +18,9 @@ import {
 import { productTypeLabel } from '@/lib/product'
 import { useAppTheme } from '@/theme/theme'
 
-// Thiết bị và dịch vụ kỹ thuật viên chốt tại công trình. Chỉ chọn sản phẩm đang bán trong danh mục, không có giá:
-// báo giá lấy giá từ danh mục. Như BillOfMaterialsFields của web
+// Thiết bị kỹ thuật viên chốt tại công trình. Chỉ chọn sản phẩm đang bán trong danh mục, không có giá: báo giá lấy giá từ
+// danh mục. Như BillOfMaterialsFields của web, nhưng điện thoại không ghi dịch vụ (nhân công, vận chuyển thêm ở bước báo giá).
+// Biên bản đã có dòng dịch vụ (ghi trên web hoặc bản cũ) thì vẫn hiện để sửa số lượng hoặc xoá, không thêm / đổi được
 
 const isActive = (p: Product) => (p.status ?? '').trim().toUpperCase() === 'ACTIVE'
 
@@ -36,7 +37,7 @@ export function BomSection({
     return map
   }, [catalog.products])
   const products = [...byId.values()]
-  const gaps = catalog.products ? bomGaps(value.materials, value.serviceItems, (id) => byId.get(id)?.productType) : []
+  const gaps = catalog.products ? bomGaps(value.materials, (id) => byId.get(id)?.productType) : []
   const total = value.materials.length + value.serviceItems.length
 
   return (
@@ -57,20 +58,23 @@ export function BomSection({
         disabled={disabled}
         onChange={(materials) => onChange({ materials })}
       />
-      <BomRows
-        list="serviceItems"
-        title="Dịch vụ"
-        addLabel="Thêm dịch vụ"
-        rows={value.serviceItems}
-        products={products.filter((p) => isServiceType(p.productType))}
-        byId={byId}
-        errors={errors}
-        loading={catalog.loading}
-        error={catalog.error}
-        canAdd={total < BOM_LIMITS.maxItems}
-        disabled={disabled}
-        onChange={(serviceItems) => onChange({ serviceItems })}
-      />
+      {value.serviceItems.length > 0 ? (
+        <BomRows
+          list="serviceItems"
+          title="Dịch vụ đã ghi"
+          addLabel=""
+          rows={value.serviceItems}
+          products={[]}
+          byId={byId}
+          errors={errors}
+          loading={catalog.loading}
+          error={catalog.error}
+          canAdd={false}
+          removeOnly
+          disabled={disabled}
+          onChange={(serviceItems) => onChange({ serviceItems })}
+        />
+      ) : null}
       <FormField name={BOM_ERROR_KEY} label="Ghi chú lắp đặt" error={errors[BOM_ERROR_KEY]}>
         <TextBox
           label="Ghi chú lắp đặt"
@@ -96,6 +100,7 @@ function BomRows({
   loading,
   error,
   canAdd,
+  removeOnly = false,
   disabled,
   onChange,
 }: {
@@ -109,6 +114,8 @@ function BomRows({
   loading: boolean
   error: string | null
   canAdd: boolean
+  /** Dòng có sẵn không thêm / đổi sản phẩm được, chỉ sửa số lượng hoặc xoá */
+  removeOnly?: boolean
   disabled?: boolean
   onChange: (rows: BomRow[]) => void
 }) {
@@ -131,6 +138,7 @@ function BomRows({
         {title} ({rows.length})
       </Text>
       {rows.length === 0 ? <Note>Chưa ghi {title.toLowerCase()} nào.</Note> : null}
+      {removeOnly ? <Note>Điện thoại không ghi dịch vụ. Dòng đã ghi trước đây sửa số lượng hoặc xoá được.</Note> : null}
       {rows.map((row, i) => {
         const product = byId.get(row.productId)
         const key = bomErrorKey(list, i)
@@ -159,13 +167,15 @@ function BomRows({
                 </View>
               </View>
               <View style={styles.actions}>
-                <Button
-                  label="Đổi sản phẩm"
-                  variant="quiet"
-                  compact
-                  disabled={disabled}
-                  onPress={() => setPicking({ index: i })}
-                />
+                {removeOnly ? null : (
+                  <Button
+                    label="Đổi sản phẩm"
+                    variant="quiet"
+                    compact
+                    disabled={disabled}
+                    onPress={() => setPicking({ index: i })}
+                  />
+                )}
                 <Button
                   label="Xoá"
                   icon="trash-outline"
@@ -179,7 +189,7 @@ function BomRows({
           </View>
         )
       })}
-      {canAdd ? (
+      {removeOnly ? null : canAdd ? (
         <Button
           label={addLabel}
           icon="add"

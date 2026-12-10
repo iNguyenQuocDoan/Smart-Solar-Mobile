@@ -102,7 +102,8 @@ export default function TechTabs() {
         }}
       />
       <Tabs.Screen name="schedule" options={{ title: 'Lịch', tabBarIcon: icon('calendar-outline') }} />
-      <Tabs.Screen name="products" options={{ title: 'Sản phẩm', tabBarIcon: icon('grid-outline') }} />
+      {/* Không hiện trên thanh tab; vẫn mở được từ menu bên */}
+      <Tabs.Screen name="products" options={{ title: 'Sản phẩm', href: null }} />
       <Tabs.Screen name="account" options={{ title: 'Tài khoản', tabBarIcon: icon('person-outline') }} />
     </Tabs>
   )
