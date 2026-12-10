@@ -24,6 +24,7 @@ import {
   CABINET_PHASES,
   CABINET_SPARE_SPACES,
   DIRECTIONS,
+  FEASIBILITY_REQUIREMENTS,
   INSTALLATION_FEASIBILITIES,
   INVERTER_LOCATIONS,
   MAIN_BREAKER_SUGGESTIONS,
@@ -328,6 +329,21 @@ export function ElectricSection({ value, errors, onChange, disabled }: SectionPr
 /** Lựa chọn "Khác" của vị trí inverter; không bao giờ được ghi xuống backend */
 const OTHER_LOCATION = '__other__'
 
+/** Ba yêu cầu xét trước khi chọn khả năng lắp đặt, như mô tả của lựa chọn "Lắp được" trên web; chữ nhỏ cho gọn */
+function FeasibilityRequirements() {
+  const theme = useAppTheme()
+  return (
+    <View style={[styles.requirements, { borderLeftColor: theme.border }]}>
+      <Text style={[styles.requirement, { color: theme.textMuted }]}>Xét ba yêu cầu:</Text>
+      {FEASIBILITY_REQUIREMENTS.map((r) => (
+        <Text key={r.key} style={[styles.requirement, { color: theme.textMuted }]}>
+          <Text style={[styles.requirementLabel, { color: theme.text }]}>{r.label}:</Text> {r.text}
+        </Text>
+      ))}
+    </View>
+  )
+}
+
 export function PlanSection({ value, errors, onChange, disabled }: SectionProps) {
   const editable = !disabled
   const inverter = value.proposedInverterLocation
@@ -355,6 +371,7 @@ export function PlanSection({ value, errors, onChange, disabled }: SectionProps)
         required
         error={errors.installationFeasibility}
       >
+        <FeasibilityRequirements />
         <ChoiceList
           options={INSTALLATION_FEASIBILITIES}
           value={value.installationFeasibility}
@@ -593,4 +610,7 @@ const styles = StyleSheet.create({
   half: { flex: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   coordinates: { fontSize: 15, lineHeight: 22, fontVariant: ['tabular-nums'] },
+  requirements: { gap: 4, paddingLeft: 10, borderLeftWidth: 2 },
+  requirement: { fontSize: 13, lineHeight: 18 },
+  requirementLabel: { fontWeight: '700' },
 })

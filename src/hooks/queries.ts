@@ -52,6 +52,7 @@ export const keys = {
   communes: ['communes', '79'] as const,
   notifications: ['customer-notifications'] as const,
   projects: ['customer-projects'] as const,
+  project: (id: string) => ['customer-projects', id, 'detail'] as const,
   handover: (id: string) => ['customer-projects', id, 'handover'] as const,
   energy: (id: string) => ['customer-projects', id, 'energy'] as const,
 }
@@ -265,6 +266,26 @@ export function useProduct(id: string) {
 
 export function useMyProjects() {
   return useQuery({ queryKey: keys.projects, queryFn: installationService.listProjects })
+}
+
+/** Một công trình của khách; trong lúc tải thì hiện tạm bản đã có trong danh sách */
+export function useMyProject(id: string) {
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: keys.project(id),
+    queryFn: () => installationService.getProject(id),
+    enabled: Boolean(id),
+    placeholderData: () => client.getQueryData<CustomerProject[]>(keys.projects)?.find((p) => p.projectId === id),
+  })
+}
+
+/** Biên bản bàn giao của một công trình, chỉ khi đã bàn giao */
+export function useHandover(project: CustomerProject | undefined) {
+  return useQuery({
+    queryKey: keys.handover(project?.projectId ?? ''),
+    queryFn: () => installationService.getHandover(project?.projectId ?? ''),
+    enabled: project?.status === 'COMPLETED',
+  })
 }
 
 /** Biên bản bàn giao của mọi công trình đã bàn giao, theo mã công trình */

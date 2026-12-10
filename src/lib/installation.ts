@@ -31,6 +31,20 @@ export function projectStatus(status: string) {
   return PROJECT_STATUS[status] ?? { label: 'Đang xử lý', tone: 'info' as Tone }
 }
 
+// Kết quả từng lần nghiệm thu; lần đang chờ đã báo đỏ ở trạng thái công trình nên ở đây là info
+const ACCEPTANCE_DECISIONS: Record<string, { label: string; tone: Tone }> = {
+  PENDING: { label: 'Chờ nghiệm thu', tone: 'info' },
+  ACCEPTED: { label: 'Đã nghiệm thu', tone: 'success' },
+  REWORK_REQUESTED: { label: 'Yêu cầu sửa lại', tone: 'neutral' },
+}
+
+/** Quản lý trả báo cáo về thì ghi rõ để khách không tưởng mình đã yêu cầu sửa */
+export function acceptanceDecision(a: { decision: string; decidedBy?: string | null }) {
+  if (a.decision === 'REWORK_REQUESTED' && a.decidedBy === 'STAFF')
+    return { label: 'Quản lý trả về để sửa', tone: 'neutral' as Tone }
+  return ACCEPTANCE_DECISIONS[a.decision] ?? { label: 'Đã xử lý', tone: 'neutral' as Tone }
+}
+
 const ASSET_TYPES: Record<string, string> = {
   PANEL: 'Tấm pin',
   INVERTER: 'Inverter',

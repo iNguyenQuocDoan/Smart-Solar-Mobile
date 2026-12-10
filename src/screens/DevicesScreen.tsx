@@ -1,45 +1,11 @@
 import { useRouter } from 'expo-router'
-import { StyleSheet, Text, View } from 'react-native'
+import { View } from 'react-native'
+import { ProjectAssetRows } from '@/components/ProjectAssets'
 import { useHandovers, useMyProjects } from '@/hooks/queries'
-import type { ProjectAsset } from '@/lib/api/types'
-import { formatDate } from '@/lib/format'
-import { assetTypeLabel, assetUnits, projectTitle } from '@/lib/installation'
-import { Button, ListRow, PageHeader, QueryState, Screen, SectionTitle, StateView } from '@/components/ui'
-import { useAppTheme } from '@/theme/theme'
+import { assetUnits, projectTitle } from '@/lib/installation'
+import { Button, PageHeader, QueryState, Screen, SectionTitle, StateView } from '@/components/ui'
 
-// Thiết bị đã lắp ở các công trình của khách. Hạn bảo hành lấy từ biên bản bàn giao: dòng của biên bản không có mã nên
-// khớp theo loại, hãng, model, số seri và vị trí (lô ghi theo số lượng không có số seri)
-
-const sameAsset = (a: ProjectAsset, b: ProjectAsset) =>
-  a.assetType === b.assetType &&
-  a.manufacturer === b.manufacturer &&
-  a.model === b.model &&
-  a.serialNumber === b.serialNumber &&
-  a.positionCode === b.positionCode
-
-function warrantyText(asset: ProjectAsset, handed: ProjectAsset | undefined) {
-  if (handed?.warrantyEndsOn) return `Bảo hành đến ${formatDate(handed.warrantyEndsOn)}`
-  if (asset.warrantyMonths) return `Bảo hành ${asset.warrantyMonths} tháng từ ngày bàn giao`
-  return null
-}
-
-function AssetRow({ asset, handed, last }: { asset: ProjectAsset; handed: ProjectAsset | undefined; last: boolean }) {
-  const theme = useAppTheme()
-  const name = `${assetTypeLabel(asset.assetType)} ${asset.manufacturer} ${asset.model}`
-  const warranty = warrantyText(asset, handed)
-  return (
-    <ListRow last={last} accessibilityLabel={name}>
-      <View style={styles.copy}>
-        <Text style={[styles.name, { color: theme.text }]}>{name}</Text>
-        <Text style={[styles.line, { color: theme.textMuted }]}>
-          {asset.serialNumber ? `Số seri ${asset.serialNumber}` : `Số lượng ${asset.quantity}`}
-          {asset.positionCode ? `, ${asset.positionCode}` : ''}
-        </Text>
-        {warranty ? <Text style={[styles.line, { color: theme.text }]}>{warranty}</Text> : null}
-      </View>
-    </ListRow>
-  )
-}
+// Thiết bị đã lắp ở các công trình của khách, hạn bảo hành theo biên bản bàn giao
 
 export function DevicesScreen() {
   const router = useRouter()
@@ -72,18 +38,10 @@ export function DevicesScreen() {
       ) : null}
       {!pending
         ? withAssets.map((p) => {
-            const handed = handovers.get(p.projectId)
             return (
               <View key={p.projectId}>
                 <SectionTitle detail={`${assetUnits(p.assets)} thiết bị`}>{projectTitle(p.projectId)}</SectionTitle>
-                {p.assets.map((asset, index) => (
-                  <AssetRow
-                    key={`${asset.serialNumber ?? 'lot'}-${index}`}
-                    asset={asset}
-                    handed={handed?.assets.find((h) => sameAsset(h, asset))}
-                    last={index === p.assets.length - 1}
-                  />
-                ))}
+                <ProjectAssetRows assets={p.assets} handover={handovers.get(p.projectId)} />
               </View>
             )
           })
@@ -91,9 +49,3 @@ export function DevicesScreen() {
     </Screen>
   )
 }
-
-const styles = StyleSheet.create({
-  copy: { flex: 1, gap: 2 },
-  name: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
-  line: { fontSize: 13, lineHeight: 18 },
-})

@@ -15,14 +15,40 @@ export const ROOF_CONDITIONS = [
   { value: 'POOR', label: 'Kém' },
 ] as const
 
+/**
+ * Ba yêu cầu kỹ thuật viên xét tại công trình trước khi kết luận khả năng lắp đặt (FEASIBILITY_REQUIREMENTS của web, chữ rút
+ * gọn cho màn hình điện thoại, giữ nguyên ý)
+ */
+export const FEASIBILITY_REQUIREMENTS = [
+  {
+    key: 'STRUCTURAL',
+    label: 'Kết cấu mái',
+    text: 'Mái, xà gồ, khung đỡ chịu được tải tấm pin và giá đỡ; không dột, không mục, không cần gia cố.',
+  },
+  {
+    key: 'FIRE_SAFETY',
+    label: 'An toàn PCCC',
+    text: 'Có lối đi trên mái; inverter, tủ điện ở nơi khô ráo, thông thoáng, xa vật dễ cháy; có chỗ lắp thiết bị ngắt khẩn cấp.',
+  },
+  {
+    key: 'GRID',
+    label: 'Đấu nối điện',
+    text: 'Tủ điện, dây dẫn, aptomat đủ tải và đấu nối được với hệ thống sẽ lắp.',
+  },
+] as const
+
 export const INSTALLATION_FEASIBILITIES = [
-  { value: 'FEASIBLE', label: 'Lắp được', hint: 'Lắp theo phương án bình thường.' },
+  { value: 'FEASIBLE', label: 'Lắp được', hint: 'Đạt đủ ba yêu cầu, lắp bình thường, không cần xử lý thêm.' },
   {
     value: 'FEASIBLE_WITH_CONDITIONS',
     label: 'Lắp được, có điều kiện',
-    hint: 'Cần gia cố, dời vật cản… ghi ở phần ghi chú.',
+    hint: 'Có yêu cầu chưa đạt nhưng xử lý được trước khi lắp (gia cố mái, dời vật cản, nâng cấp tủ điện…). Ghi rõ yêu cầu nào, việc cần làm ở ghi chú.',
   },
-  { value: 'NOT_FEASIBLE', label: 'Không lắp được', hint: 'Ghi lý do ở phần ghi chú.' },
+  {
+    value: 'NOT_FEASIBLE',
+    label: 'Không lắp được',
+    hint: 'Có yêu cầu không đạt và không xử lý được. Ghi rõ yêu cầu nào, lý do ở ghi chú.',
+  },
 ] as const
 
 /** Loại ảnh / tài liệu. Backend bắt ít nhất một ảnh loại ROOF trước khi hoàn thành */

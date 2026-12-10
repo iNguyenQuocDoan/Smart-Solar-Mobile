@@ -224,6 +224,12 @@ export const assessmentService = {
 /** Công trình lắp đặt của khách: thiết bị đã lắp, biên bản bàn giao, sản lượng ước tính */
 export const installationService = {
   listProjects: () => apiGet<CustomerProject[]>('/customers/me/installation-projects'),
+  getProject: (id: string) => apiGet<CustomerProject>(`/customers/me/installation-projects/${encode(id)}`),
+  /** Link xem ảnh ký sẵn, hết hạn sau vài phút: không lưu, không ghi log */
+  photoUrl: (id: string, evidenceId: string) =>
+    apiGet<SignedFileUrl>(
+      `/customers/me/installation-projects/${encode(id)}/evidence/${encode(evidenceId)}/url?disposition=inline`,
+    ),
   getHandover: (id: string) => apiGet<ProjectHandover>(`/customers/me/installation-projects/${encode(id)}/handover`),
   getEnergy: (id: string) =>
     apiGet<EnergyMonitoring>(`/customers/me/installation-projects/${encode(id)}/energy-monitoring`),

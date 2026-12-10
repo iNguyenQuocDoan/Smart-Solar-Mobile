@@ -10,7 +10,12 @@ const slots = { leading: <MenuButton />, trailing: <CustomerBell /> }
 function CustomerMenu({ children }: { children: ReactNode }) {
   const unread = useNotifications().data?.filter((n) => !n.readAt).length ?? 0
   const items: MenuItem[] = [
-    { label: 'Tổng quan', icon: 'sunny-outline', href: '/customer' },
+    {
+      label: 'Tổng quan',
+      icon: 'sunny-outline',
+      href: '/customer',
+      match: (p) => p === '/customer' || p.startsWith('/customer/project'),
+    },
     { label: 'Thiết bị', icon: 'hardware-chip-outline', href: '/customer/devices' },
     {
       label: 'Bảo hành, sửa chữa',

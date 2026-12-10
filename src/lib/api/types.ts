@@ -373,7 +373,29 @@ export type ProjectAsset = {
   warrantyEndsOn?: string | null
 }
 
-/** Công trình lắp đặt của khách (GET /customers/me/installation-projects). Khách không thấy tên, địa chỉ công trình */
+/** Ảnh thi công trong view công trình, chỉ có mã; xem ảnh thì xin link ký sẵn theo evidenceId */
+export type ProjectEvidence = {
+  evidenceId: string
+  round: number
+  caption: string | null
+  addedAt: string
+}
+
+/** Một lần nghiệm thu. decision: PENDING, ACCEPTED, REWORK_REQUESTED. decidedBy: CUSTOMER, STAFF hoặc null khi còn chờ */
+export type ProjectAcceptance = {
+  round: number
+  requestedAt: string
+  completionReport: string
+  decision: string
+  decidedAt: string | null
+  reason: string | null
+  decidedBy?: string | null
+}
+
+/**
+ * Công trình lắp đặt của khách (GET /customers/me/installation-projects và .../{projectId}, cùng một view
+ * InstallationCustomerView). Khách không thấy tên, địa chỉ công trình
+ */
 export type CustomerProject = {
   projectId: string
   contractId: string
@@ -381,10 +403,14 @@ export type CustomerProject = {
   scheduledStartsAt: string | null
   scheduledEndsAt: string | null
   technicianName: string | null
+  startedAt?: string | null
+  acceptanceRequestedAt?: string | null
   completedAt: string | null
   handoverAt: string | null
   cancelledAt: string | null
   assets: ProjectAsset[]
+  evidence?: ProjectEvidence[]
+  acceptances?: ProjectAcceptance[]
 }
 
 /** Biên bản bàn giao, có hạn bảo hành từng thiết bị (chỉ công trình đã bàn giao) */
