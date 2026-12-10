@@ -53,6 +53,7 @@ const COVERAGES: Record<string, string> = {
   REPAIR_WARRANTY: 'Bảo hành sửa chữa',
   DISASTER_PROTECTION: 'Gói bảo vệ thiên tai',
   MANUFACTURER_WARRANTY: 'Bảo hành của hãng',
+  WARRANTY_EXTENSION: 'Gia hạn bảo hành',
   CHARGEABLE: 'Bạn trả tiền',
 }
 
