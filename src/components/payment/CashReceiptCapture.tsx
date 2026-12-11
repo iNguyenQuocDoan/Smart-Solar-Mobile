@@ -1,6 +1,16 @@
 import * as ImagePicker from 'expo-image-picker'
-import { useRef, useState } from 'react'
-import { Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { FormField, Note, TextBox } from '@/components/form'
 import { Callout } from '@/components/quotation/QuotationContent'
@@ -22,14 +32,15 @@ import {
 } from '@/lib/payment/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Kỹ thuật viên chụp phiếu thu giấy sau khi nhận tiền mặt tại công trình, ghi số phiếu rồi gửi kinh doanh. Ảnh tải lên kho
-// (PAYMENT_EVIDENCE) và chỉ gửi phiếu khi tệp đã VERIFIED. Tải lên được mà gửi lỗi thì lần sau chỉ gửi lại, không tải lại. Mất mạng
+// Kỹ thuật viên chụp phiếu thu giấy sau khi nhận tiền mặt tại công trình, ghi số phiếu rồi gửi kinh doanh. Chụp / chọn xong là ảnh
+// tự tải lên kho (PAYMENT_EVIDENCE) ngay, trong lúc đó vẫn gõ số phiếu được; bấm gửi chỉ gửi phiếu, và chỉ khi tệp đã VERIFIED.
+// Tải lỗi thì bấm "Tải lại ảnh" (hoặc bấm gửi cũng tải lại). Tải lên được mà gửi lỗi thì lần sau chỉ gửi lại, không tải lại. Mất mạng
 // giữa chừng thì đọc lại khoản trước khi cho gửi lại để không gửi hai lần. Không báo "đã trả": khoản chỉ thành đã trả khi kinh
 // doanh xác nhận. Như CashReceiptCaptureDialog.tsx của web
 
 const PURPOSE = 'PAYMENT_EVIDENCE'
 
-type Phase = 'idle' | 'uploading' | 'submitting' | 'checking'
+type Phase = 'idle' | 'submitting' | 'checking'
 
 async function pickOne(source: 'camera' | 'library'): Promise<PickedImage | null> {
   const permission =
@@ -48,7 +59,9 @@ async function pickOne(source: 'camera' | 'library'): Promise<PickedImage | null
       ? await ImagePicker.launchCameraAsync(options)
       : await ImagePicker.launchImageLibraryAsync(options)
   const asset = result.canceled ? null : result.assets[0]
-  return asset ? { uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName } : null
+  return asset
+    ? { uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName, width: asset.width, height: asset.height }
+    : null
 }
 
 export function CashReceiptCapture({
@@ -78,14 +91,59 @@ export function CashReceiptCapture({
   const [error, setError] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
   const [waitUntil, setWaitUntil] = useState(0)
+  // Ảnh tự tải lên ngay khi chụp / chọn; không khoá các ô chữ
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  // Mỗi lần tải một số: chụp lại giữa chừng hay đóng hộp thì kết quả của lần cũ bị bỏ
+  const uploadSeq = useRef(0)
   const inFlight = useRef(false)
   const busy = phase !== 'idle'
   const cashChosenAt = view.current?.createdAt ?? null
 
+  useEffect(
+    () => () => {
+      uploadSeq.current += 1
+    },
+    [],
+  )
+
+  /** Tải ảnh lên, trả mã tệp đã xác minh; null khi lỗi (đã báo) hoặc ảnh đã bị thay */
+  async function startUpload(target: PickedImage): Promise<string | null> {
+    const seq = ++uploadSeq.current
+    const current = () => seq === uploadSeq.current
+    setUploading(true)
+    setUploadError(null)
+    try {
+      const id = await uploadImage(target, PURPOSE)
+      if (!current()) return null
+      setFileId(id)
+      return id
+    } catch (e) {
+      if (!current()) return null
+      if (e instanceof ApiError && e.status === 429) setWaitUntil(Date.now() + (e.retryAfter ?? 60) * 1000)
+      if (
+        e instanceof ApiError &&
+        (e.status === 422 || e.code === 'FILE_TYPE_NOT_ALLOWED' || e.code === 'FILE_TOO_LARGE')
+      ) {
+        uploadSeq.current += 1
+        setImage(null)
+        setFileId(null)
+        setErrors((x) => ({ ...x, evidence: uploadErrorText(e) }))
+      } else setUploadError(uploadErrorText(e))
+      return null
+    } finally {
+      if (current()) setUploading(false)
+    }
+  }
+
   function choose(next: PickedImage | null) {
+    uploadSeq.current += 1
     setImage(next)
     setFileId(null)
+    setUploading(false)
+    setUploadError(null)
     setErrors((e) => ({ ...e, evidence: undefined }))
+    if (next) void startUpload(next)
   }
 
   async function pick(source: 'camera' | 'library') {
@@ -116,6 +174,10 @@ export function CashReceiptCapture({
 
   async function send() {
     if (inFlight.current || busy || Date.now() < waitUntil) return
+    if (uploading) {
+      setError('Ảnh phiếu thu đang tải lên. Chờ tải xong rồi bấm gửi.')
+      return
+    }
     setError(null)
     const found = receiptFormErrors(
       { receiptNumber, note, collectedTime, hasEvidence: Boolean(image) },
@@ -131,24 +193,9 @@ export function CashReceiptCapture({
     }
     inFlight.current = true
     try {
-      let evidenceFileId = fileId
-      if (!evidenceFileId) {
-        setPhase('uploading')
-        try {
-          evidenceFileId = await uploadImage(image, PURPOSE)
-          setFileId(evidenceFileId)
-        } catch (e) {
-          if (e instanceof ApiError && e.status === 429) setWaitUntil(Date.now() + (e.retryAfter ?? 60) * 1000)
-          if (
-            e instanceof ApiError &&
-            (e.status === 422 || e.code === 'FILE_TYPE_NOT_ALLOWED' || e.code === 'FILE_TOO_LARGE')
-          ) {
-            choose(null)
-            setErrors({ evidence: uploadErrorText(e) })
-          } else setError(uploadErrorText(e))
-          return
-        }
-      }
+      // Lần tải ngay sau khi chụp bị lỗi: thử tải lại một lần nữa rồi mới gửi
+      const evidenceFileId = fileId ?? (await startUpload(image))
+      if (!evidenceFileId) return
       setPhase('submitting')
       try {
         await submit.mutateAsync({
@@ -178,8 +225,8 @@ export function CashReceiptCapture({
             setErrors({ evidence: text })
             break
           case 'reupload':
-            setFileId(null)
             setError(text)
+            choose(image)
             break
           case 'reload-retry':
             setError(text)
@@ -207,21 +254,24 @@ export function CashReceiptCapture({
     }
   }
 
-  const sendLabel =
-    phase === 'uploading'
-      ? 'Đang tải ảnh lên…'
-      : phase === 'submitting'
-        ? 'Đang gửi phiếu thu…'
-        : phase === 'checking'
-          ? 'Đang kiểm tra…'
-          : rejected
-            ? 'Gửi lại phiếu thu'
-            : 'Gửi phiếu thu'
+  const sendLabel = uploading
+    ? 'Chờ tải ảnh xong'
+    : phase === 'submitting'
+      ? 'Đang gửi phiếu thu…'
+      : phase === 'checking'
+        ? 'Đang kiểm tra…'
+        : rejected
+          ? 'Gửi lại phiếu thu'
+          : 'Gửi phiếu thu'
 
   return (
-    <Modal visible animationType="slide" onRequestClose={() => {
+    <Modal
+      visible
+      animationType="slide"
+      onRequestClose={() => {
         if (!busy) onClose()
-      }}>
+      }}
+    >
       <SafeAreaView style={[styles.fill, { backgroundColor: theme.canvas }]} edges={['top', 'bottom']}>
         <View style={styles.header}>
           <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>
@@ -252,7 +302,28 @@ export function CashReceiptCapture({
                   resizeMode="contain"
                 />
               ) : null}
-              {image && fileId ? <Note tone="success">Ảnh đã tải lên.</Note> : null}
+              {image && uploading ? (
+                <View style={styles.row} accessibilityLiveRegion="polite">
+                  <ActivityIndicator size="small" color={theme.brand} />
+                  <Note>Đang tải ảnh lên…</Note>
+                </View>
+              ) : null}
+              {image && fileId && !uploading ? <Note tone="success">Ảnh đã tải lên.</Note> : null}
+              {image && uploadError && !uploading ? (
+                <>
+                  <Note tone="danger">{uploadError}</Note>
+                  <Button
+                    label="Tải lại ảnh"
+                    icon="refresh-outline"
+                    variant="secondary"
+                    compact
+                    disabled={busy}
+                    onPress={() => {
+                      if (Date.now() >= waitUntil) void startUpload(image)
+                    }}
+                  />
+                </>
+              ) : null}
               <View style={styles.row}>
                 <View style={styles.fill}>
                   <Button
@@ -331,7 +402,13 @@ export function CashReceiptCapture({
           <View style={[styles.footer, { borderTopColor: theme.border }]}>
             <Button label="Đóng" variant="secondary" disabled={busy} onPress={onClose} />
             <View style={styles.fill}>
-              <Button label={sendLabel} icon="send-outline" loading={busy} onPress={() => void send()} />
+              <Button
+                label={sendLabel}
+                icon="send-outline"
+                loading={busy}
+                disabled={uploading}
+                onPress={() => void send()}
+              />
             </View>
           </View>
         </KeyboardAvoidingView>

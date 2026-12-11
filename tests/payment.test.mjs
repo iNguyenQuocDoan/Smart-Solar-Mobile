@@ -209,3 +209,10 @@ test('bước thu 30%: câu theo trạng thái, đã nhận khi backend báo PAI
     'Gồm chi phí lắp đặt 30 ₫, gói bảo trì 1 ₫.',
   )
 })
+
+test('lỗi khi gửi phiếu thu: lỗi máy chủ không bị báo là mạng yếu', () => {
+  const server = new ApiError('x', 500)
+  assert.match(submitErrorText(server, submitFailure(server)), /lỗi máy chủ 500, không phải do mạng/)
+  const offline = new ApiError('x', 0)
+  assert.match(submitErrorText(offline, submitFailure(offline)), /mất kết nối hoặc mạng chậm/)
+})

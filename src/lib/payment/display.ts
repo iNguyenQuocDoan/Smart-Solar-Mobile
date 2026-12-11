@@ -97,7 +97,10 @@ export function submitErrorText(error: unknown, failure: SubmitFailure) {
     case 'reload-close':
       return (code && messageForCode(code)) ?? 'Khoản này vừa thay đổi. Đã tải lại.'
     case 'ambiguous':
-      return 'Chưa rõ phiếu thu đã tới hệ thống chưa (mất kết nối hoặc hệ thống chậm). Đã tải lại trạng thái; khoản chưa có phiếu đang chờ thì gửi lại.'
+      // Lỗi máy chủ (5xx) không phải do mạng: nói rõ để không đổ cho mạng yếu
+      return error instanceof ApiError && error.status >= 500
+        ? `Hệ thống báo lỗi khi nhận phiếu thu (lỗi máy chủ ${error.status}, không phải do mạng). Đã tải lại trạng thái; khoản chưa có phiếu đang chờ thì gửi lại, vẫn lỗi thì báo quản trị hệ thống.`
+        : 'Chưa rõ phiếu thu đã tới hệ thống chưa (mất kết nối hoặc mạng chậm). Đã tải lại trạng thái; khoản chưa có phiếu đang chờ thì gửi lại.'
     case 'rate-limited':
       return rateLimited(failure.seconds)
     case 'unavailable':

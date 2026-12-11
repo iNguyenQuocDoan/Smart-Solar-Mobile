@@ -1,11 +1,20 @@
 import { File } from 'expo-file-system'
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { ApiError, apiPost } from '@/lib/api/client'
 import type { StoredFile, UploadTarget } from '@/lib/api/types'
+import { PHOTO_JPEG_QUALITY, resizeTarget } from '@/lib/files/fileRules'
 
 // Backend không nhận nội dung tệp: app xin link PUT ký sẵn, tự PUT lên kho, rồi đăng ký. Lúc đăng ký backend đọc lại tệp
 // trên kho để xác minh loại và cỡ; chỉ tệp VERIFIED mới gắn được vào biên bản, ảnh thi công…
 
-export type PickedImage = { uri: string; mimeType?: string | null; fileName?: string | null }
+/** width / height của ảnh chụp / chọn: có thì ảnh lớn được thu nhỏ trước khi tải (như ảnh khảo sát) */
+export type PickedImage = {
+  uri: string
+  mimeType?: string | null
+  fileName?: string | null
+  width?: number | null
+  height?: number | null
+}
 
 const EXTENSIONS: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
 const VERIFY_RETRY_MS = 3000
@@ -42,8 +51,30 @@ async function putToStorage(target: UploadTarget, body: ArrayBuffer) {
   throw new ApiError('Chưa tải được ảnh lên. Thử lại sau ít phút.', response.status)
 }
 
+/**
+ * Ảnh chụp nguyên cỡ của điện thoại thường vài MB: thu về JPEG cạnh dài 2000 px như ảnh khảo sát, còn vài trăm KB, để tải nhanh
+ * trên mạng yếu và backend đọc lại kiểm tra nhanh. Ảnh đã nhỏ hoặc không biết cỡ thì giữ nguyên
+ */
+async function shrink(image: PickedImage): Promise<PickedImage> {
+  const size = resizeTarget(image.width, image.height)
+  if (!size) return image
+  try {
+    const context = ImageManipulator.manipulate(image.uri)
+    context.resize(size)
+    const rendered = await context.renderAsync()
+    const saved = await rendered.saveAsync({ compress: PHOTO_JPEG_QUALITY, format: SaveFormat.JPEG })
+    rendered.release()
+    context.release()
+    return { uri: saved.uri, mimeType: 'image/jpeg', fileName: image.fileName }
+  } catch {
+    // Không thu nhỏ được thì tải ảnh gốc, backend vẫn kiểm cỡ
+    return image
+  }
+}
+
 /** Tải một ảnh lên kho và đăng ký, trả mã tệp đã xác minh để gắn vào nghiệp vụ */
-export async function uploadImage(image: PickedImage, purpose: string) {
+export async function uploadImage(picked: PickedImage, purpose: string) {
+  const image = await shrink(picked)
   // fetch của Expo không đọc được file://, nên đọc tệp ảnh bằng expo-file-system
   const bytes = await new File(image.uri).arrayBuffer()
   const contentType = (image.mimeType || 'image/jpeg').toLowerCase()

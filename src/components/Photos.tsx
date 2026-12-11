@@ -33,7 +33,13 @@ export async function pickPhotos(source: 'camera' | 'library'): Promise<PickedIm
           selectionLimit: MAX_PICK,
         })
   if (result.canceled) return []
-  return result.assets.map((asset) => ({ uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName }))
+  return result.assets.map((asset) => ({
+    uri: asset.uri,
+    mimeType: asset.mimeType,
+    fileName: asset.fileName,
+    width: asset.width,
+    height: asset.height,
+  }))
 }
 
 export function PhotoButtons({
