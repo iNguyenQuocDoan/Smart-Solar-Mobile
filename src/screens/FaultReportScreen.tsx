@@ -20,7 +20,7 @@ import { keys, useMyProjects, useWarranty } from '@/hooks/queries'
 import type { PickedImage } from '@/lib/api/files'
 import { serviceRequestService } from '@/lib/api/services'
 import { assetTypeLabel, projectTitle } from '@/lib/installation'
-import { DESCRIPTION_MAX, MAX_FAULT_PHOTOS, faultError } from '@/lib/serviceRequest'
+import { DESCRIPTION_MAX, DISASTERS, MAX_FAULT_PHOTOS, faultError, incidentAt } from '@/lib/serviceRequest'
 import { useAppTheme } from '@/theme/theme'
 
 // Khách báo lỗi một công trình đã bàn giao: mô tả, thiết bị nghi bị lỗi và ảnh không bắt buộc. Smart Solar xếp kỹ thuật viên
@@ -40,6 +40,9 @@ export function FaultReportScreen() {
   const warranty = useWarranty(projectId)
   const [description, setDescription] = useState('')
   const [assetId, setAssetId] = useState('')
+  const [disaster, setDisaster] = useState('')
+  const [incidentDate, setIncidentDate] = useState('')
+  const [incidentTime, setIncidentTime] = useState('')
   const [photos, setPhotos] = useState<PickedImage[]>([])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
@@ -57,6 +60,8 @@ export function FaultReportScreen() {
   async function submit() {
     const problem = faultError({ projectId, description })
     if (problem) return setError(problem)
+    const incident = disaster ? incidentAt(incidentDate, incidentTime, Date.now()) : null
+    if (disaster && !incident) return setError('Ghi ngày xảy ra dạng 05/09/2026, không sau hôm nay.')
     setError('')
     setSending(true)
     try {
@@ -64,6 +69,8 @@ export function FaultReportScreen() {
         projectId,
         description: description.trim(),
         suspectedAssetId: assetId || null,
+        disasterType: disaster || null,
+        incidentOccurredAt: incident,
         photos,
       })
       await client.invalidateQueries({ queryKey: keys.serviceRequests })
@@ -121,6 +128,42 @@ export function FaultReportScreen() {
               disabled={sending}
               onChange={(value) => setAssetId(value === assetId ? '' : value)}
             />
+          ) : null}
+          <ChoiceGroup
+            label="Hỏng do thiên tai (không bắt buộc)"
+            value={disaster || null}
+            options={Object.entries(DISASTERS).map(([value, label]) => ({ value, label }))}
+            disabled={sending}
+            onChange={(value) => {
+              setDisaster(value === disaster ? '' : value)
+              setError('')
+            }}
+          />
+          {disaster ? (
+            <>
+              <Field
+                label="Ngày xảy ra"
+                placeholder="05/09/2026"
+                hint="Smart Solar dựa vào ngày này để xét gói bảo vệ thiên tai."
+                value={incidentDate}
+                onChangeText={(value) => {
+                  setIncidentDate(value)
+                  setError('')
+                }}
+                keyboardType="numbers-and-punctuation"
+                maxLength={10}
+                editable={!sending}
+              />
+              <Field
+                label="Giờ xảy ra (không bắt buộc)"
+                placeholder="14:30"
+                value={incidentTime}
+                onChangeText={setIncidentTime}
+                keyboardType="numbers-and-punctuation"
+                maxLength={5}
+                editable={!sending}
+              />
+            </>
           ) : null}
           <SectionTitle detail={`${photos.length}/${MAX_FAULT_PHOTOS} ảnh, không bắt buộc`}>Ảnh</SectionTitle>
           <PhotoButtons

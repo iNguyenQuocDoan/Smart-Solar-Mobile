@@ -2,7 +2,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { notificationTarget } from '../src/lib/notifications.ts'
-import { byRank, faultError, nextStep, requestStatus, visitAwaitingCustomer } from '../src/lib/serviceRequest.ts'
+import {
+  byRank,
+  faultError,
+  incidentAt,
+  nextStep,
+  requestStatus,
+  visitAwaitingCustomer,
+} from '../src/lib/serviceRequest.ts'
 
 const fmt = (a, b) => `${a}-${b}`
 const request = (extra = {}) => ({
@@ -79,6 +86,16 @@ test('faultError: chọn công trình, mô tả 5 đến 2000 ký tự', () => {
   assert.match(faultError({ projectId: 'p', description: ' abc ' }), /ít nhất 5/)
   assert.match(faultError({ projectId: 'p', description: 'x'.repeat(2001) }), /tối đa 2000/)
   assert.equal(faultError({ projectId: 'p', description: 'Biến tần báo lỗi' }), null)
+})
+
+test('incidentAt: ngày thật, không ở tương lai, giờ Việt Nam', () => {
+  const now = Date.parse('2026-12-11T10:00:00+07:00')
+  assert.equal(incidentAt('5/9/2026', '', now), '2026-09-05T00:00:00+07:00')
+  assert.equal(incidentAt('11/12/2026', '9:30', now), '2026-12-11T09:30:00+07:00')
+  assert.equal(incidentAt('11/12/2026', '11:00', now), null)
+  assert.equal(incidentAt('31/02/2026', '', now), null)
+  assert.equal(incidentAt('2026-09-05', '', now), null)
+  assert.equal(incidentAt('5/9/2026', '25:00', now), null)
 })
 
 test('thông báo có requestId mở yêu cầu bảo hành trong app', () => {

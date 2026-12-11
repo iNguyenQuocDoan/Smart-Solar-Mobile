@@ -18,7 +18,12 @@ export type OnSiteSurveyForm = {
   tiltDegree: string
   azimuthDegree: string
   roofCondition: string
+  structuralSuitability: string
+  structuralAssessmentNotes: string
+  electricalSuitability: string
+  safetyRequirements: string
   installationFeasibility: string
+  feasibilityReasons: string
   electricalCabinetNotes: string
   electricalConnectionNotes: string
   proposedInverterLocation: string
@@ -77,7 +82,12 @@ export function formFromView(view: OnSiteSurveyView | null | undefined): OnSiteS
     tiltDegree: numberText(d?.tiltDegree),
     azimuthDegree: numberText(d?.azimuthDegree),
     roofCondition: text(d?.roofCondition),
+    structuralSuitability: text(d?.structuralSuitability),
+    structuralAssessmentNotes: text(d?.structuralAssessmentNotes),
+    electricalSuitability: text(d?.electricalSuitability),
+    safetyRequirements: text(d?.safetyRequirements),
     installationFeasibility: text(d?.installationFeasibility),
+    feasibilityReasons: text(d?.feasibilityReasons),
     electricalCabinetNotes: text(d?.electricalCabinetNotes),
     electricalConnectionNotes: text(d?.electricalConnectionNotes),
     proposedInverterLocation: text(d?.proposedInverterLocation),
@@ -99,7 +109,8 @@ export function formFromView(view: OnSiteSurveyView | null | undefined): OnSiteS
   }
 }
 
-const textOrNull = (value: string) => (value.trim() === '' ? null : value.trim())
+/** Nháp lưu từ bản app cũ thiếu các ô mới nên nhận cả undefined */
+const textOrNull = (value: string | undefined) => value?.trim() || null
 /** Ô số gõ sai đã bị chặn ở validate, nên ở đây chỉ còn số hoặc trống */
 const numberOrNull = (value: string) => {
   const n = parseDecimal(value)
@@ -118,7 +129,13 @@ export function toRequest(form: OnSiteSurveyForm, revision: number | null): OnSi
     tiltDegree: numberOrNull(form.tiltDegree),
     azimuthDegree: numberOrNull(form.azimuthDegree),
     roofCondition: textOrNull(form.roofCondition),
+    // PUT ghi đè cả biên bản: bỏ sót ô nào thì backend xoá ô đó
+    structuralSuitability: textOrNull(form.structuralSuitability),
+    structuralAssessmentNotes: textOrNull(form.structuralAssessmentNotes),
+    electricalSuitability: textOrNull(form.electricalSuitability),
+    safetyRequirements: textOrNull(form.safetyRequirements),
     installationFeasibility: textOrNull(form.installationFeasibility),
+    feasibilityReasons: textOrNull(form.feasibilityReasons),
     electricalCabinetNotes: textOrNull(form.electricalCabinetNotes),
     electricalConnectionNotes: textOrNull(form.electricalConnectionNotes),
     proposedInverterLocation: textOrNull(form.proposedInverterLocation),
@@ -169,6 +186,12 @@ export function validateOnSiteSurvey(
   checkRange('tiltDegree', (n) => n >= 0 && n <= 90, 'Từ 0 đến 90 độ. Mái bằng là 0.')
   checkRange('azimuthDegree', (n) => n >= 0 && n < 360, 'Từ 0 đến dưới 360 độ (0 là Bắc, 90 là Đông).')
 
+  if (
+    form.installationFeasibility === 'FEASIBLE' &&
+    [form.structuralSuitability, form.electricalSuitability].includes('NOT_SUITABLE')
+  )
+    errors.installationFeasibility = 'Kết cấu hoặc đấu nối điện không đạt thì không kết luận "Lắp được" được.'
+
   form.obstacles.forEach((o, i) => {
     const height = parseDecimal(o.heightM)
     if (height !== null && (!Number.isFinite(height) || height < 0 || height > LIMITS.maxObstacleHeightM))
@@ -182,11 +205,20 @@ export function validateOnSiteSurvey(
     for (const [field, message] of REQUIRED_FIELDS) {
       if (!errors[field] && String(form[field]).trim() === '') errors[field] = message
     }
+    if (needsFeasibilityReasons(form.installationFeasibility) && !form.feasibilityReasons.trim())
+      errors.feasibilityReasons = 'Ghi lý do, việc cần xử lý.'
   }
   return errors
 }
 
-/** Ô bắt buộc khi hoàn thành, theo thứ tự trên form */
+/** Không lắp được hoặc lắp được có điều kiện thì bắt buộc ghi lý do */
+export const needsFeasibilityReasons = (feasibility: string) =>
+  feasibility === 'NOT_FEASIBLE' || feasibility === 'FEASIBLE_WITH_CONDITIONS'
+
+/**
+ * Ô bắt buộc khi hoàn thành, theo thứ tự trên form. Backend chỉ đòi hai kết luận kết cấu / điện lúc gửi duyệt kỹ thuật hợp đồng,
+ * nhưng lúc đó biên bản đã khoá nên hỏi ngay ở đây
+ */
 export const REQUIRED_FIELDS: [keyof OnSiteSurveyForm, string][] = [
   ['roofType', 'Ghi loại mái.'],
   ['roofMaterial', 'Ghi vật liệu mái.'],
@@ -196,6 +228,8 @@ export const REQUIRED_FIELDS: [keyof OnSiteSurveyForm, string][] = [
   ['tiltDegree', 'Nhập độ dốc mái.'],
   ['azimuthDegree', 'Nhập hướng mái.'],
   ['roofCondition', 'Chọn tình trạng mái.'],
+  ['structuralSuitability', 'Chọn kết luận về kết cấu mái.'],
+  ['electricalSuitability', 'Chọn kết luận về đấu nối điện.'],
   ['installationFeasibility', 'Chọn khả năng lắp đặt.'],
   ['electricalCabinetNotes', 'Ghi vị trí và tình trạng tủ điện.'],
 ]
@@ -241,7 +275,13 @@ const SECTION_OF_FIELD: Record<string, SurveySection> = {
   roofCondition: 'roof',
   electricalCabinetNotes: 'electric',
   electricalConnectionNotes: 'electric',
+  structuralSuitability: 'plan',
+  structuralAssessmentNotes: 'plan',
+  electricalSuitability: 'plan',
+  safetyRequirements: 'plan',
+  technicalAssessment: 'plan',
   installationFeasibility: 'plan',
+  feasibilityReasons: 'plan',
   proposedInverterLocation: 'plan',
   proposedPanelLayoutNotes: 'plan',
   measuredLatitude: 'site',
@@ -259,6 +299,7 @@ export function sectionOfField(key: string): SurveySection {
 /** Thứ tự các ô trên màn, để "còn thiếu" nhảy tới ô đầu tiên. `obstacles` đứng cho mọi ô `obstacle-…` */
 const FIELD_ORDER = [
   ...REQUIRED_FIELDS.map(([field]) => field as string),
+  'feasibilityReasons',
   'electricalConnectionNotes',
   'proposedInverterLocation',
   'proposedPanelLayoutNotes',
@@ -303,7 +344,7 @@ export function adjacentSection(section: SurveySection, step: -1 | 1): SurveySec
   return SURVEY_SECTIONS[sectionIndex(section) + step]?.key ?? null
 }
 
-const REQUIRED_KEYS = new Set<string>(REQUIRED_FIELDS.map(([field]) => field))
+const REQUIRED_KEYS = new Set<string>([...REQUIRED_FIELDS.map(([field]) => field), 'feasibilityReasons'])
 
 /** Phần có thứ phải có trước khi hoàn thành. Phần Mái còn cần ít nhất một ảnh Mái (backend bắt) */
 const REQUIRED_SECTIONS = new Set<SurveySection>(REQUIRED_FIELDS.map(([f]) => sectionOfField(f)))

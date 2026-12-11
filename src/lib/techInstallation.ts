@@ -42,6 +42,7 @@ const START_BLOCKED: Record<string, string> = {
   INSTALLATION_TOO_EARLY_TO_START: 'Chưa tới ngày lắp đặt.',
   INSTALLATION_SCHEDULE_EXPIRED: 'Đã hết khung giờ lắp đặt. Báo quản lý xếp lại lịch trước khi bắt đầu.',
   INSTALLATION_CHECKLIST_INCOMPLETE: 'Quản lý chưa hoàn tất các hạng mục trước thi công.',
+  INSTALLATION_READINESS_NOT_APPROVED: 'Quản lý chưa duyệt điều kiện kỹ thuật để thi công.',
 }
 
 /** Chờ mình trả lời. Công trình đang làm mà quản lý đổi sang mình thì trạng thái công trình vẫn là IN_PROGRESS */

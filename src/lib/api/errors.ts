@@ -230,6 +230,55 @@ const messages: Record<string, string> = {
     'Khách chưa xác nhận phiếu nhận thiết bị của buổi này. Nhờ khách xác nhận, hoặc rút phiếu nếu không mang đi nữa.',
   AFTER_SALES_LOT_IDENTIFICATION_INVALID: 'Chọn một lô đang dùng, chưa có serial, của công trình này.',
   AFTER_SALES_DUPLICATE_SERIAL: 'Đã có thiết bị khác cùng hãng và số serial này. Kiểm tra lại số serial.',
+  AFTER_SALES_DIAGNOSIS_UNRESOLVED:
+    'Có hạng mục chưa xác định được lỗi hoặc đang chờ sửa chẩn đoán. Làm rõ trước khi báo giá hay sửa.',
+  AFTER_SALES_REPAIR_METHOD_NOT_APPROVED:
+    'Quản lý chưa duyệt cách sửa này cho thiết bị (mang đi sửa hoặc thay thiết bị).',
+  AFTER_SALES_REPAIR_POLICY_MISSING:
+    'Chưa có chính sách bảo hành sửa chữa đang áp dụng nên chưa báo giá được. Báo quản lý.',
+  AFTER_SALES_PARTIAL_REMEDY_UNDETERMINED:
+    'Chưa tách được phần bảo hành chịu và phần khách trả của một hạng mục. Nhờ quản lý xem lại quyết định của hạng mục đó.',
+  AFTER_SALES_COVERED_COMPONENT_CHARGED: 'Báo giá đang tính tiền phần bảo hành đã chịu. Bỏ phần đó rồi gửi lại.',
+  AFTER_SALES_REPLACEMENT_FUNDING_UNRESOLVED:
+    'Chưa xác định thiết bị thay thế do bảo hành chịu hay khách trả. Chờ quản lý quyết định.',
+  AFTER_SALES_FINANCIAL_RESOLUTION_PENDING: 'Còn khoản hoàn tiền chưa xử lý xong nên chưa kết thúc yêu cầu được.',
+  AFTER_SALES_EVALUATION_FACTS_MISSING: 'Còn thông tin cần quản lý xác nhận trước khi quyết định bảo hành.',
+  AFTER_SALES_COVERAGE_NOT_SUPPORTED: 'Kết quả đánh giá bảo hành không cho phép cách tính chi phí này.',
+  AFTER_SALES_REPAIR_TIME_INSUFFICIENT:
+    'Thời gian còn lại của buổi không đủ để sửa. Kết thúc buổi, quản lý sẽ hẹn buổi sửa.',
+  AFTER_SALES_PARTS_UNAVAILABLE: 'Chưa có đủ vật tư. Kết thúc buổi, quản lý sẽ hẹn khi có vật tư.',
+  SERVICE_QUOTATION_NOT_FOUND: 'Không tìm thấy báo giá sửa chữa này, hoặc bạn không phụ trách yêu cầu.',
+  SERVICE_QUOTATION_EXPIRED: 'Báo giá sửa chữa đã hết hạn. Lập báo giá mới.',
+  SERVICE_QUOTATION_PRODUCT_UNAVAILABLE: 'Có sản phẩm đã ngừng bán hoặc không bán bằng VND. Chọn sản phẩm khác.',
+  SERVICE_QUOTATION_PRICE_MISSING: 'Có sản phẩm chưa có giá trong danh mục. Đổi sản phẩm hoặc nhờ quản trị ghi giá.',
+  SERVICE_ITEM_NOT_FOUND: 'Không tìm thấy hạng mục này. Đã tải lại.',
+  SERVICE_VISIT_NOT_FOUND: 'Không tìm thấy buổi hẹn này, hoặc buổi không còn giao cho bạn.',
+  SERVICE_REQUEST_NOT_FOUND: 'Không tìm thấy yêu cầu này, hoặc bạn không phụ trách yêu cầu.',
+  DIAGNOSTIC_FAULT_NOT_FOUND: 'Không tìm thấy mã lỗi này trong danh mục. Chọn mã khác hoặc ghi chưa xác định.',
+  DIAGNOSTIC_FAULT_NOT_APPLICABLE_VALIDATION_FAILED:
+    'Mã lỗi không áp dụng cho thiết bị này hoặc đã ngừng dùng. Chọn mã khác, hoặc ghi chưa xác định.',
+  // Duyệt kỹ thuật và ký hợp đồng trong app
+  ONSITE_SURVEY_COMMERCIALLY_LOCKED:
+    'Khách đã đồng ý báo giá hoặc hợp đồng đã lập từ biên bản này nên không bổ sung biên bản được nữa.',
+  ONSITE_SURVEY_REQUEST_CLOSED: 'Yêu cầu khảo sát đã đóng nên không sửa biên bản được nữa.',
+  CONTRACT_TECHNICAL_APPROVAL_REQUIRED: 'Hợp đồng cần quản lý duyệt kỹ thuật bản hiện tại trước khi làm bước này.',
+  CONTRACT_WARRANTY_POLICY_MISSING:
+    'Có thiết bị hoặc phần thi công chưa có chính sách bảo hành đang áp dụng. Báo quản lý bổ sung chính sách rồi gửi lại.',
+  CONTRACT_SURVEY_NOT_FEASIBLE:
+    'Biên bản khảo sát thiếu đánh giá kỹ thuật hoặc kết luận không lắp được nên chưa gửi duyệt hợp đồng được.',
+  CONTRACT_SURVEY_CHANGED: 'Biên bản khảo sát đã đổi sau khi lập hợp đồng. Đã tải lại, kiểm tra rồi thử lại.',
+  CONTRACT_PAYMENT_OPEN: 'Khoản 30% đang có thanh toán mở nên chưa sửa thông tin hợp đồng được.',
+  CONTRACT_SIGNING_NOT_READY: 'Hợp đồng chưa đủ điều kiện ký. Xem các mục còn thiếu rồi thử lại.',
+  CONTRACT_SIGNING_DOCUMENT_CHANGED: 'Nội dung hợp đồng vừa thay đổi. Đã tải lại, đọc lại bản mới rồi ký.',
+  CONTRACT_SIGNING_ALREADY_SIGNED: 'Hợp đồng đã được ký ở bước này. Đã tải lại.',
+  CONTRACT_SIGNING_TERMS_VALIDATION_FAILED: 'Cần đồng ý điều khoản của đúng phiên bản đang hiển thị.',
+  CONTRACT_SIGNING_METHOD_CONFLICT: 'Hợp đồng đang ký theo cách khác (giấy hoặc trong app). Không ký lẫn hai cách.',
+  CONTRACT_SIGNING_NOTHING_TO_RESET: 'Không có chữ ký nào cần ký lại. Đã tải lại.',
+  CONTRACT_SIGNING_SESSION_MISMATCH: 'Phiên ký đã đổi. Đã tải lại, kiểm tra rồi làm lại.',
+  CONTRACT_SIGNATURE_NOT_FOUND: 'Không tìm thấy chữ ký này.',
+  CONTRACT_FINAL_DOCUMENT_NOT_FOUND: 'Chưa có bản PDF của hợp đồng này.',
+  CONTRACT_FINAL_DOCUMENT_NOT_READY: 'Bản PDF chưa tạo xong. Chữ ký vẫn có hiệu lực, thử mở lại sau.',
+  INSTALLATION_READINESS_NOT_APPROVED: 'Quản lý chưa duyệt điều kiện kỹ thuật nên chưa bắt đầu thi công được.',
 }
 
 const statusMessages: Record<number, string> = {

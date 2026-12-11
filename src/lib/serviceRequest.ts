@@ -1,9 +1,11 @@
 import type { ServiceRequest, ServiceVisit } from '@/lib/api/types'
 import { hasEquipmentAway } from './pickup.ts'
+import { normalizeTime } from './payment/rules.ts'
+import type { DisasterClaimView } from '@/lib/api/businessV3'
 import type { Tone } from '@/lib/status'
 
 // Yêu cầu bảo hành, sửa chữa, bảo trì của khách, nhãn và việc tiếp theo chép từ web (smart-solar serviceDisplay.ts). Điện thoại
-// làm phần báo lỗi, xác nhận lịch, xác nhận phiếu nhận thiết bị, nghiệm thu; báo giá, thanh toán, gói dịch vụ làm trên web
+// làm phần báo lỗi, xác nhận lịch, xác nhận giao và nhận lại thiết bị, xem báo giá, nghiệm thu; khách tự duyệt và trả tiền trên web
 
 export const DESCRIPTION_MIN = 5
 export const DESCRIPTION_MAX = 2000
@@ -63,6 +65,9 @@ export const requestKindLabel = (kind: string) => KINDS[kind] ?? kind
 export const outcomeLabel = (outcome: string) => OUTCOMES[outcome] ?? outcome
 export const visitPurposeLabel = (purpose: string) => PURPOSES[purpose] ?? purpose
 export const coverageLabel = (coverage: string) => COVERAGES[coverage] ?? coverage
+/** Cho nhân viên: "Khách trả" thay vì "Bạn trả tiền" */
+export const staffCoverageLabel = (coverage: string) =>
+  coverage === 'CHARGEABLE' ? 'Khách trả tiền' : coverageLabel(coverage)
 
 type RequestLike = Pick<ServiceRequest, 'status'> & Partial<Pick<ServiceRequest, 'equipmentPickups' | 'visits'>>
 
@@ -128,7 +133,7 @@ export function nextStep(r: ServiceRequest, formatAppointment: (start: string, e
     return {
       tone: 'danger',
       title: quotation.status === 'ISSUED' ? 'Bạn cần duyệt báo giá' : 'Bạn cần thanh toán báo giá',
-      body: 'Mở yêu cầu này trên web Smart Solar để xem báo giá và thanh toán.',
+      body: 'Xem báo giá bên dưới. Trả lời và trả tiền với kỹ thuật viên tại chỗ, hoặc làm trên web Smart Solar.',
     }
   switch (r.status) {
     case 'PENDING_CUSTOMER_ACCEPTANCE':
@@ -165,6 +170,31 @@ export function nextStep(r: ServiceRequest, formatAppointment: (start: string, e
     default:
       return { tone: 'neutral', title: requestStatus(r).label }
   }
+}
+
+export const DISASTERS: Record<string, string> = { STORM: 'Bão', FLOOD: 'Ngập lụt', LIGHTNING: 'Sét' }
+
+const CLAIM_STATUSES: Record<string, { label: string; tone: Tone }> = {
+  NOT_ELIGIBLE: { label: 'Không đủ điều kiện hỗ trợ', tone: 'neutral' },
+  SUBMITTED: { label: 'Chờ xét', tone: 'info' },
+  APPROVED: { label: 'Được hỗ trợ', tone: 'success' },
+  REJECTED: { label: 'Không được hỗ trợ', tone: 'neutral' },
+  RECONSIDERATION_REQUESTED: { label: 'Đang xét lại', tone: 'info' },
+}
+export const claimStatus = (claim: Pick<DisasterClaimView, 'status'>) =>
+  CLAIM_STATUSES[claim.status] ?? { label: claim.status, tone: 'neutral' as Tone }
+
+/** "5/9/2026" và giờ "14:30" (bỏ trống là 0 giờ) thành giờ Việt Nam; null khi sai ngày, sai giờ hoặc ở tương lai */
+export function incidentAt(date: string, time: string, now: number): string | null {
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(date.trim())
+  const clock = time.trim() ? normalizeTime(time) : '00:00'
+  if (!match || !clock) return null
+  const [day, month, year] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  // 31/2 bị Date đẩy sang tháng sau nên so lại từng phần
+  const check = new Date(Date.UTC(year, month - 1, day))
+  if (check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return null
+  const iso = `${check.toISOString().slice(0, 10)}T${clock}:00+07:00`
+  return Date.parse(iso) <= now ? iso : null
 }
 
 /** Mô tả lỗi: ít nhất 5 ký tự như backend */

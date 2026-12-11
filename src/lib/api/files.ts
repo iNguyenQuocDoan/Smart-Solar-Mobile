@@ -78,7 +78,11 @@ export async function uploadImage(picked: PickedImage, purpose: string) {
   // fetch của Expo không đọc được file://, nên đọc tệp ảnh bằng expo-file-system
   const bytes = await new File(image.uri).arrayBuffer()
   const contentType = (image.mimeType || 'image/jpeg').toLowerCase()
-  const fileName = uploadName(image, contentType)
+  return uploadBytes(bytes, contentType, uploadName(image, contentType), purpose)
+}
+
+/** Tải nội dung đang có trong bộ nhớ (vd. chữ ký tay), không ghi ra máy */
+export async function uploadBytes(bytes: ArrayBuffer, contentType: string, fileName: string, purpose: string) {
   const target = await apiPost<UploadTarget>('/files/presigned-upload', {
     purpose,
     fileName,

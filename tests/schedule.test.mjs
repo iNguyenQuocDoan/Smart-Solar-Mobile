@@ -137,7 +137,7 @@ test('câu hiển thị: thời gian, lý do huỷ, lỗi, bước hẹn ngày',
     'Bạn không nhận được khoảng thời gian này: ngoài giờ làm. Chọn giờ khác.',
   )
   assert.deepEqual(scheduleStepText(null), { detail: 'Thống nhất ngày với khách rồi ghi lại.', done: false })
-  assert.match(scheduleStepText(schedule()).detail, /Chốt hợp đồng giấy thì lịch được xác nhận/)
+  assert.match(scheduleStepText(schedule()).detail, /Ký xong hợp đồng thì lịch được xác nhận/)
   assert.equal(scheduleStepText(schedule({ status: 'CONFIRMED', awaitingContractSignature: false })).done, true)
   assert.match(
     scheduleStepText(schedule({ status: 'RESCHEDULE_REQUIRED', rescheduleReasonCode: 'TECHNICIAN_UNAVAILABLE' }))

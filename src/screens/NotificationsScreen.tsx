@@ -9,7 +9,7 @@ import { BackButton, ListRow, PageHeader, PagedList, QueryState, Screen, StateVi
 import { useAppTheme } from '@/theme/theme'
 
 // Thông báo của khách, mới nhất trước. Bấm một dòng là đánh dấu đã đọc (từng dòng: lệnh ghi bị giới hạn số lần mỗi phút) và mở
-// màn liên quan nếu app có; hợp đồng, thanh toán chỉ làm trên web nên chỉ đánh dấu đã đọc
+// màn liên quan nếu app có, không có thì chỉ đánh dấu đã đọc
 export function NotificationsScreen() {
   const theme = useAppTheme()
   const router = useRouter()

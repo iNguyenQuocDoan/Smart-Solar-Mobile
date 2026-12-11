@@ -1,4 +1,5 @@
 import type { PickedImage } from '@/lib/api/files'
+import type { ServiceItemDiagnosisView } from '@/lib/api/businessV3'
 import type { InstalledAsset, PickupItem, PickupReceipt, ServiceItem } from '@/lib/api/types'
 import type { Tone } from '@/lib/status'
 
@@ -36,7 +37,10 @@ export function pickupItemState(
   receipt: Pick<PickupReceipt, 'status'>,
 ): { label: string; tone: Tone } {
   if (item.status === 'CANCELLED' || receipt.status === 'CANCELLED') return { label: 'Không mang đi', tone: 'neutral' }
-  if (item.status === 'RETURNED') return { label: 'Đã lắp lại', tone: 'success' }
+  if (item.status === 'RETURNED')
+    return item.repairOutcome === 'NOT_REPAIRED'
+      ? { label: 'Đã trả lại nguyên trạng, chưa sửa', tone: 'neutral' }
+      : { label: 'Đã lắp lại', tone: 'success' }
   if (item.status === 'REPLACED') return { label: 'Đã lắp thiết bị thay thế', tone: 'success' }
   if (receipt.status === 'PENDING_ACKNOWLEDGEMENT') return { label: 'Chờ khách xác nhận giao', tone: 'warning' }
   if (item.repairOutcome === 'REPAIRED') return { label: 'Đã sửa xong, chờ lắp lại', tone: 'info' }
@@ -59,6 +63,10 @@ const awayItems = (receipts: PickupReceipt[]) =>
 
 /** Hạng mục có thiết bị đang ở nơi sửa (kể cả phiếu chờ khách xác nhận): chưa báo kết quả được */
 export const offSiteItemIds = (receipts: PickupReceipt[]) => new Set(awayItems(receipts).map((i) => i.serviceItemId))
+
+/** Hạng mục đã lắp thiết bị thay thế qua phiếu nhận: báo cáo công việc không ghi thiết bị mới lần nữa */
+export const swappedItemIds = (receipts: PickupReceipt[]) =>
+  new Set(receipts.flatMap((r) => r.items.filter((i) => i.status === 'REPLACED').map((i) => i.serviceItemId)))
 
 const offSiteAssetIds = (receipts: PickupReceipt[]) => new Set(awayItems(receipts).map((i) => i.assetId))
 
@@ -86,18 +94,28 @@ export type PickupCandidate = { item: ServiceItem; devices: InstalledAsset[] }
 
 /**
  * Hạng mục đã được phép làm và thiết bị có serial mang đi được cho từng hạng mục. Hạng mục gắn một lô thì là các thiết bị cùng
- * loại, hãng, model đã tách khỏi lô; không gắn thiết bị thì mọi thiết bị có serial
+ * loại, hãng, model đã tách khỏi lô; không gắn thiết bị thì mọi thiết bị có serial. Hạng mục chẩn đoán theo mã lỗi chỉ mang đi khi
+ * quản lý đã duyệt cách mang đi sửa hoặc thay thiết bị
  */
 export function pickupCandidates(
   v: VisitLike & { items: ServiceItem[]; assets: InstalledAsset[] },
   receipts: PickupReceipt[],
+  diagnoses: Pick<
+    ServiceItemDiagnosisView,
+    'itemId' | 'diagnosisState' | 'repairMethod' | 'repairMethodApproved'
+  >[] = [],
 ): PickupCandidate[] {
   if (!startedRepair(v)) return []
   const busyItems = offSiteItemIds(receipts)
   const busyAssets = offSiteAssetIds(receipts)
   const serialised = v.assets.filter((a) => !isLot(a) && a.status === 'ACTIVE' && !busyAssets.has(a.assetId))
+  const refused = new Set(
+    diagnoses
+      .filter((d) => d.diagnosisState && !(d.repairMethodApproved && d.repairMethod !== 'ON_SITE'))
+      .map((d) => d.itemId),
+  )
   return v.items
-    .filter((item) => item.status === 'AUTHORIZED' && !busyItems.has(item.itemId))
+    .filter((item) => item.status === 'AUTHORIZED' && !busyItems.has(item.itemId) && !refused.has(item.itemId))
     .map((item) => {
       const linked = item.assetId ? v.assets.find((a) => a.assetId === item.assetId) : undefined
       if (!item.assetId) return { item, devices: serialised }
@@ -109,7 +127,14 @@ export function pickupCandidates(
     })
 }
 
-/** Thiết bị đã về (hoặc có thiết bị thay thế) chờ lắp lại trong buổi sửa đang làm */
+/**
+ * Trả thiết bị cũ chưa sửa được vì khách không nhận thiết bị thay. Quản lý phải cho phép trước; API không trả cờ này nên app chỉ nhắc,
+ * backend chặn
+ */
+export const isUnrepairedReturn = (item: Pick<PickupItem, 'repairOutcome' | 'replacement'>) =>
+  item.repairOutcome === 'NOT_REPAIRED' && !item.replacement
+
+/** Thiết bị đã về (hoặc có thiết bị thay thế) chờ lắp lại, hoặc trả nguyên trạng, trong buổi sửa đang làm */
 export function returnableItems(v: VisitLike, receipts: PickupReceipt[]) {
   if (!startedRepair(v)) return []
   return receipts
@@ -119,7 +144,7 @@ export function returnableItems(v: VisitLike, receipts: PickupReceipt[]) {
         .filter(
           (i) =>
             i.status === 'UNDER_REPAIR' &&
-            (i.repairOutcome === 'REPAIRED' || i.repairOutcome === 'REPLACED_BY_MANUFACTURER'),
+            (i.repairOutcome === 'REPAIRED' || i.repairOutcome === 'REPLACED_BY_MANUFACTURER' || isUnrepairedReturn(i)),
         )
         .map((item) => ({ receipt: r, item })),
     )
@@ -140,6 +165,8 @@ export type PickupDraft = {
   destinationType: string
   destinationName: string
   notes: string
+  /** YYYY-MM-DD, rỗng là chưa biết */
+  expectedReturnDate?: string
   acknowledged: boolean
   devices: PickupDeviceDraft[]
 }
@@ -171,7 +198,7 @@ export function pickupBody(d: PickupDraft, photoIds: [string, string][]) {
   return {
     destinationType: d.destinationType,
     destinationName: d.destinationName.trim(),
-    expectedReturnAt: null,
+    expectedReturnAt: d.expectedReturnDate ? `${d.expectedReturnDate}T17:00:00+07:00` : null,
     notes: d.notes.trim() || null,
     technicianAcknowledged: d.acknowledged,
     items: d.devices.map((x, i) => {

@@ -36,8 +36,8 @@ import {
 } from '@/lib/schedule/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Bước 5 tại công trình: hẹn ngày thi công đã thống nhất trực tiếp với khách, từ khi khoản 30% được xác minh. Chưa chốt hợp đồng
-// giấy thì lịch chỉ là dự kiến; chốt xong hệ thống tự xác nhận, lập dự án thi công và phân công. Như TechScheduleCard.tsx,
+// Bước 5 tại công trình: hẹn ngày thi công đã thống nhất trực tiếp với khách, từ khi khoản 30% được xác minh. Chưa ký xong hợp đồng
+// (trong app hoặc giấy) thì lịch chỉ là dự kiến; ký xong hệ thống tự xác nhận, lập dự án thi công và phân công. Như TechScheduleCard.tsx,
 // TechContractSchedulePanel.tsx của web
 
 export function TechInstallScheduleScreen() {
@@ -146,13 +146,13 @@ export function TechInstallScheduleScreen() {
             </Callout>
           ) : null}
           {live?.status === 'PLANNED' && live.awaitingContractSignature ? (
-            <Callout tone="info" title="Lịch dự kiến, chờ chốt hợp đồng giấy">
+            <Callout tone="info" title="Lịch dự kiến, chờ ký xong hợp đồng">
               <Text style={[styles.body, { color: theme.textMuted }]}>
-                Chốt đủ các trang hợp đồng giấy đã ký thì lịch được xác nhận tự động.
+                Hợp đồng đủ chữ ký trong app, hoặc chốt đủ trang hợp đồng giấy, thì lịch được xác nhận tự động.
               </Text>
               <Button
-                label="Chụp hợp đồng giấy"
-                icon="camera-outline"
+                label="Mở phần ký hợp đồng"
+                icon="document-text-outline"
                 variant="secondary"
                 compact
                 onPress={openContract}

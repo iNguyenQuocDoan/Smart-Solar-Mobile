@@ -50,6 +50,11 @@ export function PickupReceipts({
                     Tình trạng bên ngoài: {item.physicalCondition}
                   </Text>
                   <Text style={[styles.meta, { color: theme.textMuted }]}>Lỗi: {item.reportedFault}</Text>
+                  {item.receivedBackAt && item.status === 'UNDER_REPAIR' ? (
+                    <Text style={[styles.meta, { color: theme.textMuted }]}>
+                      Đã về Smart Solar lúc {formatMoment(item.receivedBackAt)}
+                    </Text>
+                  ) : null}
                   {item.progressNote ? (
                     <Text style={[styles.meta, { color: theme.textMuted }]}>Smart Solar ghi: {item.progressNote}</Text>
                   ) : null}
@@ -57,11 +62,14 @@ export function PickupReceipts({
                     <Text style={[styles.meta, { color: theme.text }]}>
                       Thiết bị thay thế: {item.replacement.manufacturer} {item.replacement.model}, serial{' '}
                       {item.replacement.serialNumber}
+                      {item.replacement.specifications ? `, ${item.replacement.specifications}` : ''}
+                      {item.replacement.reason ? `. Lý do: ${item.replacement.reason}` : ''}
                     </Text>
                   ) : null}
                   {item.reinstalledAt ? (
                     <Text style={[styles.meta, { color: theme.textMuted }]}>
-                      Lắp lại lúc {formatMoment(item.reinstalledAt)}, serial {item.returnedSerialNumber}
+                      {item.repairOutcome === 'NOT_REPAIRED' ? 'Trả lại lúc' : 'Lắp lại lúc'}{' '}
+                      {formatMoment(item.reinstalledAt)}, serial {item.returnedSerialNumber}
                     </Text>
                   ) : null}
                   {itemActions?.(r, item)}

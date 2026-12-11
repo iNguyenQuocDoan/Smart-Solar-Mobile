@@ -8,7 +8,7 @@ test('thông báo: nhãn tiếng Việt theo loại, mở màn có trong app', (
   assert.equal(notificationTarget('SURVEY_APPOINTMENT_RESCHEDULED'), '/customer/requests')
   assert.equal(notificationTarget('INSTALLATION_STARTED'), '/customer')
   assert.equal(notificationTarget('INSTALLATION_SCHEDULE_CHANGED'), null)
-  assert.equal(notificationTarget('CONTRACT_BALANCE_DUE'), null)
+  assert.equal(notificationTarget('CONTRACT_BALANCE_DUE'), '/customer/contracts')
   assert.equal(notificationTarget('PACKAGE_EXPIRING'), '/customer/packages?tab=mine')
   assert.equal(notificationTarget('MAINTENANCE_DUE'), null)
 })

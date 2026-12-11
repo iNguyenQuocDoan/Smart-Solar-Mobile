@@ -12,6 +12,7 @@ import {
   type CabinetParts,
 } from '@/lib/onsiteSurvey/electricalCabinet'
 import {
+  needsFeasibilityReasons,
   newObstacleRow,
   obstacleErrorKey,
   type ObstacleRow,
@@ -33,6 +34,7 @@ import {
   ROOF_CONDITIONS,
   ROOF_MATERIAL_SUGGESTIONS,
   ROOF_TYPE_SUGGESTIONS,
+  SUITABILITIES,
 } from '@/lib/onsiteSurvey/vocabulary'
 import { useAppTheme } from '@/theme/theme'
 
@@ -365,13 +367,49 @@ export function PlanSection({ value, errors, onChange, disabled }: SectionProps)
 
   return (
     <>
+      <FeasibilityRequirements />
+      <FormField name="structuralSuitability" label="Kết cấu mái" required error={errors.structuralSuitability}>
+        <OptionRow
+          options={SUITABILITIES}
+          value={value.structuralSuitability}
+          disabled={disabled}
+          onChange={(structuralSuitability) => onChange({ structuralSuitability })}
+        />
+        <TextBox
+          label="Nhận xét kết cấu mái"
+          multiline
+          value={value.structuralAssessmentNotes}
+          editable={editable}
+          maxLength={LIMITS.longNoteLength}
+          placeholder="Xà gồ, khung đỡ, chỗ cần gia cố…"
+          onChangeText={(structuralAssessmentNotes) => onChange({ structuralAssessmentNotes })}
+        />
+      </FormField>
+      <FormField name="electricalSuitability" label="Đấu nối điện" required error={errors.electricalSuitability}>
+        <OptionRow
+          options={SUITABILITIES}
+          value={value.electricalSuitability}
+          disabled={disabled}
+          onChange={(electricalSuitability) => onChange({ electricalSuitability })}
+        />
+      </FormField>
+      <FormField name="safetyRequirements" label="Yêu cầu an toàn" error={errors.safetyRequirements}>
+        <TextBox
+          label="Yêu cầu an toàn"
+          multiline
+          value={value.safetyRequirements}
+          editable={editable}
+          maxLength={LIMITS.longNoteLength}
+          placeholder="Lối đi, ngắt khẩn cấp, việc cần làm trước khi lắp…"
+          onChangeText={(safetyRequirements) => onChange({ safetyRequirements })}
+        />
+      </FormField>
       <FormField
         name="installationFeasibility"
         label="Khả năng lắp đặt"
         required
         error={errors.installationFeasibility}
       >
-        <FeasibilityRequirements />
         <ChoiceList
           options={INSTALLATION_FEASIBILITIES}
           value={value.installationFeasibility}
@@ -379,6 +417,25 @@ export function PlanSection({ value, errors, onChange, disabled }: SectionProps)
           onChange={(installationFeasibility) => onChange({ installationFeasibility })}
         />
       </FormField>
+      {needsFeasibilityReasons(value.installationFeasibility) || value.feasibilityReasons ? (
+        <FormField
+          name="feasibilityReasons"
+          label="Lý do"
+          required={needsFeasibilityReasons(value.installationFeasibility)}
+          error={errors.feasibilityReasons}
+        >
+          <TextBox
+            label="Lý do"
+            multiline
+            value={value.feasibilityReasons}
+            editable={editable}
+            maxLength={LIMITS.longNoteLength}
+            invalid={Boolean(errors.feasibilityReasons)}
+            placeholder="Yêu cầu nào chưa đạt, việc cần làm"
+            onChangeText={(feasibilityReasons) => onChange({ feasibilityReasons })}
+          />
+        </FormField>
+      ) : null}
       <FormField name="proposedInverterLocation" label="Vị trí đặt inverter" error={errors.proposedInverterLocation}>
         <OptionRow
           clearable

@@ -217,6 +217,6 @@ export function scheduleStepText(live: InstallationScheduleView | null): { detai
   if (live.status === 'RESCHEDULE_REQUIRED')
     return { detail: `Phải hẹn lại. ${rescheduleReasonText(live.rescheduleReasonCode)}`, done: false }
   if (live.awaitingContractSignature)
-    return { detail: `Dự kiến ${when}. Chốt hợp đồng giấy thì lịch được xác nhận.`, done: false }
+    return { detail: `Dự kiến ${when}. Ký xong hợp đồng thì lịch được xác nhận.`, done: false }
   return { detail: `Dự kiến ${when}. Hệ thống đang xác nhận.`, done: false }
 }

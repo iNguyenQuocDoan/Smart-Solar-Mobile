@@ -1,15 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Linking, StyleSheet, Text, View } from 'react-native'
+import { Alert, StyleSheet, Text, View } from 'react-native'
 import { Note } from '@/components/form'
 import { CashReceiptCapture } from '@/components/payment/CashReceiptCapture'
-import { PaymentQr } from '@/components/payment/PaymentQr'
+import { QrBlock, ReceiptPanel } from '@/components/payment/CollectPayment'
 import { Callout } from '@/components/quotation/QuotationContent'
 import {
   BackButton,
   Button,
-  KeyValue,
   PageHeader,
   Panel,
   QueryState,
@@ -18,16 +17,19 @@ import {
   StateView,
   StatusText,
 } from '@/components/ui'
+import { useTechnicalReview } from '@/hooks/contracts'
 import { keys, useTechJob } from '@/hooks/queries'
 import {
   techJobKeys,
   useCancelInstallment,
   useInstallmentPayment,
   useStartInstallment,
+  useSubmitCashReceipt,
   useTechQuotations,
 } from '@/hooks/techJob'
 import { techInstallmentService } from '@/lib/api/services'
 import type { InstallmentPaymentView } from '@/lib/api/types'
+import { reviewCleared, reviewStepText } from '@/lib/contract/review'
 import { formatMoment, formatMoney } from '@/lib/format'
 import {
   allocationText,
@@ -43,30 +45,15 @@ import {
   canCancelInstallment,
   canSubmitReceipt,
   cashReceiptUnderReview,
-  currentReceipt,
   DEPOSIT_SEQUENCE,
-  formatCountdown,
-  isCheckoutUrl,
   isVerifiedInstallmentPaid,
   receiptHistory,
-  secondsLeft,
-  technicianReceiptStep,
 } from '@/lib/payment/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Bước 3 tại công trình: thu khoản 30% của hợp đồng 30/70 lập lúc khách đồng ý báo giá. Hiện mã QR PayOS cho khách quét, hoặc ghi
+// Bước 4 tại công trình: thu khoản 30% của hợp đồng 30/70, sau khi quản lý duyệt kỹ thuật hợp đồng. Hiện mã QR PayOS cho khách quét, hoặc ghi
 // khách trả tiền mặt rồi chụp phiếu thu gửi kinh doanh xác nhận. "Đã nhận" chỉ hiện khi backend báo PAID. Như
 // InstallmentPaymentBlock.tsx, TechnicianCashReceiptPanel.tsx của web (trang hợp đồng của kỹ thuật viên)
-
-function useNow(active: boolean) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) return
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [active])
-  return now
-}
 
 export function TechDepositScreen() {
   const theme = useAppTheme()
@@ -79,8 +66,12 @@ export function TechDepositScreen() {
   const accepted = (quotes.data ?? []).find((q) => q.status === 'ACCEPTED' && q.contractId) ?? null
   const contractId = accepted?.contractId ?? null
   const deposit = useInstallmentPayment(contractId, DEPOSIT_SEQUENCE, { poll: true })
+  const review = useTechnicalReview(contractId)
+  // Chưa đọc được tình trạng duyệt thì không mở thu tiền; backend cũng chặn
+  const cleared = reviewCleared(review.data?.review)
   const start = useStartInstallment()
   const cancel = useCancelInstallment()
+  const submitReceipt = useSubmitCashReceipt()
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [capturing, setCapturing] = useState(false)
@@ -98,10 +89,10 @@ export function TechDepositScreen() {
     if (paymentState !== 'PAID' || before === 'PAID' || before === null) return
     void client.invalidateQueries({ queryKey: techJobKeys.allQuotations })
     void client.invalidateQueries({ queryKey: keys.techJob(appointmentId) })
-    Alert.alert('Đã nhận khoản 30%', 'Bước tiếp theo: in hợp đồng cho khách ký, rồi chụp từng trang.', [
+    Alert.alert('Đã nhận khoản 30%', 'Bước tiếp theo: khách ký trong app của khách, hoặc ký bản in rồi bạn chụp.', [
       { text: 'Để sau', style: 'cancel' },
       {
-        text: 'Chụp hợp đồng giấy',
+        text: 'Mở phần ký hợp đồng',
         onPress: () => router.push({ pathname: '/tech/job/[id]/contract', params: { id: appointmentId } }),
       },
     ])
@@ -110,7 +101,10 @@ export function TechDepositScreen() {
   function refresh() {
     void job.refetch()
     void quotes.refetch()
-    if (contractId) void deposit.refetch()
+    if (contractId) {
+      void deposit.refetch()
+      void review.refetch()
+    }
   }
 
   async function open(method: 'ONLINE' | 'CASH') {
@@ -202,19 +196,32 @@ export function TechDepositScreen() {
           {isVerifiedInstallmentPaid(view) ? (
             <Callout tone="success" title={`Đã nhận ${formatMoney(view.amount)}`}>
               <Text style={[styles.body, { color: theme.textMuted }]}>
-                {paidText(view)} Bước tiếp theo: in hợp đồng cho khách ký, rồi chụp từng trang.
+                {paidText(view)} Bước tiếp theo: khách ký trong app của khách, hoặc ký bản in rồi bạn chụp từng trang.
               </Text>
               <Button
-                label="Chụp hợp đồng giấy"
-                icon="camera-outline"
+                label="Mở phần ký hợp đồng"
+                icon="document-text-outline"
                 onPress={() => router.push({ pathname: '/tech/job/[id]/contract', params: { id: appointmentId } })}
+              />
+            </Callout>
+          ) : !cleared ? (
+            <Callout tone="info" title="Chờ quản lý duyệt hợp đồng">
+              <Text style={[styles.body, { color: theme.textMuted }]}>
+                {review.data ? reviewStepText(review.data.review).detail : (review.error?.message ?? 'Đang tải…')}
+              </Text>
+              <Button
+                label="Mở phần duyệt hợp đồng"
+                icon="shield-checkmark-outline"
+                variant="secondary"
+                compact
+                onPress={() => router.push({ pathname: '/tech/job/[id]/review', params: { id: appointmentId } })}
               />
             </Callout>
           ) : view.paymentState === 'AWAITING_PAYMENT' ? (
             <View style={styles.stack}>
               <Text style={[styles.body, { color: theme.text }]}>
                 Khách đọc đủ điều khoản hợp đồng rồi trả 30% bằng mã QR hoặc tiền mặt. Có tiền được xác minh mới cho
-                khách ký hợp đồng giấy.
+                khách ký hợp đồng.
               </Text>
               <Button
                 label="Hiện mã QR"
@@ -233,9 +240,18 @@ export function TechDepositScreen() {
               />
             </View>
           ) : view.paymentState === 'ONLINE_IN_PROGRESS' ? (
-            <QrBlock view={view} checking={deposit.isFetching} onCheck={() => void deposit.refetch()} />
+            view.current ? (
+              <QrBlock attempt={view.current} checking={deposit.isFetching} onCheck={() => void deposit.refetch()} />
+            ) : null
           ) : view.paymentState === 'AWAITING_CASH_CONFIRMATION' ? (
-            <ReceiptPanel view={view} onCapture={() => setCapturing(true)} />
+            <ReceiptPanel
+              view={view}
+              amount={view.amount}
+              evidenceUrl={(receiptId) =>
+                techInstallmentService.receiptEvidenceUrl(view.contractId, view.sequence, receiptId)
+              }
+              onCapture={() => setCapturing(true)}
+            />
           ) : (
             <Text style={[styles.body, { color: theme.textMuted }]}>Khoản này chưa trả được lúc này.</Text>
           )}
@@ -260,6 +276,14 @@ export function TechDepositScreen() {
           {capturing && canSubmitReceipt(view) ? (
             <CashReceiptCapture
               view={view}
+              facts={[
+                { label: 'Hợp đồng', value: view.contractNumber },
+                { label: 'Khoản thu', value: installmentName(view) },
+                { label: 'Số tiền đã thu', value: formatMoney(view.amount) },
+              ]}
+              submit={(body) =>
+                submitReceipt.mutateAsync({ contractId: view.contractId, sequence: view.sequence, body })
+              }
               reload={async () => (await deposit.refetch()).data}
               onClose={() => setCapturing(false)}
               onSent={(message) => {
@@ -271,130 +295,6 @@ export function TechDepositScreen() {
         </>
       ) : null}
     </Screen>
-  )
-}
-
-function QrBlock({
-  view,
-  checking,
-  onCheck,
-}: {
-  view: InstallmentPaymentView
-  checking: boolean
-  onCheck: () => void
-}) {
-  const theme = useAppTheme()
-  const attempt = view.current
-  const now = useNow(Boolean(attempt?.expiresAt))
-  if (!attempt) return null
-  const left = secondsLeft(attempt.expiresAt, now)
-  return (
-    <View style={styles.stack}>
-      {attempt.qrCode ? (
-        <PaymentQr value={attempt.qrCode} label={`Mã QR thanh toán ${formatMoney(attempt.amount)}`} />
-      ) : (
-        <Text style={[styles.body, { color: theme.textMuted }]}>
-          Chưa có mã QR. Mở trang thanh toán bằng nút bên dưới.
-        </Text>
-      )}
-      <Text style={[styles.body, styles.center, { color: theme.text }]}>
-        Khách quét mã bằng ứng dụng ngân hàng, không cần đăng nhập Smart Solar.
-      </Text>
-      <View style={styles.facts}>
-        <KeyValue label="Số tiền" value={formatMoney(attempt.amount)} />
-        <KeyValue label="Mã đơn" value={String(attempt.orderCode)} />
-        <KeyValue
-          label="Hết hạn"
-          value={`${formatMoment(attempt.expiresAt)}${left !== null && left > 0 ? `, còn ${formatCountdown(left)}` : ''}`}
-        />
-      </View>
-      {left === 0 ? <Note tone="warning">Mã QR đã hết hạn. Huỷ mã QR rồi tạo mã mới.</Note> : null}
-      <View style={styles.row}>
-        {isCheckoutUrl(attempt.checkoutUrl) ? (
-          <View style={styles.fill}>
-            <Button
-              label="Mở trang thanh toán"
-              icon="open-outline"
-              variant="secondary"
-              onPress={() => void Linking.openURL(attempt.checkoutUrl!)}
-            />
-          </View>
-        ) : null}
-        <View style={styles.fill}>
-          <Button label="Kiểm tra lại" icon="refresh" variant="secondary" loading={checking} onPress={onCheck} />
-        </View>
-      </View>
-      <Note>Trạng thái tự cập nhật vài giây một lần. Chỉ coi là đã nhận khi màn này báo đã nhận.</Note>
-    </View>
-  )
-}
-
-/** Tiền mặt đang chờ: chụp / gửi phiếu thu, xem phiếu đã gửi, lý do bị yêu cầu bổ sung */
-function ReceiptPanel({ view, onCapture }: { view: InstallmentPaymentView; onCapture: () => void }) {
-  const theme = useAppTheme()
-  const step = technicianReceiptStep(view)
-  const receipt = currentReceipt(view)
-  const [opening, setOpening] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function openEvidence(receiptId: string) {
-    setError(null)
-    setOpening(true)
-    try {
-      const link = await techInstallmentService.receiptEvidenceUrl(view.contractId, view.sequence, receiptId)
-      await Linking.openURL(link.url)
-    } catch (e) {
-      setError(paymentErrorMessage(e))
-    } finally {
-      setOpening(false)
-    }
-  }
-
-  return (
-    <View style={styles.stack}>
-      {step === 'capture' ? (
-        <Text style={[styles.body, { color: theme.text }]}>
-          Khách trả tiền mặt {formatMoney(view.amount)}. Nhận đủ tiền, ghi phiếu thu giấy rồi chụp gửi kinh doanh.
-        </Text>
-      ) : null}
-      {step === 'unsupported' ? (
-        <Text style={[styles.body, { color: theme.textMuted }]}>
-          Chờ kinh doanh xác nhận đã thu (đúng số tiền, số phiếu thu, ảnh phiếu thu).
-        </Text>
-      ) : null}
-      {step === 'submitted' && receipt ? (
-        <View style={styles.stack}>
-          <StatusText tone="info">{receiptStatusLabel(receipt.status)}</StatusText>
-          <View style={styles.facts}>
-            <KeyValue label="Số phiếu thu" value={receipt.receiptNumber} />
-            <KeyValue label="Thu tiền lúc" value={formatMoment(receipt.collectedAt)} />
-            <KeyValue label="Gửi lúc" value={formatMoment(receipt.submittedAt)} />
-          </View>
-          <Button
-            label="Xem ảnh phiếu thu"
-            icon="image-outline"
-            variant="secondary"
-            compact
-            loading={opening}
-            onPress={() => void openEvidence(receipt.cashReceiptId)}
-          />
-          <Note>Khoản này chưa được ghi đã trả. Trạng thái tự cập nhật khi kinh doanh xác nhận.</Note>
-        </View>
-      ) : null}
-      {step === 'rejected' && receipt ? (
-        <Callout tone="danger" title={`Kinh doanh yêu cầu bổ sung phiếu thu ${receipt.receiptNumber}`}>
-          {`${receipt.reviewReason ?? 'Gửi lại phiếu thu.'}${receipt.reviewedAt ? `\nXét lúc ${formatMoment(receipt.reviewedAt)}.` : ''}`}
-        </Callout>
-      ) : null}
-      {canSubmitReceipt(view) ? (
-        <Button
-          label={step === 'rejected' ? 'Gửi lại phiếu thu' : 'Chụp phiếu thu'}
-          icon="camera-outline"
-          onPress={onCapture}
-        />
-      ) : null}
-      {error ? <Note tone="danger">{error}</Note> : null}
-    </View>
   )
 }
 

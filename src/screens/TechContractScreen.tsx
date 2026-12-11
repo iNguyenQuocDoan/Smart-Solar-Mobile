@@ -16,15 +16,18 @@ import {
   StateView,
   StatusText,
 } from '@/components/ui'
+import { useTechSigning } from '@/hooks/contracts'
 import { keys, useTechJob } from '@/hooks/queries'
 import { techJobKeys, useContract, useSignatureSets, useTechQuotations } from '@/hooks/techJob'
 import type { SignatureSetView } from '@/lib/api/types'
+import { inAppSigningText } from '@/lib/contract/signing'
 import { formatMoment } from '@/lib/format'
 import { canStartSignature, currentSignatureSet, vnDate } from '@/lib/payment/signature'
 import type { Tone } from '@/lib/status'
 import { useAppTheme } from '@/theme/theme'
 
-// Bước 4 tại công trình: hợp đồng giấy 30/70. Sau khi khoản 30% được xác minh, kỹ thuật viên in hợp đồng cho khách ký, ghi số
+// Bước 5 tại công trình: ký hợp đồng 30/70. Khách tự ký trong app của khách (màn này chỉ xem tiến độ) hoặc ký bản giấy, hai cách
+// loại trừ nhau. Ký giấy: sau khi khoản 30% được xác minh, kỹ thuật viên in hợp đồng cho khách ký, ghi số
 // trang, chụp từng trang rồi chốt; chốt xong là khoá và hợp đồng sẵn sàng thi công. Không phải chữ ký điện tử. Như
 // SignatureSetPanel.tsx, TechSignatureCard.tsx của web
 
@@ -50,6 +53,8 @@ export function TechContractScreen() {
   const contractId = (quotes.data ?? []).find((q) => q.status === 'ACCEPTED' && q.contractId)?.contractId ?? null
   const contract = useContract(contractId)
   const sets = useSignatureSets(contractId)
+  const signing = useTechSigning(contractId)
+  const inApp = inAppSigningText(signing.data)
   const [changingCount, setChangingCount] = useState(false)
   const c = contract.data
   const plan = c?.paymentPlan ?? null
@@ -57,8 +62,11 @@ export function TechContractScreen() {
   const finalized = current?.status === 'FINALIZED'
   const startable = canStartSignature(c)
   const history = (sets.data ?? []).filter((s) => s.status === 'SUPERSEDED').sort((a, b) => b.version - a.version)
-  const loading = job.isPending || quotes.isPending || (Boolean(contractId) && (contract.isPending || sets.isPending))
-  const loadError = job.error ?? quotes.error ?? (contractId ? (contract.error ?? sets.error) : null)
+  const loading =
+    job.isPending ||
+    quotes.isPending ||
+    (Boolean(contractId) && (contract.isPending || sets.isPending || signing.isPending))
+  const loadError = job.error ?? quotes.error ?? (contractId ? (contract.error ?? sets.error ?? signing.error) : null)
   const status = current ? (SET_STATUSES[current.status] ?? { label: current.status, tone: 'neutral' as Tone }) : null
 
   function refresh() {
@@ -67,6 +75,7 @@ export function TechContractScreen() {
     if (contractId) {
       void contract.refetch()
       void sets.refetch()
+      void signing.refetch()
     }
   }
 
@@ -90,7 +99,7 @@ export function TechContractScreen() {
     <Screen refreshing={contract.isRefetching || sets.isRefetching} onRefresh={refresh}>
       <BackButton onPress={() => router.back()} />
       <View style={styles.heading}>
-        <PageHeader title="Hợp đồng giấy" description={job.data?.property.name} />
+        <PageHeader title="Ký hợp đồng" description={job.data?.property.name} />
         {c ? (
           <View style={styles.metaRow}>
             {status ? <StatusText tone={status.tone}>{status.label}</StatusText> : null}
@@ -118,6 +127,17 @@ export function TechContractScreen() {
         <Callout tone="warning" title="Hợp đồng trả 100% theo cách cũ">
           Hợp đồng này không dùng luồng ký giấy 30/70. Xử lý trên web Smart Solar.
         </Callout>
+      ) : inApp ? (
+        <Callout tone={inApp.done ? 'success' : 'info'} title={inApp.done ? 'Đã ký trong app' : 'Đang ký trong app'}>
+          <Text style={[styles.body, { color: theme.textMuted }]}>{inApp.detail}</Text>
+          {signing.data?.signatures
+            .filter((s) => s.status === 'VALID')
+            .map((s) => (
+              <Text key={s.signatureId} style={[styles.meta, { color: theme.textMuted }]}>
+                {s.party === 'COMPANY' ? 'Smart Solar' : 'Khách'} ký lúc {formatMoment(s.signedAt)}
+              </Text>
+            ))}
+        </Callout>
       ) : finalized && current ? (
         <View style={styles.stack}>
           <Callout
@@ -132,7 +152,7 @@ export function TechContractScreen() {
       ) : !plan.depositPaid ? (
         <StateView
           title="Chờ nhận khoản 30%"
-          description="Khách ký bản in sau khi khoản 30% được xác minh (PayOS báo đã nhận, hoặc kinh doanh xác nhận phiếu thu). Lúc đó in hợp đồng cho khách ký rồi chụp từng trang."
+          description="Khách ký sau khi khoản 30% được xác minh (PayOS báo đã nhận, hoặc kinh doanh xác nhận phiếu thu): ký trong app của khách, hoặc ký bản in rồi bạn chụp từng trang."
           action={
             <Button
               label="Thu 30%"
@@ -159,7 +179,7 @@ export function TechContractScreen() {
           <Text style={[styles.body, { color: theme.text }]}>
             {changingCount
               ? 'Ghi lại số trang của hợp đồng giấy.'
-              : 'Đã nhận 30%. In hợp đồng cho khách ký, đếm số trang rồi ghi vào đây để bắt đầu chụp từng trang.'}
+              : 'Đã nhận 30%. Khách có thể tự ký ở mục Hợp đồng trong app của khách. Nếu khách chọn ký giấy thì in hợp đồng, đếm số trang rồi ghi vào đây để chụp từng trang; bắt đầu bản giấy thì khách không ký trong app nữa.'}
           </Text>
           <SignatureStartForm
             contractId={c.contractId}

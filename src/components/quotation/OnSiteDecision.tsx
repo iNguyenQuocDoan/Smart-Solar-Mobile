@@ -193,7 +193,9 @@ function DecisionForm({
         trình bày.
       </Text>
       {decision === 'AGREED' ? (
-        <Note>Ghi xong, hệ thống lập hợp đồng 30/70 theo đúng báo giá này. Khách đọc hợp đồng rồi trả khoản 30%.</Note>
+        <Note>
+          Ghi xong, hệ thống lập hợp đồng 30/70 theo đúng báo giá này. Quản lý duyệt hợp đồng rồi khách trả khoản 30%.
+        </Note>
       ) : null}
       <FormField label={text.noteLabel} required={decision !== 'AGREED'} error={noteError ?? undefined}>
         <TextBox

@@ -27,6 +27,7 @@ import type { UploadSource } from '@/lib/onsiteSurvey/uploadQueue'
 
 export const techJobKeys = {
   survey: (appointmentId: string) => ['onsite-survey', appointmentId] as const,
+  estimate: (appointmentId: string) => ['onsite-survey', appointmentId, 'pre-survey-estimate'] as const,
   attachmentUrl: (appointmentId: string, attachmentId: string) =>
     ['onsite-survey', appointmentId, 'attachment-url', attachmentId] as const,
   catalog: ['products', 'catalog'] as const,
@@ -47,6 +48,16 @@ export function useOnsiteSurvey(appointmentId: string, { enabled = true }: { ena
     queryKey: techJobKeys.survey(appointmentId),
     queryFn: () => onsiteSurveyService.get(appointmentId),
     enabled: enabled && Boolean(appointmentId),
+  })
+}
+
+/** Ước tính trước khảo sát của khách, không đổi trong lúc khảo sát */
+export function usePreSurveyEstimate(appointmentId: string) {
+  return useQuery({
+    queryKey: techJobKeys.estimate(appointmentId),
+    queryFn: () => onsiteSurveyService.preSurveyEstimate(appointmentId),
+    enabled: Boolean(appointmentId),
+    staleTime: 5 * 60_000,
   })
 }
 

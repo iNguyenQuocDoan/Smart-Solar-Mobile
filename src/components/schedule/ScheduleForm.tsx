@@ -22,7 +22,7 @@ import {
 import { useAppTheme } from '@/theme/theme'
 
 // Ghi hoặc đổi ngày thi công đã thống nhất trực tiếp với khách. Xem khung trống của mình rồi chọn, hoặc tự chọn ngày, gõ giờ. Lịch
-// chỉ là dự kiến, không giữ chỗ; hệ thống xác nhận khi hợp đồng giấy đã chốt. Đổi lịch đang có thì bắt buộc lý do. Như
+// chỉ là dự kiến, không giữ chỗ; hệ thống xác nhận khi hợp đồng đã ký xong. Đổi lịch đang có thì bắt buộc lý do. Như
 // ScheduleDialog.tsx của web (phía kỹ thuật viên)
 
 /** Hẹn trước tối đa khoảng 3 tháng; backend còn kiểm giới hạn của quản trị */
@@ -210,7 +210,7 @@ export function ScheduleFormSheet({
           : view.status === 'RESCHEDULE_REQUIRED'
             ? 'Đã ghi lịch nhưng chưa xác nhận được; xem lý do ở lịch.'
             : view.awaitingContractSignature
-              ? 'Đã ghi lịch dự kiến. Lịch được xác nhận tự động khi hợp đồng giấy đã chốt.'
+              ? 'Đã ghi lịch dự kiến. Lịch được xác nhận tự động khi hợp đồng đã ký xong.'
               : 'Đã ghi lịch dự kiến. Hệ thống đang xác nhận.',
       )
     } catch (e) {
@@ -329,8 +329,8 @@ export function ScheduleFormSheet({
             ) : null}
 
             <Note>
-              Lịch chỉ là dự kiến và chưa giữ chỗ. Hệ thống xác nhận khi hợp đồng sẵn sàng thi công: đã nhận 30% và đã
-              chốt các trang hợp đồng giấy (không cần trả đủ).
+              Lịch chỉ là dự kiến và chưa giữ chỗ. Hệ thống xác nhận khi hợp đồng sẵn sàng thi công: đã nhận 30% và
+              hợp đồng đã ký xong, trong app hoặc trên giấy (không cần trả đủ).
             </Note>
             {error ? <Note tone="danger">{error}</Note> : null}
           </ScrollView>

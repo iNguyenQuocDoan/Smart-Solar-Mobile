@@ -89,6 +89,7 @@ export function TechQuoteScreen() {
   const deposit = useInstallmentPayment(agreedContract, DEPOSIT_SEQUENCE)
   const withdrawal = deposit.data ? agreementWithdrawal(deposit.data) : null
   const openPayment = () => router.push({ pathname: '/tech/job/[id]/payment', params: { id: appointmentId } })
+  const openReview = () => router.push({ pathname: '/tech/job/[id]/review', params: { id: appointmentId } })
   const loading = job.isPending || survey.isPending || (surveyCompleted && quotes.isPending)
   const loadError = job.error ?? survey.error ?? (surveyCompleted ? quotes.error : null)
 
@@ -148,10 +149,10 @@ export function TechQuoteScreen() {
     else if (view.contractId)
       Alert.alert(
         'Đã ghi khách đồng ý',
-        'Hợp đồng 30/70 đã được lập theo báo giá này. Bước tiếp theo: khách đọc hợp đồng và trả khoản 30%.',
+        'Hợp đồng 30/70 đã được lập theo báo giá này. Bước tiếp theo: kiểm tra rồi gửi quản lý duyệt, duyệt xong mới thu khoản 30%.',
         [
           { text: 'Để sau', style: 'cancel' },
-          { text: 'Thu 30%', onPress: openPayment },
+          { text: 'Duyệt hợp đồng', onPress: openReview },
         ],
       )
     // Backend 30/70 luôn trả hợp đồng khi ghi đồng ý; không có là máy chủ chưa cập nhật
@@ -242,6 +243,7 @@ export function TechQuoteScreen() {
           onRevise={() => void startRevision(issued)}
           onDecide={setDeciding}
           onOpenPayment={openPayment}
+          onOpenReview={openReview}
         />
       ) : (
         <StateView

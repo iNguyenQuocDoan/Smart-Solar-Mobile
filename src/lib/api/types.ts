@@ -1,3 +1,5 @@
+import type { DisasterClaimView, ServiceQuotationView } from '@/lib/api/businessV3'
+
 export type UserRole = 'customer' | 'technician' | 'sales' | 'manager' | 'admin'
 
 export type AuthTokens = {
@@ -542,6 +544,11 @@ export type OnSiteSurveyRequest = {
   electricalCabinetNotes?: string | null
   electricalConnectionNotes?: string | null
   installationFeasibility?: string | null
+  structuralSuitability?: string | null
+  structuralAssessmentNotes?: string | null
+  electricalSuitability?: string | null
+  safetyRequirements?: string | null
+  feasibilityReasons?: string | null
   proposedInverterLocation?: string | null
   proposedPanelLayoutNotes?: string | null
   measuredLatitude?: number | null
@@ -588,6 +595,12 @@ export type OnSiteSurveyData = {
   electricalConnectionNotes: string | null
   /** FEASIBLE | FEASIBLE_WITH_CONDITIONS | NOT_FEASIBLE */
   installationFeasibility: string | null
+  /** SUITABLE | SUITABLE_WITH_CONDITIONS | NOT_SUITABLE; biên bản trước V3 không có năm ô này */
+  structuralSuitability?: string | null
+  structuralAssessmentNotes?: string | null
+  electricalSuitability?: string | null
+  safetyRequirements?: string | null
+  feasibilityReasons?: string | null
   proposedInverterLocation: string | null
   proposedPanelLayoutNotes: string | null
   measuredLatitude: number | null
@@ -636,6 +649,21 @@ export type OnSiteSurveyView = {
   attachments: OnSiteSurveyAttachmentView[]
   amendments: OnSiteSurveyAmendmentView[]
   updatedAt: string
+}
+
+/** GET …/onsite-survey/pre-survey-estimate: bản ước tính khách đã chọn lúc đánh giá, chỉ đọc, không phải số đo thực tế */
+export type PreSurveyEstimate = {
+  source: string
+  selectedAt: string
+  energyStatus: string | null
+  mountingType: string | null
+  productName: string | null
+  estimatedPanelCount: number
+  estimatedCapacityKwp: number
+  estimatedAnnualEnergyKwh: number | null
+  estimatedSpecificYieldKwhPerKwpYear: number | null
+  panelTiltDegree: number | null
+  panelAzimuthDegree: number | null
 }
 
 export type OnSiteSurveyAttachmentUrlView = {
@@ -1176,7 +1204,11 @@ export type InstalledAsset = {
   status: string
   quantity: number
   warrantyMonths: number | null
+  warrantyStartsAt?: string | null
   warrantyEndsAt: string | null
+  /** Thiết bị mà thiết bị này thay */
+  replacesAssetId?: string | null
+  specifications?: string | null
   /** "Đang bảo hành" / "Đang sửa chữa" khi thiết bị đang được mang đi sửa */
   offSiteLabel?: string | null
 }
@@ -1194,6 +1226,12 @@ export type ServiceItem = {
   status: string
   workResult: string | null
   partsUsed: string | null
+  coverageReason?: string | null
+  isSupplementary?: boolean
+  quotationId?: string | null
+  /** REPAIR | REPLACEMENT | PARTS | LABOR | TRANSPORT: phần bảo hành chịu và phần khách trả */
+  coveredRemedies?: string[] | null
+  payableRemedies?: string[] | null
 }
 
 /** `visitId`: buổi hẹn đã gắn ảnh; view buổi hẹn trả cả ảnh của các buổi trước trong cùng yêu cầu */
@@ -1220,7 +1258,7 @@ export type AfterSalesVisit = {
   description: string
   items: ServiceItem[]
   assets: InstalledAsset[]
-  /** Đã báo cáo kiểm tra và đang chờ tại công trình để sửa luôn (làm trên web) */
+  /** Đã báo cáo kiểm tra và đang chờ tại công trình để sửa luôn trong cùng buổi */
   waitingOnSite: boolean
   evidence: ServiceEvidence[]
 }
@@ -1242,10 +1280,20 @@ export type PickupItem = {
   /** REPAIRED | NOT_REPAIRED | REPLACED_BY_MANUFACTURER */
   repairOutcome: string | null
   progressNote: string | null
-  replacement: { manufacturer: string; model: string; serialNumber: string } | null
+  replacement: {
+    manufacturer: string
+    model: string
+    serialNumber: string
+    specifications?: string | null
+    reason?: string | null
+  } | null
   returnedSerialNumber: string | null
   reinstalledAt: string | null
   originalDisposition: string | null
+  /** Thiết bị về tới Smart Solar (chưa lắp lại) */
+  receivedBackAt?: string | null
+  /** AWAITING_REPLACEMENT_DEVICE | FINANCIAL_ELIGIBILITY_UNRESOLVED */
+  replacementBlocker?: string | null
 }
 
 /** Phiếu nhận thiết bị mang đi sửa / bảo hành */
@@ -1316,7 +1364,8 @@ export type ServiceRequest = ServiceRequestSummary & {
   cancellationReason: string | null
   items: ServiceItem[]
   visits: ServiceVisit[]
-  quotations: { quotationId: string; status: string }[]
+  quotations: ServiceQuotationView[]
+  claim?: DisasterClaimView | null
   evidence: ServiceEvidence[]
   equipmentPickups?: PickupReceipt[] | null
 }
@@ -1324,6 +1373,8 @@ export type ServiceRequest = ServiceRequestSummary & {
 /** Hạn bảo hành lắp đặt và thiết bị của một công trình đã bàn giao */
 export type WarrantyView = {
   projectId: string
+  handoverAt?: string | null
+  warrantyMonths?: number | null
   warrantyEndsAt: string | null
   underWarranty: boolean
   /** NOT_HANDED_OVER | NOT_RECORDED | ACTIVE | EXPIRED */

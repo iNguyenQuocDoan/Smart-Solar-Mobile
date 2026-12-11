@@ -5,6 +5,7 @@ import {
   expectedReturnSerial,
   hasEquipmentAway,
   identifiableLots,
+  isUnrepairedReturn,
   offSiteItemIds,
   onSite,
   pickupAwaitingCustomer,
@@ -91,7 +92,19 @@ test('pickupCandidates: hạng mục gắn lô lấy thiết bị cùng loại �
   )
 })
 
-test('returnableItems: phiếu khách đã xác nhận, đã sửa xong hoặc có thiết bị thay thế', () => {
+test('pickupCandidates: hạng mục có mã lỗi chỉ mang đi khi quản lý duyệt cách mang đi hoặc thay', () => {
+  const v = repairVisit({ items: [item('i1', { assetId: 'a1' })], assets: [asset('a1')] })
+  const diagnosis = (repairMethod, repairMethodApproved) => [
+    { itemId: 'i1', diagnosisState: 'CLASSIFIED', repairMethod, repairMethodApproved },
+  ]
+  assert.equal(pickupCandidates(v, [], diagnosis('OFF_SITE', true)).length, 1)
+  assert.equal(pickupCandidates(v, [], diagnosis('OFF_SITE', false)).length, 0)
+  assert.equal(pickupCandidates(v, [], diagnosis('ON_SITE', true)).length, 0)
+  // Hạng mục cũ, ghi trước khi có mã lỗi
+  assert.equal(pickupCandidates(v, [], [{ ...diagnosis(null, false)[0], diagnosisState: null }]).length, 1)
+})
+
+test('returnableItems: phiếu khách đã xác nhận, đã sửa xong, có thiết bị thay thế hoặc trả nguyên trạng', () => {
   const receipts = [
     receipt('CONFIRMED', [
       pickupItem('a', { repairOutcome: 'REPAIRED' }),
@@ -103,8 +116,11 @@ test('returnableItems: phiếu khách đã xác nhận, đã sửa xong hoặc c
   ]
   assert.deepEqual(
     returnableItems(repairVisit(), receipts).map((x) => x.item.pickupItemId),
-    ['a', 'c'],
+    ['a', 'b', 'c'],
   )
+  assert.equal(expectedReturnSerial(receipts[0].items[1]), 'SN-b')
+  assert.equal(isUnrepairedReturn(receipts[0].items[1]), true)
+  assert.equal(isUnrepairedReturn(receipts[0].items[0]), false)
   assert.deepEqual(returnableItems(repairVisit({ purpose: 'MAINTENANCE' }), receipts), [])
   assert.equal(expectedReturnSerial(receipts[0].items[0]), 'SN-a')
   assert.equal(expectedReturnSerial(receipts[0].items[2]), 'NEW-1')
@@ -127,6 +143,11 @@ test('pickupItemState: cùng câu cho mọi vai trò', () => {
     'Đã sửa xong, chờ lắp lại',
   )
   assert.equal(pickupItemState(pickupItem('a', { status: 'RETURNED' }), { status: 'CONFIRMED' }).tone, 'success')
+  assert.match(
+    pickupItemState(pickupItem('a', { status: 'RETURNED', repairOutcome: 'NOT_REPAIRED' }), { status: 'CONFIRMED' })
+      .label,
+    /chưa sửa/,
+  )
   assert.equal(pickupItemState(pickupItem('a'), { status: 'CANCELLED' }).label, 'Không mang đi')
   assert.equal(
     pickupItemState(pickupItem('a', { label: 'Đang bảo hành' }), { status: 'CONFIRMED' }).label,

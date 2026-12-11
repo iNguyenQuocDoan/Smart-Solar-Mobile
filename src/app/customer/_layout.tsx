@@ -16,6 +16,12 @@ function CustomerMenu({ children }: { children: ReactNode }) {
       href: '/customer',
       match: (p) => p === '/customer' || p.startsWith('/customer/project'),
     },
+    {
+      label: 'Hợp đồng',
+      icon: 'document-text-outline',
+      href: '/customer/contracts',
+      match: (p) => p.startsWith('/customer/contracts'),
+    },
     { label: 'Thiết bị', icon: 'hardware-chip-outline', href: '/customer/devices' },
     {
       label: 'Bảo hành, sửa chữa',

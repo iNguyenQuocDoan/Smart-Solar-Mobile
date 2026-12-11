@@ -6,8 +6,10 @@ import { Button, ChoiceGroup, Field, Panel, SectionTitle, StatusText } from '@/c
 import { usePickupWrite } from '@/hooks/queries'
 import { ApiError } from '@/lib/api/client'
 import { uploadImage } from '@/lib/api/files'
+import type { ServiceItemDiagnosisView } from '@/lib/api/businessV3'
 import { visitService } from '@/lib/api/services'
 import type { AfterSalesVisit, InstalledAsset, PickupItem, PickupReceipt, SerialCheck } from '@/lib/api/types'
+import { addDays, formatDate, todayVn } from '@/lib/format'
 import { assetTypeLabel } from '@/lib/installation'
 import {
   CANCEL_REASON_MAX,
@@ -20,6 +22,7 @@ import {
   SERIAL_MAX,
   expectedReturnSerial,
   identifiableLots,
+  isUnrepairedReturn,
   pickupAwaitingCustomer,
   pickupBody,
   pickupCandidates,
@@ -56,13 +59,22 @@ async function uploadPair(devicePhoto: SerialPhotosDraft['devicePhoto'], labelPh
   return [device, label] as [string, string]
 }
 
-export function PickupSection({ visit, receipts }: { visit: AfterSalesVisit; receipts: PickupReceipt[] }) {
+export function PickupSection({
+  visit,
+  receipts,
+  diagnoses,
+}: {
+  visit: AfterSalesVisit
+  receipts: PickupReceipt[]
+  diagnoses: ServiceItemDiagnosisView[]
+}) {
   const theme = useAppTheme()
   const [creating, setCreating] = useState(false)
   const [cancelling, setCancelling] = useState<string | null>(null)
   const [returning, setReturning] = useState<string | null>(null)
-  const candidates = pickupCandidates(visit, receipts)
+  const candidates = pickupCandidates(visit, receipts, diagnoses)
   const returnable = returnableItems(visit, receipts)
+  const back = returnable.filter((x) => !isUnrepairedReturn(x.item)).length
   const returnableIds = new Set(returnable.map((x) => x.item.pickupItemId))
   const waiting = pickupAwaitingCustomer(receipts, visit.visitId)
   if (candidates.length === 0 && receipts.length === 0) return null
@@ -77,9 +89,9 @@ export function PickupSection({ visit, receipts }: { visit: AfterSalesVisit; rec
           Khách cần xác nhận phiếu nhận trên điện thoại hoặc web của họ. Xác nhận xong bạn mới gửi được báo cáo.
         </Text>
       ) : null}
-      {returnable.length > 0 ? (
+      {back > 0 ? (
         <Text style={[styles.body, { color: theme.danger }]}>
-          Có {returnable.length} thiết bị đã về chờ lắp lại. Gõ đúng serial trên tem khi lắp.
+          Có {back} thiết bị đã về chờ lắp lại. Gõ đúng serial trên tem khi lắp.
         </Text>
       ) : null}
       {candidates.length > 0 && !creating ? (
@@ -120,9 +132,15 @@ export function PickupSection({ visit, receipts }: { visit: AfterSalesVisit; rec
                 <Text style={[styles.meta, { color: theme.textMuted }]}>
                   Serial cần thấy: {expectedReturnSerial(item)}
                 </Text>
+                {isUnrepairedReturn(item) ? (
+                  <Text style={[styles.meta, { color: theme.textMuted }]}>
+                    Chỉ trả nguyên trạng khi quản lý đã cho phép (khách không nhận thiết bị thay).
+                  </Text>
+                ) : null}
                 <Button
-                  label="Lắp lại thiết bị"
+                  label={isUnrepairedReturn(item) ? 'Trả lại nguyên trạng' : 'Lắp lại thiết bị'}
                   icon="construct-outline"
+                  variant={isUnrepairedReturn(item) ? 'secondary' : 'primary'}
                   compact
                   onPress={() => setReturning(item.pickupItemId)}
                 />
@@ -168,6 +186,7 @@ function PickupForm({
   const [destinationType, setDestinationType] = useState('MANUFACTURER')
   const [destinationName, setDestinationName] = useState('')
   const [notes, setNotes] = useState('')
+  const [expectedReturnDate, setExpectedReturnDate] = useState('')
   const [acknowledged, setAcknowledged] = useState(false)
   const [error, setError] = useState('')
   const pending = create.isPending
@@ -188,7 +207,7 @@ function PickupForm({
     })
 
   function submit() {
-    const draft = { destinationType, destinationName, notes, acknowledged, devices }
+    const draft = { destinationType, destinationName, notes, expectedReturnDate, acknowledged, devices }
     const problem = pickupError(draft)
     if (problem) return setError(problem)
     setError('')
@@ -280,6 +299,16 @@ function PickupForm({
         maxLength={DESTINATION_NAME_MAX}
         editable={!pending}
       />
+      <ChoiceGroup
+        label="Dự kiến trả (không bắt buộc)"
+        value={expectedReturnDate || null}
+        options={[7, 14, 30].map((days) => {
+          const date = addDays(todayVn(), days)
+          return { value: date, label: `${days} ngày, ${formatDate(date)}` }
+        })}
+        disabled={pending}
+        onChange={(value) => setExpectedReturnDate(value === expectedReturnDate ? '' : value)}
+      />
       <Field
         label="Ghi chú"
         value={notes}
@@ -357,16 +386,19 @@ function ReturnItem({ visitId, item, onClose }: { visitId: string; item: PickupI
   const intro =
     item.repairOutcome === 'REPLACED_BY_MANUFACTURER' && item.replacement
       ? `Lắp thiết bị thay thế ${item.replacement.manufacturer} ${item.replacement.model}, serial ${expectedReturnSerial(item)}.`
-      : `Lắp lại thiết bị cũ, serial ${item.originalSerialNumber}.`
+      : isUnrepairedReturn(item)
+        ? `Trả khách thiết bị cũ chưa sửa được, serial ${item.originalSerialNumber}. Hạng mục này không ghi là đã sửa.`
+        : `Lắp lại thiết bị cũ, serial ${item.originalSerialNumber}.`
   return (
     <SerialPhotosForm
       intro={intro}
       withNote
-      submitLabel="Xác nhận đã lắp"
+      submitLabel={isUnrepairedReturn(item) ? 'Xác nhận đã trả' : 'Xác nhận đã lắp'}
       pending={giveBack.isPending}
       onSubmit={(draft) =>
         giveBack.mutateAsync(draft).then(() => {
-          Alert.alert('Đã ghi lắp lại', 'Báo kết quả hạng mục này trong báo cáo công việc.')
+          if (isUnrepairedReturn(item)) Alert.alert('Đã ghi trả lại nguyên trạng')
+          else Alert.alert('Đã ghi lắp lại', 'Báo kết quả hạng mục này trong báo cáo công việc.')
           onClose()
         })
       }

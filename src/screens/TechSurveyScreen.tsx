@@ -21,6 +21,7 @@ import { BomSection } from '@/components/survey/BomSection'
 import { PhotosSection, ROOF_PHOTO_ANCHOR, SectionPhotos } from '@/components/survey/PhotosSection'
 import { SectionSheet, StepHeader } from '@/components/survey/SectionStepper'
 import { StartSurvey } from '@/components/survey/StartSurvey'
+import { SurveyEstimate } from '@/components/survey/SurveyEstimate'
 import { SurveySummary } from '@/components/survey/SurveySummary'
 import {
   ElectricSection,
@@ -142,6 +143,7 @@ function CompletedSurvey({ survey }: { job: TechnicianJob; survey: OnSiteSurveyV
   return (
     <View style={styles.stack}>
       <Note tone="success">Đã hoàn thành lúc {formatMoment(survey.completedAt)}.</Note>
+      <SurveyEstimate appointmentId={survey.appointmentId} survey={survey.data} />
       <SurveySummary survey={survey} products={catalog.data?.items ?? undefined} />
       <PhotosSection appointmentId={survey.appointmentId} attachments={survey.attachments} />
     </View>
@@ -214,7 +216,8 @@ function SurveyEditor({
       if (!alive) return
       const choice = draftChoice(saved, survey)
       if (choice === 'restore' && saved) {
-        setForm(saved.form)
+        // Nháp từ bản app cũ thiếu ô mới: lấy giá trị trên hệ thống để lần lưu sau không xoá mất
+        setForm({ ...formFromView(survey), ...saved.form })
         setDraft({ kind: 'restored' })
       } else if (choice === 'conflict' && saved) setDraft({ kind: 'conflict', draft: saved })
       else {
@@ -424,7 +427,7 @@ function SurveyEditor({
 
   /** Giữ phần đang nhập (hoặc nháp trên máy); lần lưu sau ghi đè bản trên hệ thống vì người dùng đã chọn vậy */
   function keepMine(next?: OnSiteSurveyForm) {
-    if (next) setForm(next)
+    if (next) setForm({ ...formFromView(survey), ...next })
     baseView.current = survey
     setBaseRevision(survey.revision)
     setActionError(null)
@@ -471,7 +474,12 @@ function SurveyEditor({
           </>
         )
       case 'plan':
-        return <PlanSection {...props} />
+        return (
+          <>
+            <SurveyEstimate appointmentId={appointmentId} survey={survey.data} />
+            <PlanSection {...props} />
+          </>
+        )
       case 'bom':
         return (
           <BomSection

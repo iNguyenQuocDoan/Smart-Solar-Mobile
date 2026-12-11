@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { Button, Panel, SectionTitle } from '@/components/ui'
 import { Note } from '@/components/form'
 import { StartSurvey } from '@/components/survey/StartSurvey'
+import { useTechnicalReview, useTechSigning } from '@/hooks/contracts'
 import { useTechInstallation } from '@/hooks/queries'
 import {
   useContract,
@@ -14,6 +15,8 @@ import {
   useTechQuotations,
 } from '@/hooks/techJob'
 import type { TechnicianJob } from '@/lib/api/types'
+import { reviewCleared, reviewStepText } from '@/lib/contract/review'
+import { inAppSigningText } from '@/lib/contract/signing'
 import { formatMoment } from '@/lib/format'
 import { depositStepText } from '@/lib/payment/display'
 import { DEPOSIT_SEQUENCE, isVerifiedInstallmentPaid } from '@/lib/payment/rules'
@@ -24,8 +27,8 @@ import { liveSchedule, scheduleStepText } from '@/lib/schedule/rules'
 import { installationStepText } from '@/lib/techInstallation'
 import { useAppTheme } from '@/theme/theme'
 
-// Tiến độ làm việc tại công trình: Khảo sát → Báo giá → Thu 30% → Ký hợp đồng giấy → Hẹn ngày thi công → Lắp đặt. Mỗi bước nói
-// việc tiếp theo và mở màn của bước đó. Hẹn ngày làm được ngay khi đã nhận 30%, song song với ký giấy; lịch được xác nhận thì
+// Tiến độ làm việc tại công trình: Khảo sát → Báo giá → Duyệt hợp đồng → Thu 30% → Ký hợp đồng (giấy hoặc trong app của khách) →
+// Hẹn ngày thi công → Lắp đặt. Mỗi bước nói việc tiếp theo và mở màn của bước đó. Hẹn ngày làm được ngay khi đã nhận 30%, song song với ký giấy; lịch được xác nhận thì
 // backend lập dự án thi công, bắt đầu / ảnh / thiết bị / báo cáo làm ở màn công trình (cùng màn của mục Lắp đặt)
 
 const WORKING_STATUSES = new Set(['ACCEPTED', 'ASSIGNED', 'COMPLETED'])
@@ -42,8 +45,11 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
   const contractId = quotes.data?.find((q) => q.status === 'ACCEPTED' && q.contractId)?.contractId ?? null
   const deposit = useInstallmentPayment(contractId, DEPOSIT_SEQUENCE, { enabled: working })
   const depositPaid = isVerifiedInstallmentPaid(deposit.data)
-  // Hợp đồng chỉ cần đọc khi đã nhận 30% (lúc đó mới ký giấy)
+  const review = useTechnicalReview(contractId, { enabled: working })
+  const reviewStep = review.data ? reviewStepText(review.data.review) : null
+  // Hợp đồng chỉ cần đọc khi đã nhận 30% (lúc đó mới ký)
   const contract = useContract(contractId, { enabled: working && depositPaid })
+  const signing = useTechSigning(contractId, { enabled: working && depositPaid })
   const schedules = useContractSchedules(contractId, { enabled: working && depositPaid })
   const live = liveSchedule(schedules.data)
   // Lịch được xác nhận thì backend lập dự án thi công và giao cho mình; chỉ đọc khi đã có dự án
@@ -54,6 +60,7 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
   const started = completed || view?.status === 'IN_PROGRESS'
   const openSurvey = () => router.push({ pathname: '/tech/job/[id]/survey', params: { id: job.appointmentId } })
   const openQuote = () => router.push({ pathname: '/tech/job/[id]/quote', params: { id: job.appointmentId } })
+  const openReview = () => router.push({ pathname: '/tech/job/[id]/review', params: { id: job.appointmentId } })
   const openPayment = () => router.push({ pathname: '/tech/job/[id]/payment', params: { id: job.appointmentId } })
   const openContract = () => router.push({ pathname: '/tech/job/[id]/contract', params: { id: job.appointmentId } })
   const openSchedule = () => router.push({ pathname: '/tech/job/[id]/schedule', params: { id: job.appointmentId } })
@@ -61,7 +68,10 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
   const quote = stage ? quotationStepText(stage) : null
   const agreed = stage?.kind === 'accepted'
   const depositStep = deposit.data ? depositStepText(deposit.data) : null
-  const paper = contract.data ? signatureStepText(contract.data, contract.data.paymentPlan?.signature ?? null) : null
+  const cleared = depositPaid || reviewCleared(review.data?.review)
+  const inApp = inAppSigningText(signing.data)
+  const signed =
+    inApp ?? (contract.data ? signatureStepText(contract.data, contract.data.paymentPlan?.signature ?? null) : null)
   const openProject = () => router.push({ pathname: '/tech/installation/[id]', params: { id: projectId } } as Href)
   const plan = schedules.data ? scheduleStepText(live) : null
   const install = project.data ? installationStepText(project.data) : null
@@ -121,11 +131,40 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
       </Step>
       <Step
         index={3}
-        title="Thu 30%"
-        state={!agreed ? 'todo' : depositStep?.done ? 'done' : 'current'}
+        title="Duyệt hợp đồng"
+        state={!agreed || !contractId ? 'todo' : cleared ? 'done' : 'current'}
         detail={
-          !agreed
-            ? 'Thu tại chỗ khi khách đồng ý báo giá.'
+          !agreed || !contractId
+            ? 'Khách đồng ý báo giá thì hợp đồng được lập. Kiểm tra rồi gửi quản lý duyệt.'
+            : review.isPending
+              ? 'Đang tải hợp đồng…'
+              : review.error
+                ? review.error.message
+                : (reviewStep?.detail ?? '')
+        }
+      >
+        {agreed && contractId && review.data ? (
+          <Button
+            label={
+              review.data.allowedActions.canSubmit && !cleared
+                ? 'Kiểm tra và gửi duyệt'
+                : 'Xem hợp đồng và kết quả duyệt'
+            }
+            icon="shield-checkmark-outline"
+            variant={review.data.allowedActions.canSubmit && !cleared ? 'primary' : 'secondary'}
+            onPress={openReview}
+          />
+        ) : review.error ? (
+          <Button label="Thử lại" variant="secondary" compact onPress={() => void review.refetch()} />
+        ) : null}
+      </Step>
+      <Step
+        index={4}
+        title="Thu 30%"
+        state={!agreed || !cleared ? 'todo' : depositStep?.done ? 'done' : 'current'}
+        detail={
+          !agreed || (contractId && !cleared)
+            ? 'Thu tại chỗ khi quản lý đã duyệt hợp đồng.'
             : !contractId
               ? 'Báo giá này chưa có hợp đồng 30/70. Xử lý trên web Smart Solar.'
               : deposit.isPending
@@ -135,7 +174,7 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
                   : (depositStep?.detail ?? 'Thu bằng mã QR hoặc tiền mặt.')
         }
       >
-        {agreed && contractId ? (
+        {agreed && contractId && cleared ? (
           <Button
             label={depositStep?.done ? 'Xem khoản 30%' : 'Thu 30%'}
             icon={depositStep?.done ? 'checkmark-done-outline' : 'cash-outline'}
@@ -145,35 +184,35 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
         ) : null}
       </Step>
       <Step
-        index={4}
-        title="Ký hợp đồng giấy"
-        state={!depositPaid ? 'todo' : paper?.done ? 'done' : 'current'}
+        index={5}
+        title="Ký hợp đồng"
+        state={!depositPaid ? 'todo' : signed?.done ? 'done' : 'current'}
         detail={
           !depositPaid
-            ? 'Khách ký bản in sau khi khoản 30% được xác minh, rồi chụp từng trang.'
+            ? 'Sau khi khoản 30% được xác minh: khách ký trong app của khách, hoặc ký bản in rồi bạn chụp từng trang.'
             : contract.isPending
               ? 'Đang tải hợp đồng…'
               : contract.error
                 ? contract.error.message
-                : (paper?.detail ?? 'In hợp đồng cho khách ký, rồi chụp từng trang.')
+                : (signed?.detail ?? 'Khách ký trong app, hoặc in hợp đồng cho khách ký rồi chụp từng trang.')
         }
       >
         {depositPaid && contractId ? (
           <Button
-            label={paper?.done ? 'Xem hợp đồng giấy' : 'Chụp hợp đồng giấy'}
-            icon={paper?.done ? 'document-text-outline' : 'camera-outline'}
-            variant={paper?.done ? 'secondary' : 'primary'}
+            label={inApp || signed?.done ? 'Xem tiến độ ký' : 'Chụp hợp đồng giấy'}
+            icon={inApp || signed?.done ? 'document-text-outline' : 'camera-outline'}
+            variant={inApp || signed?.done ? 'secondary' : 'primary'}
             onPress={openContract}
           />
         ) : null}
       </Step>
       <Step
-        index={5}
+        index={6}
         title="Hẹn ngày thi công"
         state={!depositPaid ? 'todo' : plan?.done ? 'done' : 'current'}
         detail={
           !depositPaid
-            ? 'Hẹn được khi khoản 30% đã được xác minh, làm song song với ký giấy.'
+            ? 'Hẹn được khi khoản 30% đã được xác minh, làm song song với ký hợp đồng.'
             : schedules.isPending
               ? 'Đang tải lịch thi công…'
               : schedules.error
@@ -191,12 +230,12 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
         ) : null}
       </Step>
       <Step
-        index={6}
+        index={7}
         title="Lắp đặt"
         state={!projectId ? 'todo' : install?.done ? 'done' : 'current'}
         detail={
           !projectId
-            ? 'Lịch thi công được xác nhận (sau khi chốt hợp đồng giấy) thì dự án thi công được lập. Bắt đầu lắp đặt từ đây.'
+            ? 'Lịch thi công được xác nhận (sau khi ký hợp đồng) thì dự án thi công được lập. Bắt đầu lắp đặt từ đây.'
             : project.isPending
               ? 'Đang tải công trình…'
               : project.error

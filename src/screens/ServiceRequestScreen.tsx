@@ -16,14 +16,19 @@ import {
   SectionTitle,
   StatusText,
 } from '@/components/ui'
-import { useServiceRequest, useServiceRequestWrite } from '@/hooks/queries'
+import { RepairQuotationLines } from '@/components/visit/RepairQuotationLines'
+import { useRepairWarranties, useServiceRequest, useServiceRequestWrite } from '@/hooks/queries'
 import { serviceRequestService } from '@/lib/api/services'
-import type { PickupReceipt, ServiceRequest } from '@/lib/api/types'
-import { dateOf, formatAppointment, formatDate, formatMoment } from '@/lib/format'
+import type { PickupItem, PickupReceipt, ServiceItem, ServiceRequest } from '@/lib/api/types'
+import { remediesText } from '@/lib/contract/warranty'
+import { dateOf, formatAppointment, formatDate, formatMoment, formatMoney } from '@/lib/format'
 import { projectTitle } from '@/lib/installation'
 import { ACK_NOTE_MAX, hasEquipmentAway } from '@/lib/pickup'
+import { quotationStatus, visibleQuotations } from '@/lib/serviceQuotation'
 import {
+  DISASTERS,
   REASON_MAX,
+  claimStatus,
   coverageLabel,
   lastReport,
   nextStep,
@@ -36,7 +41,7 @@ import { itemStatus } from '@/lib/afterSalesVisit'
 import { useAppTheme } from '@/theme/theme'
 
 // Một yêu cầu bảo hành / sửa chữa của khách: tình hình, xác nhận lịch hẹn, xác nhận phiếu nhận thiết bị mang đi sửa, nghiệm
-// thu, hạng mục, buổi hẹn, ảnh. Nút chỉ hiện khi trạng thái cho phép; backend vẫn kiểm lại
+// thu, hạng mục, báo giá, bảo hành phần sửa, buổi hẹn, ảnh. Nút chỉ hiện khi trạng thái cho phép; backend vẫn kiểm lại
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Vui lòng thử lại.')
 
@@ -92,24 +97,12 @@ export function ServiceRequestScreen() {
               <KeyValue label="Phần sửa bảo hành đến" value={formatDate(dateOf(r.repairWarrantyEndsAt))} />
             ) : null}
           </Panel>
-          {r.items.length > 0 ? (
-            <Panel>
-              <SectionTitle detail={`${r.items.length} hạng mục`}>Kết quả kiểm tra</SectionTitle>
-              {r.items.map((item, i) => (
-                <ListRow key={item.itemId} last={i === r.items.length - 1} style={styles.top}>
-                  <View style={styles.flex}>
-                    <Text style={[styles.name, { color: theme.text }]}>{item.description}</Text>
-                    <Text style={[styles.meta, { color: theme.textMuted }]}>{item.diagnosis}</Text>
-                    <Text style={[styles.meta, { color: theme.textMuted }]}>{coverageLabel(item.coverage)}</Text>
-                    {item.workResult ? (
-                      <Text style={[styles.meta, { color: theme.textMuted }]}>Kết quả: {item.workResult}</Text>
-                    ) : null}
-                  </View>
-                  <StatusText tone={itemStatus(item.status).tone}>{itemStatus(item.status).label}</StatusText>
-                </ListRow>
-              ))}
-            </Panel>
-          ) : null}
+          <Items title="Kết quả kiểm tra" items={r.items.filter((i) => i.status !== 'DECLINED')} />
+          <Items title="Không làm" items={r.items.filter((i) => i.status === 'DECLINED')} />
+          <Quotations request={r} />
+          <Claim request={r} />
+          {/* Chỉ phần đã làm xong mới có bảo hành phần sửa */}
+          {r.items.some((i) => i.status === 'DONE') ? <RepairWarranties requestId={r.requestId} /> : null}
           {r.visits.length > 0 ? (
             <Panel>
               <SectionTitle>Buổi hẹn</SectionTitle>
@@ -146,6 +139,111 @@ export function ServiceRequestScreen() {
         </>
       ) : null}
     </Screen>
+  )
+}
+
+function Items({ title, items }: { title: string; items: ServiceItem[] }) {
+  const theme = useAppTheme()
+  if (items.length === 0) return null
+  return (
+    <Panel>
+      <SectionTitle detail={`${items.length} hạng mục`}>{title}</SectionTitle>
+      {items.map((item, i) => {
+        const covered = remediesText(item.coveredRemedies)
+        const payable = remediesText(item.payableRemedies)
+        return (
+          <ListRow key={item.itemId} last={i === items.length - 1} style={styles.top}>
+            <View style={styles.flex}>
+              <Text style={[styles.name, { color: theme.text }]}>{item.description}</Text>
+              <Text style={[styles.meta, { color: theme.textMuted }]}>{item.diagnosis}</Text>
+              <Text style={[styles.meta, { color: theme.textMuted }]}>{coverageLabel(item.coverage)}</Text>
+              {item.coverageReason ? (
+                <Text style={[styles.meta, { color: theme.textMuted }]}>{item.coverageReason}</Text>
+              ) : null}
+              {covered ? <Text style={[styles.meta, { color: theme.textMuted }]}>Bảo hành chịu: {covered}</Text> : null}
+              {payable ? <Text style={[styles.meta, { color: theme.text }]}>Bạn trả: {payable}</Text> : null}
+              {item.workResult ? (
+                <Text style={[styles.meta, { color: theme.textMuted }]}>Kết quả: {item.workResult}</Text>
+              ) : null}
+            </View>
+            <StatusText tone={itemStatus(item.status).tone}>{itemStatus(item.status).label}</StatusText>
+          </ListRow>
+        )
+      })}
+    </Panel>
+  )
+}
+
+function Quotations({ request }: { request: ServiceRequest }) {
+  const quotations = visibleQuotations(request.quotations)
+  if (quotations.length === 0) return null
+  return (
+    <Panel>
+      <SectionTitle>Báo giá sửa chữa</SectionTitle>
+      {quotations.map((q, i) => {
+        const status = quotationStatus(q.status)
+        return (
+          <ListRow key={q.quotationId} last={i === quotations.length - 1} style={styles.column}>
+            <StatusText tone={status.tone}>
+              Lần {q.version}: {status.label}
+            </StatusText>
+            <RepairQuotationLines quotation={q} />
+          </ListRow>
+        )
+      })}
+    </Panel>
+  )
+}
+
+function Claim({ request }: { request: ServiceRequest }) {
+  const claim = request.claim
+  if (!claim) return null
+  const status = claimStatus(claim)
+  return (
+    <Panel>
+      <SectionTitle>Hỗ trợ thiên tai</SectionTitle>
+      <StatusText tone={status.tone}>{status.label}</StatusText>
+      <KeyValue label="Thiên tai" value={DISASTERS[claim.disasterType] ?? claim.disasterType} />
+      <KeyValue label="Xảy ra lúc" value={formatMoment(claim.incidentOccurredAt)} />
+      {claim.status === 'APPROVED' ? (
+        <KeyValue
+          label="Mức hỗ trợ"
+          value={`${claim.coveragePercent}%, tối đa ${formatMoney(claim.perIncidentLimit)} mỗi lần`}
+        />
+      ) : null}
+      {claim.decisionReason ? <KeyValue label="Lý do" value={claim.decisionReason} /> : null}
+    </Panel>
+  )
+}
+
+function RepairWarranties({ requestId }: { requestId: string }) {
+  const theme = useAppTheme()
+  const query = useRepairWarranties(requestId, true)
+  if (query.isSuccess && query.data.length === 0) return null
+  return (
+    <Panel>
+      <SectionTitle>Bảo hành phần đã sửa</SectionTitle>
+      <QueryState loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} />
+      {query.data?.map((w, i) => (
+        <ListRow key={w.itemId} last={i === query.data.length - 1} style={styles.column}>
+          <Text style={[styles.name, { color: theme.text }]}>{w.description}</Text>
+          {w.completedScope ? (
+            <Text style={[styles.meta, { color: theme.textMuted }]}>Đã làm: {w.completedScope}</Text>
+          ) : null}
+          <Text style={[styles.meta, { color: theme.text }]}>
+            {w.endsAt
+              ? `Bảo hành${w.months ? ` ${w.months} tháng` : ''}, đến ${formatDate(dateOf(w.endsAt))}`
+              : 'Chưa bắt đầu tính bảo hành.'}
+          </Text>
+          {w.policy?.conditions ? (
+            <Text style={[styles.meta, { color: theme.textMuted }]}>Điều kiện: {w.policy.conditions}</Text>
+          ) : null}
+          {w.policy?.exclusions ? (
+            <Text style={[styles.meta, { color: theme.textMuted }]}>Không bảo hành: {w.policy.exclusions}</Text>
+          ) : null}
+        </ListRow>
+      ))}
+    </Panel>
   )
 }
 
@@ -202,8 +300,46 @@ function Pickups({ request }: { request: ServiceRequest }) {
             />
           )
         }
+        itemActions={(_, item) =>
+          item.status === 'RETURNED' || item.status === 'REPLACED' ? (
+            <AcknowledgeReturn request={request} item={item} />
+          ) : null
+        }
       />
     </Panel>
+  )
+}
+
+/** Khách xác nhận đã nhận lại thiết bị. API không báo đã xác nhận trước đó hay chưa; gửi lại không đổi gì */
+function AcknowledgeReturn({ request, item }: { request: ServiceRequest; item: PickupItem }) {
+  const theme = useAppTheme()
+  const ack = useServiceRequestWrite(request.requestId, () =>
+    serviceRequestService.acknowledgeReturn(item.pickupItemId, null),
+  )
+  if (ack.isSuccess) return <StatusText tone="success">Bạn đã xác nhận nhận lại thiết bị</StatusText>
+  const text =
+    item.repairOutcome === 'NOT_REPAIRED'
+      ? 'Bạn nhận lại thiết bị cũ, thiết bị này chưa được sửa.'
+      : item.status === 'REPLACED'
+        ? 'Bạn nhận thiết bị thay thế đã lắp tại công trình.'
+        : 'Bạn nhận lại thiết bị đã sửa xong và đã lắp.'
+  return (
+    <View style={styles.form}>
+      <Button
+        label={item.repairOutcome === 'NOT_REPAIRED' ? 'Xác nhận đã nhận lại (chưa sửa)' : 'Xác nhận đã nhận lại'}
+        icon="checkmark-done-outline"
+        variant="secondary"
+        compact
+        loading={ack.isPending}
+        onPress={() =>
+          Alert.alert('Xác nhận nhận lại thiết bị?', `${text} Serial ${item.returnedSerialNumber ?? ''}.`, [
+            { text: 'Xem lại', style: 'cancel' },
+            { text: 'Xác nhận', onPress: () => ack.mutate(undefined) },
+          ])
+        }
+      />
+      {ack.error ? <Text style={[styles.error, { color: theme.danger }]}>{errorText(ack.error)}</Text> : null}
+    </View>
   )
 }
 
@@ -349,6 +485,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
   flex: { flex: 1 },
   top: { alignItems: 'flex-start' },
+  column: { flexDirection: 'column', alignItems: 'stretch', gap: 4 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   form: { gap: 8 },
 })

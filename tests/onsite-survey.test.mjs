@@ -81,6 +81,8 @@ const fullForm = () => ({
   tiltDegree: '0',
   azimuthDegree: '180',
   roofCondition: 'GOOD',
+  structuralSuitability: 'SUITABLE',
+  electricalSuitability: 'SUITABLE',
   installationFeasibility: 'FEASIBLE',
   electricalCabinetNotes: 'Vị trí: Nhà xe, gara',
 })
@@ -127,7 +129,7 @@ test('lưu nháp chỉ kiểm khoảng giá trị; hoàn thành đòi đủ ô b
   const empty = formFromView(view())
   assert.deepEqual(validateOnSiteSurvey(empty, { forCompletion: false }), {})
   const missing = validateOnSiteSurvey(empty, { forCompletion: true })
-  assert.equal(Object.keys(missing).length, 10)
+  assert.equal(Object.keys(missing).length, 12)
   assert.equal(missing.roofType, 'Ghi loại mái.')
   assert.deepEqual(validateOnSiteSurvey(fullForm(), { forCompletion: true }), {})
 })
@@ -143,6 +145,22 @@ test('khoảng giá trị như backend', () => {
   assert.match(tooBig.usableAreaM2, /85 m²/)
   const obstacle = { ...fullForm(), obstacles: [{ ...newObstacleRow(), heightM: '101' }] }
   assert.ok(validateOnSiteSurvey(obstacle, { forCompletion: false })[obstacleErrorKey(0, 'heightM')])
+})
+
+test('kết luận V3: ô mới luôn gửi lại, lý do bắt buộc khi có điều kiện, không đạt thì không "Lắp được"', () => {
+  const form = formFromView(view({ structuralSuitability: 'SUITABLE', safetyRequirements: 'Ngắt khẩn cấp' }))
+  assert.equal(toRequest(form, 1).structuralSuitability, 'SUITABLE')
+  assert.equal(toRequest(form, 1).safetyRequirements, 'Ngắt khẩn cấp')
+  const { feasibilityReasons, ...oldDraft } = fullForm()
+  assert.equal(feasibilityReasons, '')
+  assert.equal(toRequest(oldDraft, 1).feasibilityReasons, null)
+  const conditional = { ...fullForm(), installationFeasibility: 'FEASIBLE_WITH_CONDITIONS' }
+  assert.deepEqual(validateOnSiteSurvey(conditional, { forCompletion: false }), {})
+  const errors = validateOnSiteSurvey(conditional, { forCompletion: true })
+  assert.deepEqual(Object.keys(errors), ['feasibilityReasons'])
+  assert.equal(sectionOfField('feasibilityReasons'), 'plan')
+  const unsuitable = { ...fullForm(), electricalSuitability: 'NOT_SUITABLE' }
+  assert.ok(validateOnSiteSurvey(unsuitable, { forCompletion: false }).installationFeasibility)
 })
 
 test('lỗi theo ô từ server dùng câu tiếng Việt của FE', () => {

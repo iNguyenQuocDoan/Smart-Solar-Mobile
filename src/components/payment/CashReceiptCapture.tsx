@@ -15,12 +15,11 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { FormField, Note, TextBox } from '@/components/form'
 import { Callout } from '@/components/quotation/QuotationContent'
 import { Button, IconButton, KeyValue, SCREEN_PADDING } from '@/components/ui'
-import { useSubmitCashReceipt } from '@/hooks/techJob'
 import { ApiError } from '@/lib/api/errors'
 import { uploadImage, type PickedImage } from '@/lib/api/files'
-import type { InstallmentPaymentView } from '@/lib/api/types'
-import { formatMoment, formatMoney, todayVn } from '@/lib/format'
-import { installmentName, submitErrorText, uploadErrorText } from '@/lib/payment/display'
+import type { CashReceiptRequest, InstallmentPaymentView } from '@/lib/api/types'
+import { formatMoment, todayVn } from '@/lib/format'
+import { submitErrorText, uploadErrorText } from '@/lib/payment/display'
 import {
   collectedAtValue,
   currentReceipt,
@@ -35,7 +34,7 @@ import { useAppTheme } from '@/theme/theme'
 // Kỹ thuật viên chụp phiếu thu giấy sau khi nhận tiền mặt tại công trình, ghi số phiếu rồi gửi kinh doanh. Chụp / chọn xong là ảnh
 // tự tải lên kho (PAYMENT_EVIDENCE) ngay, trong lúc đó vẫn gõ số phiếu được; bấm gửi chỉ gửi phiếu, và chỉ khi tệp đã VERIFIED.
 // Tải lỗi thì bấm "Tải lại ảnh" (hoặc bấm gửi cũng tải lại). Tải lên được mà gửi lỗi thì lần sau chỉ gửi lại, không tải lại. Mất mạng
-// giữa chừng thì đọc lại khoản trước khi cho gửi lại để không gửi hai lần. Không báo "đã trả": khoản chỉ thành đã trả khi kinh
+// giữa chừng thì đọc lại khoản trước khi cho gửi lại để không gửi hai lần. Dùng chung cho khoản hợp đồng và báo giá sửa chữa. Không báo "đã trả": khoản chỉ thành đã trả khi kinh
 // doanh xác nhận. Như CashReceiptCaptureDialog.tsx của web
 
 const PURPOSE = 'PAYMENT_EVIDENCE'
@@ -64,22 +63,29 @@ async function pickOne(source: 'camera' | 'library'): Promise<PickedImage | null
     : null
 }
 
+export type CashView = Pick<InstallmentPaymentView, 'paymentState' | 'current' | 'currentCashReceipt' | 'cashReceipts'>
+
 export function CashReceiptCapture({
   view,
+  facts,
+  submit,
   reload,
   onClose,
   onSent,
 }: {
   /** Khoản mới nhất: mã lần trả tiền mặt luôn lấy từ đây lúc gửi */
-  view: InstallmentPaymentView
+  view: CashView
+  /** Thu của ai, khoản nào, bao nhiêu */
+  facts: { label: string; value: string }[]
+  /** Gửi phiếu thu của đúng khoản này */
+  submit: (body: CashReceiptRequest) => Promise<unknown>
   /** Đọc lại khoản từ backend, trả bản mới */
-  reload: () => Promise<InstallmentPaymentView | undefined>
+  reload: () => Promise<CashView | undefined>
   onClose: () => void
   /** Gửi xong (hoặc lần gửi trước hoá ra đã tới) */
   onSent: (message: string) => void
 }) {
   const theme = useAppTheme()
-  const submit = useSubmitCashReceipt()
   const rejected = currentReceipt(view)?.status === 'REJECTED' ? currentReceipt(view) : null
   const [image, setImage] = useState<PickedImage | null>(null)
   // Tệp đã VERIFIED của đúng ảnh đang chọn: gửi lỗi thì lần sau không tải lại
@@ -198,16 +204,12 @@ export function CashReceiptCapture({
       if (!evidenceFileId) return
       setPhase('submitting')
       try {
-        await submit.mutateAsync({
-          contractId: view.contractId,
-          sequence: view.sequence,
-          body: {
-            paymentAttemptId: attemptId,
-            receiptNumber: receiptNumber.trim(),
-            evidenceFileId,
-            collectedAt: collectedAtValue(collectedTime, todayVn()),
-            note: note.trim() || null,
-          },
+        await submit({
+          paymentAttemptId: attemptId,
+          receiptNumber: receiptNumber.trim(),
+          evidenceFileId,
+          collectedAt: collectedAtValue(collectedTime, todayVn()),
+          note: note.trim() || null,
         })
         onSent(
           rejected ? 'Đã gửi lại phiếu thu. Chờ kinh doanh xác nhận.' : 'Đã gửi phiếu thu. Chờ kinh doanh xác nhận.',
@@ -282,9 +284,9 @@ export function CashReceiptCapture({
         <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
             <View style={styles.facts}>
-              <KeyValue label="Hợp đồng" value={view.contractNumber} />
-              <KeyValue label="Khoản thu" value={installmentName(view)} />
-              <KeyValue label="Số tiền đã thu" value={formatMoney(view.amount)} />
+              {facts.map((f) => (
+                <KeyValue key={f.label} label={f.label} value={f.value} />
+              ))}
             </View>
             {rejected?.reviewReason ? (
               <Callout tone="danger" title="Kinh doanh yêu cầu bổ sung">

@@ -1,5 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { StyleSheet, Text, View } from 'react-native'
+import { WarrantySchedule } from '@/components/contract/WarrantySchedule'
 import { PhotoGrid } from '@/components/Photos'
 import { ProjectAssetRows } from '@/components/ProjectAssets'
 import { EnergyRows } from '@/components/ProjectEnergy'
@@ -15,11 +16,19 @@ import {
   SectionTitle,
   StatusText,
 } from '@/components/ui'
-import { useHandover, useMyProject } from '@/hooks/queries'
+import { useContractWarranty } from '@/hooks/contracts'
+import { useHandover, useMyProject, useWarranty } from '@/hooks/queries'
 import { installationService } from '@/lib/api/services'
 import type { CustomerProject, ProjectAcceptance } from '@/lib/api/types'
-import { formatAppointment, formatMoment } from '@/lib/format'
-import { acceptanceDecision, assetUnits, projectNextStep, projectStatus, projectTitle } from '@/lib/installation'
+import { dateOf, formatAppointment, formatDate, formatMoment } from '@/lib/format'
+import {
+  acceptanceDecision,
+  assetTypeLabel,
+  assetUnits,
+  projectNextStep,
+  projectStatus,
+  projectTitle,
+} from '@/lib/installation'
 import { useAppTheme } from '@/theme/theme'
 
 // Trang một công trình của khách, chỉ xem: tình hình, lịch, thiết bị đã lắp (hạn bảo hành theo biên bản bàn giao), ảnh thi
@@ -82,6 +91,65 @@ function Acceptances({ acceptances }: { acceptances: ProjectAcceptance[] }) {
   )
 }
 
+/** Thiết bị đã thay sau bàn giao: thiết bị mới, thiết bị cũ nó thay, hạn bảo hành của thiết bị mới */
+function Replacements({ projectId }: { projectId: string }) {
+  const theme = useAppTheme()
+  const assets = useWarranty(projectId).data?.assets ?? []
+  const replaced = assets.filter((a) => a.replacesAssetId)
+  if (replaced.length === 0) return null
+  return (
+    <Panel>
+      <SectionTitle>Thiết bị đã thay</SectionTitle>
+      {replaced.map((a, i) => {
+        const old = assets.find((x) => x.assetId === a.replacesAssetId)
+        return (
+          <ListRow key={a.assetId} last={i === replaced.length - 1} style={styles.top}>
+            <View style={styles.flex}>
+              <Text style={[styles.name, { color: theme.text }]}>
+                {assetTypeLabel(a.assetType)} {a.manufacturer} {a.model}
+              </Text>
+              <Text style={[styles.meta, { color: theme.textMuted }]}>Serial {a.serialNumber ?? 'không ghi'}</Text>
+              {old ? (
+                <Text style={[styles.meta, { color: theme.textMuted }]}>
+                  Thay {old.manufacturer} {old.model}
+                  {old.serialNumber ? `, serial ${old.serialNumber}` : ''}
+                </Text>
+              ) : null}
+              <Text style={[styles.meta, { color: theme.text }]}>
+                {a.status === 'PENDING_ACCEPTANCE'
+                  ? 'Chờ bạn nghiệm thu'
+                  : a.warrantyEndsAt
+                    ? `Bảo hành đến ${formatDate(dateOf(a.warrantyEndsAt))}`
+                    : 'Chưa ghi hạn bảo hành'}
+              </Text>
+            </View>
+          </ListRow>
+        )
+      })}
+    </Panel>
+  )
+}
+
+/** Cam kết ghi trong hợp đồng; còn hạn chưa có nghĩa lỗi nào cũng được bảo hành */
+function WarrantyCommitments({ contractId }: { contractId: string }) {
+  const router = useRouter()
+  const warranty = useContractWarranty(contractId)
+  return (
+    <Panel>
+      <SectionTitle detail="Lỗi nào được bảo hành do Smart Solar xét sau khi kiểm tra">Cam kết bảo hành</SectionTitle>
+      <QueryState loading={warranty.isPending} error={warranty.error} onRetry={() => void warranty.refetch()} />
+      {warranty.data ? <WarrantySchedule schedule={warranty.data} /> : null}
+      <Button
+        label="Xem hợp đồng"
+        icon="document-text-outline"
+        variant="secondary"
+        compact
+        onPress={() => router.push({ pathname: '/customer/contracts/[id]', params: { id: contractId } })}
+      />
+    </Panel>
+  )
+}
+
 export function CustomerProjectScreen() {
   const router = useRouter()
   const { id = '' } = useLocalSearchParams<{ id: string }>()
@@ -113,6 +181,8 @@ export function CustomerProjectScreen() {
               <ProjectAssetRows assets={p.assets} handover={handover.data} />
             </Panel>
           ) : null}
+          {p.handoverAt ? <Replacements projectId={p.projectId} /> : null}
+          <WarrantyCommitments contractId={p.contractId} />
           {evidence.length > 0 ? (
             <Panel>
               <SectionTitle detail={`${evidence.length} ảnh`}>Ảnh thi công</SectionTitle>

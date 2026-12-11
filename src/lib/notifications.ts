@@ -38,6 +38,8 @@ const TYPES: Record<string, string> = {
   CONTRACT_FULLY_PAID: 'Đã trả đủ 100% hợp đồng',
   CONTRACT_AWAITING_SIGNATURE: 'Hợp đồng đã sẵn sàng, mời bạn ký',
   CONTRACT_SIGNED: 'Bản ký hợp đồng đã được duyệt, mời bạn thanh toán',
+  CONTRACT_SIGNED_IN_APP: 'Hợp đồng đã đủ chữ ký trong app',
+  CONTRACT_SIGNING_RESET_REQUESTED: 'Smart Solar đề nghị ký lại hợp đồng, mời bạn trả lời',
   CONTRACT_SIGNATURE_REJECTED: 'Bản ký hợp đồng chưa được duyệt, mời bạn ký lại',
   INSTALLATION_SCHEDULE_PLANNED: 'Kỹ thuật viên đã ghi ngày thi công dự kiến',
   INSTALLATION_SCHEDULE_CHANGED: 'Ngày thi công dự kiến đã đổi',
@@ -57,16 +59,21 @@ const TYPES: Record<string, string> = {
   EQUIPMENT_RETURNED_TO_COMPANY: 'Thiết bị đã sửa xong, Smart Solar sẽ hẹn lắp lại',
   EQUIPMENT_REPLACEMENT_INITIATED: 'Thiết bị không sửa được, Smart Solar đang thay thiết bị khác',
   EQUIPMENT_REPLACEMENT_APPROVED: 'Đã có thiết bị thay thế, Smart Solar sẽ hẹn lắp',
+  REPLACEMENT_PROPOSED: 'Thiết bị không sửa được, có đề xuất thay thiết bị khác',
+  UNREPAIRED_RETURN_AUTHORIZED: 'Thiết bị không sửa được, Smart Solar sẽ trả lại nguyên trạng',
+  FAILED_REPAIR_REFUND_DUE: 'Sửa không thành công, Smart Solar đang làm thủ tục hoàn tiền',
+  REFUND_SETTLED: 'Smart Solar đã hoàn tiền',
 }
 
 export const notificationLabel = (type: string) => TYPES[type] ?? 'Có cập nhật mới'
 
 /**
- * Màn trong app mở được từ thông báo; null là việc chỉ làm trên web (hợp đồng, thanh toán hợp đồng, lịch bảo trì) nên bấm vào chỉ
+ * Màn trong app mở được từ thông báo; null là việc chỉ làm trên web (báo giá lắp đặt, lịch thi công, lịch bảo trì) nên bấm vào chỉ
  * đánh dấu đã đọc. Thông báo có `requestId` là của một yêu cầu bảo hành, sửa chữa; thông báo gói dịch vụ mở Gói của tôi
  */
 export function notificationTarget(type: string, requestId: string | null = null): string | null {
   if (requestId) return `/customer/service/${encodeURIComponent(requestId)}`
+  if (type.startsWith('CONTRACT_')) return '/customer/contracts'
   if (type.startsWith('PACKAGE_')) return '/customer/packages?tab=mine'
   if (type.startsWith('SURVEY_')) return '/customer/requests'
   if (type === 'INSTALLATION_QUOTATION_ISSUED' || type === 'INSTALLATION_SLOTS_OFFERED') return null

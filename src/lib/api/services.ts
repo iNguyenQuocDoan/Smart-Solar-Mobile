@@ -1,6 +1,18 @@
 import { ApiError, apiDelete, apiGet, apiPost, apiPut } from '@/lib/api/client'
 import { uploadImage, type PickedImage } from '@/lib/api/files'
 import type {
+  ContractTechnicalReviewView,
+  ContractWarrantyScheduleView,
+  DiagnosisCorrectionRequest,
+  DiagnosticFaultView,
+  FinalDocumentView,
+  RepairWarrantyView,
+  ServiceQuotationPaymentView,
+  SigningPackageView,
+  VisitWarrantyContextView,
+  WarrantyEvaluationView,
+} from '@/lib/api/businessV3'
+import type {
   ContractedEquipment,
   AcceptResult,
   AfterSalesVisit,
@@ -52,6 +64,7 @@ import type {
   OnSiteDecision,
   OnSiteSurveyView,
   OpenAppointment,
+  PreSurveyEstimate,
   PreferredWindow,
   PresignedUploadRequest,
   Product,
@@ -273,6 +286,9 @@ const survey = (appointmentId: string) => `/technicians/me/appointments/${encode
 export const onsiteSurveyService = {
   /** null khi chưa bắt đầu hay lưu lần nào */
   get: (appointmentId: string) => apiGet<OnSiteSurveyView | null>(survey(appointmentId)),
+  /** Ước tính khách chọn lúc đánh giá, để đối chiếu; null khi khách không chọn phương án nào */
+  preSurveyEstimate: (appointmentId: string) =>
+    apiGet<PreSurveyEstimate | null>(`${survey(appointmentId)}/pre-survey-estimate`),
   /** Ghi giờ bắt đầu tại công trình; sớm hơn số phút quản trị cho phép thì 409 ONSITE_SURVEY_TOO_EARLY */
   start: (appointmentId: string) => apiPost<OnSiteSurveyView>(`${survey(appointmentId)}/start`),
   /** Ghi đè số đo, vật cản, bảng vật tư. `revision` null khi chưa có biên bản */
@@ -374,6 +390,40 @@ export const techContractService = {
   /** Chốt khi đủ trang 1..N; backend kiểm lại từng tệp trên kho */
   finalize: (contractId: string, expectedRevision: number) =>
     apiPost<SignatureSetView>(`${signatureSet(contractId)}/finalize`, { expectedRevision }),
+}
+
+// Duyệt kỹ thuật trước khi thu 30%: kỹ thuật viên đã khảo sát bổ sung thông tin còn thiếu rồi gửi; quản lý duyệt / trả về trên web.
+// Không có lệnh duyệt ở app. Ký trong app: kỹ thuật viên chỉ đọc tiến độ
+const technicalReview = (contractId: string) => `/technician/contracts/${encode(contractId)}/technical-review`
+
+export const techReviewService = {
+  get: (contractId: string) => apiGet<ContractTechnicalReviewView>(technicalReview(contractId)),
+  /** Ghi cả bảng; đổi sau khi đã duyệt thì phải duyệt lại */
+  supplement: (contractId: string, expectedRevision: number, supplement: Record<string, string> | null) =>
+    apiPut<ContractTechnicalReviewView>(`${technicalReview(contractId)}/supplement`, { expectedRevision, supplement }),
+  submit: (contractId: string, expectedRevision: number) =>
+    apiPost<ContractTechnicalReviewView>(`${technicalReview(contractId)}/submit`, { expectedRevision }),
+  signing: (contractId: string) => apiGet<SigningPackageView>(`/contracts/${encode(contractId)}/signing`),
+}
+
+const signing = (contractId: string) => `/customers/me/contracts/${encode(contractId)}/signing`
+
+/** Khách đọc và ký tay hợp đồng trong app. Mọi lệnh ghi trả lại gói mới nhất; link ký sẵn chỉ xin lúc mở, không lưu */
+export const contractSigningService = {
+  get: (contractId: string) => apiGet<SigningPackageView>(signing(contractId)),
+  sign: (contractId: string, body: unknown) => apiPost<SigningPackageView>(`${signing(contractId)}/sign`, body),
+  withdraw: (contractId: string, reason: string, signingSession: number) =>
+    apiPost<SigningPackageView>(`${signing(contractId)}/withdraw`, { reason, signingSession }),
+  answerReset: (contractId: string, confirm: boolean, signingSession: number, resetRequestId: string) =>
+    apiPost<SigningPackageView>(`${signing(contractId)}/reset-answer`, { confirm, signingSession, resetRequestId }),
+  finalDocument: (contractId: string) => apiGet<FinalDocumentView>(`${signing(contractId)}/final-document`),
+  finalDocumentUrl: (contractId: string, disposition: 'inline' | 'attachment') =>
+    apiGet<SignedFileUrl>(`${signing(contractId)}/final-document/url?disposition=${disposition}`),
+  signatureUrl: (contractId: string, signatureId: string) =>
+    apiGet<SignedFileUrl>(`${signing(contractId)}/signatures/${encode(signatureId)}/url?disposition=inline`),
+  /** Cam kết bảo hành chụp vào hợp đồng, không phải danh mục hôm nay */
+  warrantySchedule: (contractId: string) =>
+    apiGet<ContractWarrantyScheduleView>(`/customers/me/contracts/${encode(contractId)}/warranty-schedule`),
 }
 
 // Lịch thi công kỹ thuật viên đã khảo sát thống nhất trực tiếp với khách, hẹn được từ khi khoản 30% được xác minh. Lịch chỉ là dự
@@ -490,6 +540,27 @@ export const visitService = {
   /** Cần ít nhất một ảnh của buổi này */
   reportInspection: (id: string, body: unknown) => apiPost<AfterSalesVisit>(`${visitPath(id)}/inspection`, body),
   reportWork: (id: string, body: unknown) => apiPost<AfterSalesVisit>(`${visitPath(id)}/work-report`, body),
+  /** Danh mục mã lỗi đang dùng theo nhóm (loại thiết bị hoặc INSTALLATION) */
+  faults: (scope: string, search: string) =>
+    apiGet<{ items: DiagnosticFaultView[]; totalItems: number }>(
+      `/technicians/me/after-sales/diagnostic-faults?scope=${encode(scope)}&search=${encode(search)}&page=1&pageSize=50`,
+    ),
+  /** Cam kết bảo hành theo hợp đồng, kết quả đánh giá từng hạng mục và trạng thái yêu cầu */
+  warrantyContext: (id: string) => apiGet<VisitWarrantyContextView>(`${visitPath(id)}/warranty-context`),
+  /** Xem trước đánh giá bảo hành; không lưu gì, không phải quyết định */
+  evaluateWarranty: (id: string, assetId: string | null, faultCode: string) =>
+    apiPost<WarrantyEvaluationView>(`${visitPath(id)}/warranty-evaluation`, { assetId, faultCode }),
+  /** Chẩn đoán lại hạng mục quản lý trả về hoặc chưa xác định mã lỗi */
+  correctDiagnosis: (id: string, itemId: string, body: DiagnosisCorrectionRequest) =>
+    apiPut<VisitWarrantyContextView>(`${visitPath(id)}/items/${encode(itemId)}/diagnosis`, body),
+  /** Lỗi phát hiện thêm khi đang sửa: quản lý xét chi phí như hạng mục khác */
+  addSupplementaryItem: (id: string, body: unknown) =>
+    apiPost<AfterSalesVisit>(`${visitPath(id)}/supplementary-items`, body),
+  /** Đang chờ tại công trình, mọi hạng mục đã được làm: sửa luôn trong buổi này */
+  continueRepair: (id: string, estimatedMinutes: number, partsAvailable: boolean) =>
+    apiPost<AfterSalesVisit>(`${visitPath(id)}/continue-repair`, { estimatedMinutes, partsAvailable }),
+  /** Thôi chờ: kết thúc buổi, quản lý hẹn buổi sửa riêng */
+  finishWaiting: (id: string, note: string | null) => apiPost<AfterSalesVisit>(`${visitPath(id)}/finish`, { note }),
   /** Khách vắng hoặc không làm được: không tính tiền, quản lý hẹn lại */
   reportAbsence: (id: string, note: string | null) => apiPost<AfterSalesVisit>(`${visitPath(id)}/absence`, { note }),
   /** Phiếu nhận thiết bị của yêu cầu có buổi hẹn này, cũ trước */
@@ -517,6 +588,32 @@ export const visitService = {
 const servicePath = '/customers/me/after-sales'
 
 /** Bảo hành, sửa chữa của khách; chỉ làm được trên công trình đã bàn giao */
+const repairQuotationPath = (id: string) => `/technicians/me/after-sales/quotations/${encode(id)}`
+
+/** Báo giá sửa chữa, câu trả lời của khách và thu tiền tại công trình. Backend tính mọi số tiền */
+export const repairQuotationService = {
+  issue: (requestId: string, body: unknown) =>
+    apiPost<ServiceRequest>(`/technicians/me/after-sales/requests/${encode(requestId)}/quotations`, body),
+  decide: (id: string, decision: 'AGREED' | 'DECLINED', note: string | null) =>
+    apiPost<ServiceRequest>(`${repairQuotationPath(id)}/on-site-decision`, { decision, note }),
+  payment: (id: string) => apiGet<ServiceQuotationPaymentView>(`${repairQuotationPath(id)}/payment`),
+  startPayment: (id: string, method: 'ONLINE' | 'CASH') =>
+    apiPost<unknown>(`${repairQuotationPath(id)}/payment`, { method }),
+  cancelPayment: (id: string) => apiPost<unknown>(`${repairQuotationPath(id)}/payment/cancel`),
+  submitCashReceipt: (id: string, body: CashReceiptRequest) =>
+    apiPost<ServiceQuotationPaymentView>(`${repairQuotationPath(id)}/payment/cash-receipt`, body),
+  receiptEvidenceUrl: (id: string, receiptId: string) =>
+    apiGet<SignedFileUrl>(
+      `${repairQuotationPath(id)}/payment/cash-receipts/${encode(receiptId)}/evidence/url?disposition=inline`,
+    ),
+  /** Khách xem kết quả tại chỗ và đồng ý: kỹ thuật viên ghi lại lời khách */
+  confirmCompletion: (requestId: string, note: string) =>
+    apiPost<ServiceRequest>(`/technicians/me/after-sales/requests/${encode(requestId)}/completion-confirmation`, {
+      note,
+      evidenceFileIds: [],
+    }),
+}
+
 export const serviceRequestService = {
   list: () => apiGet<ServiceRequestSummary[]>(`${servicePath}/requests`),
   /** View yêu cầu không có phiếu nhận thiết bị: tải riêng rồi gắn vào `equipmentPickups` */
@@ -537,6 +634,9 @@ export const serviceRequestService = {
     projectId: string
     description: string
     suspectedAssetId: string | null
+    /** STORM | FLOOD | LIGHTNING khi khách báo hỏng do thiên tai; backend xét gói bảo vệ */
+    disasterType: string | null
+    incidentOccurredAt: string | null
     photos: PickedImage[]
   }) => {
     const evidenceFileIds: string[] = []
@@ -545,6 +645,8 @@ export const serviceRequestService = {
       projectId: body.projectId,
       description: body.description,
       suspectedAssetId: body.suspectedAssetId,
+      disasterType: body.disasterType,
+      incidentOccurredAt: body.incidentOccurredAt,
       evidenceFileIds,
     })
   },
@@ -557,6 +659,11 @@ export const serviceRequestService = {
   /** Khách xác nhận đã giao các thiết bị trong phiếu cho kỹ thuật viên mang đi sửa */
   acknowledgePickup: (receiptId: string, note: string | null) =>
     apiPost<PickupReceipt>(`${servicePath}/pickup-receipts/${encode(receiptId)}/acknowledge`, { note }),
+  /** Khách xác nhận đã nhận lại thiết bị (đã sửa, đã thay, hoặc trả nguyên trạng). Gửi lại không đổi gì */
+  acknowledgeReturn: (pickupItemId: string, note: string | null) =>
+    apiPost<PickupReceipt>(`${servicePath}/pickup-items/${encode(pickupItemId)}/return-acknowledgement`, { note }),
+  repairWarranties: (id: string) =>
+    apiGet<RepairWarrantyView[]>(`${servicePath}/requests/${encode(id)}/repair-warranties`),
   photoUrl: (id: string, evidenceId: string) =>
     apiGet<SignedFileUrl>(
       `${servicePath}/requests/${encode(id)}/evidence/${encode(evidenceId)}/url?disposition=inline`,

@@ -1,4 +1,11 @@
-import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import {
+  skipToken,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query'
 import {
   assessmentService,
   customerService,
@@ -6,6 +13,7 @@ import {
   notificationService,
   techInstallationService,
   visitService,
+  repairQuotationService,
   serviceRequestService,
   productService,
   technicianService,
@@ -23,6 +31,8 @@ import type {
   PreferredWindow,
   ProjectHandover,
 } from '@/lib/api/types'
+import { ONLINE_POLL_MS, installmentPollMs, pollWithBackoff } from '@/lib/payment/rules'
+import { paymentState } from '@/lib/serviceQuotation'
 import { canBook, isActiveDispatch } from '@/lib/status'
 
 export const keys = {
@@ -44,8 +54,14 @@ export const keys = {
   visits: ['technician-visits'] as const,
   visit: (id: string) => ['technician-visits', id] as const,
   pickups: (visitId: string) => ['technician-visits', visitId, 'pickups'] as const,
+  visitWarranty: (visitId: string) => ['technician-visits', visitId, 'warranty'] as const,
+  repairPayment: (visitId: string, quotationId: string) =>
+    ['technician-visits', visitId, 'quotation-payment', quotationId] as const,
+  /** Yêu cầu kèm dòng báo giá, từ câu trả lời của lệnh ghi gần nhất: kỹ thuật viên không có đường đọc riêng */
+  repairRequest: (requestId: string) => ['technician-repair-request', requestId] as const,
   serviceRequests: ['service-requests'] as const,
   serviceRequest: (id: string) => ['service-requests', id] as const,
+  repairWarranties: (id: string) => ['service-requests', id, 'repair-warranties'] as const,
   warranty: (projectId: string) => ['warranty', projectId] as const,
   products: (search: string) => ['products', search] as const,
   product: (id: string) => ['products', 'detail', id] as const,
@@ -407,6 +423,16 @@ export function useVisitWrite<V>(id: string, write: (vars: V) => Promise<AfterSa
   })
 }
 
+/** Bảo hành theo hợp đồng và trạng thái yêu cầu; đang chờ tại công trình thì hỏi lại mỗi 30 giây */
+export function useVisitWarranty(visitId: string, { enabled, waiting }: { enabled: boolean; waiting: boolean }) {
+  return useQuery({
+    queryKey: keys.visitWarranty(visitId),
+    queryFn: () => visitService.warrantyContext(visitId),
+    enabled: enabled && Boolean(visitId),
+    refetchInterval: waiting ? 30_000 : false,
+  })
+}
+
 /** Phiếu nhận thiết bị của yêu cầu có buổi hẹn này */
 export function usePickups(visitId: string) {
   return useQuery({ queryKey: keys.pickups(visitId), queryFn: () => visitService.pickups(visitId) })
@@ -417,11 +443,44 @@ export function usePickupWrite<V, R>(visitId: string, write: (vars: V) => Promis
   const client = useQueryClient()
   return useMutation({
     mutationFn: write,
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: keys.pickups(visitId) }),
-        client.invalidateQueries({ queryKey: keys.visit(visitId), exact: true }),
-      ]),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.visit(visitId) }),
+  })
+}
+
+/** Yêu cầu kèm từng dòng báo giá mà lệnh ghi gần nhất trả về; mở lại app thì không còn (backend không có đường đọc) */
+export function useRepairRequest(requestId: string) {
+  return useQuery<ServiceRequest>({ queryKey: keys.repairRequest(requestId), queryFn: skipToken, gcTime: Infinity })
+}
+
+export function useRepairPayment(visitId: string, quotationId: string) {
+  return useQuery({
+    queryKey: keys.repairPayment(visitId, quotationId),
+    queryFn: async () => {
+      const view = await repairQuotationService.payment(quotationId)
+      return { ...view, paymentState: paymentState(view) }
+    },
+    refetchInterval: (q) =>
+      pollWithBackoff(
+        q.state.data?.paymentState === 'SETTLING' ? ONLINE_POLL_MS : installmentPollMs(q.state.data),
+        q.state.error,
+      ),
+  })
+}
+
+/** Lệnh báo giá / thu tiền của kỹ thuật viên: giữ yêu cầu trả về để hiện từng dòng, rồi tải lại buổi hẹn và thanh toán */
+export function useRepairWrite<V, R>(
+  visit: Pick<AfterSalesVisit, 'visitId' | 'requestId'>,
+  write: (vars: V) => Promise<R>,
+) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
+    onSuccess: (view) => {
+      const request = view as Partial<ServiceRequest> | null
+      if (request?.requestId === visit.requestId && request.quotations)
+        client.setQueryData(keys.repairRequest(visit.requestId), request as ServiceRequest)
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.visits }),
   })
 }
 
@@ -434,6 +493,15 @@ export function useServiceRequest(id: string) {
     queryKey: keys.serviceRequest(id),
     queryFn: () => serviceRequestService.get(id),
     enabled: Boolean(id),
+  })
+}
+
+/** Cam kết bảo hành của từng phần đã sửa xong */
+export function useRepairWarranties(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.repairWarranties(id),
+    queryFn: () => serviceRequestService.repairWarranties(id),
+    enabled: enabled && Boolean(id),
   })
 }
 

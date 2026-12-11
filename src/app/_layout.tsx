@@ -1,8 +1,8 @@
-import { MutationCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import { focusManager, MutationCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { markOwnAction } from '@/hooks/tabAlert'
@@ -56,6 +56,12 @@ function Routes() {
     </>
   )
 }
+
+// Quay lại app thì các truy vấn đang hiện trên màn tự tải lại nếu đã cũ (React Native không có sự kiện focus của trình duyệt)
+focusManager.setEventListener((setFocused) => {
+  const sub = AppState.addEventListener('change', (state) => setFocused(state === 'active'))
+  return () => sub.remove()
+})
 
 export default function RootLayout() {
   const [queryClient] = useState(

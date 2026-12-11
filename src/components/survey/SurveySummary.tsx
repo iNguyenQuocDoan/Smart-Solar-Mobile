@@ -7,6 +7,7 @@ import {
   formatCoordinates,
   obstacleKindLabel,
   roofConditionLabel,
+  suitabilityLabel,
 } from '@/lib/onsiteSurvey/display'
 import { useAppTheme } from '@/theme/theme'
 
@@ -40,7 +41,12 @@ export function SurveySummary({ survey, products }: { survey: OnSiteSurveyView; 
       <KeyValue label="Tủ điện" value={t(d.electricalCabinetNotes)} />
       <KeyValue label="Đấu nối điện" value={t(d.electricalConnectionNotes)} />
       <SectionTitle>Phương án</SectionTitle>
+      <KeyValue label="Kết cấu mái" value={suitabilityLabel(d.structuralSuitability)} />
+      {d.structuralAssessmentNotes ? <KeyValue label="Nhận xét" value={d.structuralAssessmentNotes} /> : null}
+      <KeyValue label="Đấu nối điện" value={suitabilityLabel(d.electricalSuitability)} />
+      <KeyValue label="An toàn" value={t(d.safetyRequirements)} />
       <KeyValue label="Khả năng lắp" value={feasibilityLabel(d.installationFeasibility)} />
+      {d.feasibilityReasons ? <KeyValue label="Lý do" value={d.feasibilityReasons} /> : null}
       <KeyValue label="Vị trí inverter" value={t(d.proposedInverterLocation)} />
       <KeyValue label="Bố trí tấm pin" value={t(d.proposedPanelLayoutNotes)} />
       <SectionTitle>Vật tư</SectionTitle>

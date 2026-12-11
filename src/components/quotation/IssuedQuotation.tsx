@@ -32,6 +32,7 @@ export function IssuedQuotation({
   onRevise,
   onDecide,
   onOpenPayment,
+  onOpenReview,
 }: {
   quotation: QuotationView
   list: QuotationView[]
@@ -44,6 +45,8 @@ export function IssuedQuotation({
   onDecide: (decision: OnSiteDecision) => void
   /** Sang bước thu 30% */
   onOpenPayment: () => void
+  /** Sang bước gửi quản lý duyệt hợp đồng */
+  onOpenReview: () => void
 }) {
   const theme = useAppTheme()
   const writing = useCartWriting()
@@ -74,13 +77,14 @@ export function IssuedQuotation({
       {q.status === 'ACCEPTED' && q.contractId ? (
         <Callout tone="success" title="Khách đã đồng ý, hợp đồng 30/70 đã lập">
           <Text style={[styles.body, { color: theme.textMuted }]}>
-            Khách đồng ý lúc {formatMoment(q.acceptedAt)}. Bước tiếp theo: khách đọc hợp đồng, trả khoản 30%, rồi ký bản
-            giấy.
+            Khách đồng ý lúc {formatMoment(q.acceptedAt)}. Bước tiếp theo: gửi quản lý duyệt hợp đồng, duyệt xong khách
+            trả khoản 30% rồi ký.
           </Text>
+          <Button label="Duyệt hợp đồng" icon="shield-checkmark-outline" onPress={onOpenReview} />
           <Button
             label={withdrawal === 'deposit-paid' ? 'Xem khoản 30%' : 'Thu 30%'}
             icon="cash-outline"
-            variant={withdrawal === 'deposit-paid' ? 'secondary' : 'primary'}
+            variant="secondary"
             onPress={onOpenPayment}
           />
           {withdrawal === 'payment-open' ? (

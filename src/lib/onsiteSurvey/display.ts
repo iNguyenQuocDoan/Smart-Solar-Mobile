@@ -6,6 +6,7 @@ import {
   ONSITE_OBSTACLE_KINDS,
   ONSITE_SURVEY_STATUSES,
   ROOF_CONDITIONS,
+  SUITABILITIES,
 } from './vocabulary.ts'
 
 // Nhãn và mốc giờ của khảo sát tại công trình. Port từ features/onsite-survey/onSiteSurveyDisplay.ts của web
@@ -19,6 +20,7 @@ export function onSiteSurveyStatusMeta(status: string | null | undefined): { lab
 
 export const roofConditionLabel = (value: string | null | undefined) => labelOf(ROOF_CONDITIONS, value)
 export const feasibilityLabel = (value: string | null | undefined) => labelOf(INSTALLATION_FEASIBILITIES, value)
+export const suitabilityLabel = (value: string | null | undefined) => labelOf(SUITABILITIES, value)
 export const attachmentCategoryLabel = (value: string | null | undefined) =>
   labelOf(ONSITE_ATTACHMENT_CATEGORIES, value)
 export const obstacleKindLabel = (value: string | null | undefined) => labelOf(ONSITE_OBSTACLE_KINDS, value)
@@ -49,7 +51,12 @@ const AMENDMENT_FIELD_LABELS: Record<string, string> = {
   roofCondition: 'Tình trạng mái',
   electricalCabinetNotes: 'Tủ điện',
   electricalConnectionNotes: 'Đấu nối điện',
+  structuralSuitability: 'Kết cấu mái',
+  structuralAssessmentNotes: 'Nhận xét kết cấu',
+  electricalSuitability: 'Kết luận đấu nối điện',
+  safetyRequirements: 'Yêu cầu an toàn',
   installationFeasibility: 'Khả năng lắp đặt',
+  feasibilityReasons: 'Lý do',
   proposedInverterLocation: 'Vị trí đặt inverter',
   proposedPanelLayoutNotes: 'Bố trí tấm pin',
   measuredLatitude: 'Vĩ độ đo',
@@ -75,6 +82,7 @@ export function amendmentValueText(field: string, value: string | number | boole
   if (value === null || value === '') return '(trống)'
   if (field === 'roofCondition') return roofConditionLabel(String(value))
   if (field === 'installationFeasibility') return feasibilityLabel(String(value))
+  if (field === 'structuralSuitability' || field === 'electricalSuitability') return suitabilityLabel(String(value))
   if (typeof value === 'number') {
     const unit = AMENDMENT_UNITS[field]
     const text = precise.format(value)

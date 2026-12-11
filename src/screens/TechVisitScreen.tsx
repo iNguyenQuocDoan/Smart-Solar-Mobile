@@ -8,7 +8,6 @@ import {
   ChoiceGroup,
   Field,
   KeyValue,
-  ListRow,
   PageHeader,
   Panel,
   QueryState,
@@ -16,10 +15,14 @@ import {
   SectionTitle,
   StatusText,
 } from '@/components/ui'
-import { DeviceCheckSection, PickupSection, assetName } from '@/components/visit/VisitPickups'
-import { usePickups, useVisit, useVisitWrite } from '@/hooks/queries'
+import { ItemFields } from '@/components/visit/DiagnosisForm'
+import { OnSiteWait } from '@/components/visit/OnSiteWait'
+import { OnSiteCompletion, RepairQuotation } from '@/components/visit/RepairQuotation'
+import { ReplacementFields } from '@/components/visit/ReplacementFields'
+import { VisitItems } from '@/components/visit/VisitItems'
+import { DeviceCheckSection, PickupSection } from '@/components/visit/VisitPickups'
+import { usePickups, useVisit, useVisitWarranty, useVisitWrite } from '@/hooks/queries'
 import {
-  ITEM_DESCRIPTION_MAX,
   ITEM_DIAGNOSIS_MAX,
   ITEM_PARTS_MAX,
   NOTE_MAX,
@@ -32,30 +35,42 @@ import {
   canStart,
   inspectionBody,
   inspectionError,
-  itemStatus,
   newItem,
   ownPhotos,
+  replaceableItems,
+  replacementError,
   reportableItems,
   requestKindLabel,
   startBlocker,
   startOpensAt,
   visitStatus,
+  waitText,
   workReportBody,
   type ItemDraft,
+  type ReplacementDraft,
   type ResultDraft,
 } from '@/lib/afterSalesVisit'
+import type { ServiceItemDiagnosisView } from '@/lib/api/businessV3'
 import { visitService } from '@/lib/api/services'
 import type { AfterSalesVisit, PickupReceipt } from '@/lib/api/types'
 import { formatAppointment, formatMoment } from '@/lib/format'
-import { offSiteItemIds, onSite, pickupAwaitingCustomer, returnableItems } from '@/lib/pickup'
+import {
+  isUnrepairedReturn,
+  offSiteItemIds,
+  onSite,
+  pickupAwaitingCustomer,
+  returnableItems,
+  swappedItemIds,
+} from '@/lib/pickup'
+import { quotableItems } from '@/lib/serviceQuotation'
 import { useAppTheme } from '@/theme/theme'
 
 // Một buổi bảo hành / sửa chữa / bảo trì: nhận hoặc từ chối, bắt đầu khi tới nơi, chụp ảnh, mang thiết bị đi sửa hoặc lắp lại,
-// báo kết quả kiểm tra hoặc kết quả công việc, hoặc báo khách vắng. Ở lại sửa luôn, báo giá sửa chữa, thu tiền làm trên web
+// báo kết quả kiểm tra kèm mã lỗi, báo giá và thu phần khách trả, ở lại sửa luôn, báo kết quả công việc, hoặc báo khách vắng
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Vui lòng thử lại.')
 
-function nextStep(v: AfterSalesVisit, receipts: PickupReceipt[], now: number) {
+function nextStep(v: AfterSalesVisit, receipts: PickupReceipt[], requestStatus: string | undefined, now: number) {
   if (awaitsAnswer(v)) return 'Quản lý giao buổi hẹn này cho bạn. Xem yêu cầu rồi nhận hoặc từ chối.'
   if (v.status === 'SCHEDULED') {
     const blocked = startBlocker(v, now)
@@ -63,8 +78,8 @@ function nextStep(v: AfterSalesVisit, receipts: PickupReceipt[], now: number) {
       return `Bắt đầu được từ ${formatMoment(startOpensAt(v).toISOString())}, 2 giờ trước giờ hẹn.`
     return blocked ?? 'Tới công trình thì bấm Bắt đầu.'
   }
-  if (v.waitingOnSite) return 'Đã gửi kết quả kiểm tra và đang chờ tại công trình để sửa luôn. Làm tiếp trên web.'
-  if (returnableItems(v, receipts).length > 0)
+  if (v.waitingOnSite) return waitText(requestStatus)
+  if (returnableItems(v, receipts).some((x) => !isUnrepairedReturn(x.item)))
     return 'Lắp lại thiết bị đã sửa xong: gõ đúng serial trên tem và chụp ảnh khi lắp.'
   if (pickupAwaitingCustomer(receipts, v.visitId))
     return 'Chờ khách xác nhận phiếu nhận thiết bị trên điện thoại hoặc web của họ, rồi gửi báo cáo.'
@@ -72,7 +87,10 @@ function nextStep(v: AfterSalesVisit, receipts: PickupReceipt[], now: number) {
     return v.purpose === 'INSPECTION'
       ? 'Chụp ảnh hiện trường rồi gửi kết quả kiểm tra.'
       : 'Chụp ảnh sau khi làm rồi gửi báo cáo công việc.'
-  if (v.status === 'REPORTED') return 'Đã gửi báo cáo.'
+  if (v.status === 'REPORTED')
+    return requestStatus === 'AWAITING_QUOTATION' && quotableItems(v.items).length > 0
+      ? 'Quản lý đã xét xong. Lập báo giá phần khách phải trả.'
+      : 'Đã gửi báo cáo.'
   if (v.status === 'CUSTOMER_ABSENT') return 'Đã báo khách vắng. Quản lý sẽ hẹn lại.'
   if (v.status === 'DECLINED') return 'Bạn đã từ chối buổi hẹn này.'
   return visitStatus(v).label
@@ -87,11 +105,17 @@ export function TechVisitScreen() {
   const receipts = pickups.data ?? []
   const [now] = useState(() => Date.now())
   const v = query.data
+  const accepted = v?.assignmentStatus === 'ACCEPTED'
+  const warranty = useVisitWarranty(id, { enabled: accepted, waiting: Boolean(v?.waitingOnSite) })
+  const requestStatus = warranty.data?.requestStatus
   const status = v ? visitStatus(v) : null
   const danger = v ? awaitsAnswer(v) || (v.status === 'IN_PROGRESS' && !v.waitingOnSite) : false
 
   return (
-    <Screen refreshing={query.isRefetching} onRefresh={() => void Promise.all([query.refetch(), pickups.refetch()])}>
+    <Screen
+      refreshing={query.isRefetching}
+      onRefresh={() => void Promise.all([query.refetch(), pickups.refetch(), accepted ? warranty.refetch() : null])}
+    >
       <BackButton onPress={() => router.back()} />
       <QueryState loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} />
       {v && status ? (
@@ -106,7 +130,7 @@ export function TechVisitScreen() {
           <Panel>
             <SectionTitle>Tình hình</SectionTitle>
             <Text style={[styles.body, { color: danger ? theme.danger : theme.text }]}>
-              {nextStep(v, receipts, now)}
+              {nextStep(v, receipts, requestStatus, now)}
             </Text>
             {awaitsAnswer(v) ? <Respond visit={v} /> : null}
             {canStart(v) && startBlocker(v, now) === null ? <StartVisit visit={v} /> : null}
@@ -130,30 +154,20 @@ export function TechVisitScreen() {
               />
             ) : null}
           </Panel>
-          {v.items.length > 0 ? (
-            <Panel>
-              <SectionTitle detail={`${v.items.length} hạng mục`}>Hạng mục</SectionTitle>
-              {v.items.map((item, i) => (
-                <ListRow key={item.itemId} last={i === v.items.length - 1} style={styles.top}>
-                  <View style={styles.flex}>
-                    <Text style={[styles.name, { color: theme.text }]}>{item.description}</Text>
-                    <Text style={[styles.meta, { color: theme.textMuted }]}>{item.diagnosis}</Text>
-                    {item.workResult ? (
-                      <Text style={[styles.meta, { color: theme.textMuted }]}>Kết quả: {item.workResult}</Text>
-                    ) : null}
-                  </View>
-                  <StatusText tone={itemStatus(item.status).tone}>{itemStatus(item.status).label}</StatusText>
-                </ListRow>
-              ))}
-            </Panel>
+          {v.waitingOnSite ? <OnSiteWait visit={v} requestStatus={requestStatus} /> : null}
+          <VisitItems visit={v} warranty={warranty} />
+          {accepted ? <RepairQuotation visit={v} requestStatus={requestStatus} /> : null}
+          {v.status === 'REPORTED' && accepted && requestStatus === 'PENDING_CUSTOMER_ACCEPTANCE' ? (
+            <OnSiteCompletion visit={v} />
           ) : null}
           {v.status === 'IN_PROGRESS' || v.evidence.length > 0 ? <VisitPhotos visit={v} /> : null}
-          <PickupSection visit={v} receipts={receipts} />
+          <PickupSection visit={v} receipts={receipts} diagnoses={warranty.data?.items ?? []} />
           {onSite(v) ? <DeviceCheckSection visit={v} /> : null}
           {canReportInspection(v) ? <InspectionForm visit={v} /> : null}
           {canReportWork(v) ? (
             <WorkForm
               visit={v}
+              diagnoses={warranty.data?.items.filter((d) => !swappedItemIds(receipts).has(d.itemId))}
               offSite={offSiteItemIds(receipts)}
               blocked={pickupAwaitingCustomer(receipts, v.visitId)}
             />
@@ -355,6 +369,7 @@ function InspectionForm({ visit }: { visit: AfterSalesVisit }) {
   const [report, setReport] = useState('')
   const [noFault, setNoFault] = useState<boolean | null>(null)
   const [items, setItems] = useState<ItemDraft[]>([])
+  const [stay, setStay] = useState(false)
   const [error, setError] = useState('')
   const update = (key: number, patch: Partial<ItemDraft>) => {
     setItems((all) => all.map((i) => (i.key === key ? { ...i, ...patch } : i)))
@@ -363,13 +378,15 @@ function InspectionForm({ visit }: { visit: AfterSalesVisit }) {
 
   function submit() {
     if (noFault === null) return setError('Chọn có phát hiện lỗi hay không.')
-    const draft = { report, noFault, items }
+    const draft = { report, noFault, items, stayOnSite: stay }
     const problem = inspectionError(draft)
     if (problem) return setError(problem)
     if (ownPhotos(visit).length === 0) return setError('Chụp ít nhất một ảnh hiện trường trước khi gửi.')
     Alert.alert(
       'Gửi kết quả kiểm tra?',
-      noFault ? 'Không phát hiện lỗi.' : `${items.length} hạng mục hỏng, quản lý sẽ xét chi phí.`,
+      noFault
+        ? 'Không phát hiện lỗi.'
+        : `${items.length} hạng mục hỏng, quản lý sẽ xét chi phí.${stay ? ' Buổi hẹn vẫn mở để sửa luôn khi được duyệt.' : ''}`,
       [
         { text: 'Xem lại', style: 'cancel' },
         {
@@ -413,34 +430,12 @@ function InspectionForm({ visit }: { visit: AfterSalesVisit }) {
         ? items.map((item, i) => (
             <View key={item.key} style={styles.form}>
               <Text style={[styles.name, { color: theme.text }]}>Hạng mục {i + 1}</Text>
-              {visit.assets.length > 0 ? (
-                <ChoiceGroup
-                  label="Thiết bị"
-                  value={item.assetId || null}
-                  options={visit.assets
-                    .filter((a) => a.status === 'ACTIVE')
-                    .map((a) => ({ value: a.assetId, label: assetName(a) }))}
-                  onChange={(assetId) => update(item.key, { assetId: assetId === item.assetId ? '' : assetId })}
-                />
-              ) : null}
-              <Field
-                label="Tên hạng mục"
-                value={item.description}
-                onChangeText={(description) => update(item.key, { description })}
-                maxLength={ITEM_DESCRIPTION_MAX}
-              />
-              <Field
-                label="Chẩn đoán"
-                value={item.diagnosis}
-                onChangeText={(diagnosis) => update(item.key, { diagnosis })}
-                multiline
-                maxLength={ITEM_DIAGNOSIS_MAX}
-              />
-              <Field
-                label="Vật tư cần"
-                value={item.requiredParts}
-                onChangeText={(requiredParts) => update(item.key, { requiredParts })}
-                maxLength={ITEM_PARTS_MAX}
+              <ItemFields
+                visitId={visit.visitId}
+                assets={visit.assets}
+                item={item}
+                disabled={send.isPending}
+                onChange={(patch) => update(item.key, patch)}
               />
               <Button
                 label={`Bỏ hạng mục ${i + 1}`}
@@ -461,19 +456,43 @@ function InspectionForm({ visit }: { visit: AfterSalesVisit }) {
           onPress={() => setItems((all) => [...all, newItem()])}
         />
       ) : null}
+      {noFault === false ? (
+        <ChoiceGroup
+          label="Sau khi gửi"
+          value={stay ? 'stay' : 'leave'}
+          options={[
+            { value: 'leave', label: 'Kết thúc buổi' },
+            { value: 'stay', label: 'Chờ tại đây để sửa luôn' },
+          ]}
+          onChange={(value) => setStay(value === 'stay')}
+        />
+      ) : null}
       {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
       <Button label="Gửi kết quả kiểm tra" icon="send-outline" loading={send.isPending} onPress={submit} />
     </Panel>
   )
 }
 
-function WorkForm({ visit, offSite, blocked }: { visit: AfterSalesVisit; offSite: Set<string>; blocked: boolean }) {
+function WorkForm({
+  visit,
+  diagnoses,
+  offSite,
+  blocked,
+}: {
+  visit: AfterSalesVisit
+  /** Chưa tải được thì chưa biết hạng mục nào được duyệt thay thiết bị: chưa cho gửi */
+  diagnoses: ServiceItemDiagnosisView[] | undefined
+  offSite: Set<string>
+  blocked: boolean
+}) {
   const theme = useAppTheme()
   const send = useVisitWrite(visit.visitId, (body: unknown) => visitService.reportWork(visit.visitId, body))
   const authorized = reportableItems(visit, offSite)
   const away = visit.items.filter((i) => i.status === 'AUTHORIZED').length - authorized.length
   const [report, setReport] = useState('')
   const [results, setResults] = useState<Record<string, ResultDraft>>({})
+  const replaceable = replaceableItems(visit, diagnoses ?? [], offSite)
+  const [replacements, setReplacements] = useState<Record<string, ReplacementDraft>>({})
   const [findingNote, setFindingNote] = useState('')
   const [error, setError] = useState('')
   const resultOf = (itemId: string) => results[itemId] ?? { workResult: '', partsUsed: '' }
@@ -482,6 +501,9 @@ function WorkForm({ visit, offSite, blocked }: { visit: AfterSalesVisit; offSite
 
   function submit() {
     if (!report.trim()) return setError('Ghi việc bạn đã làm.')
+    if (!diagnoses) return setError('Chưa tải được thông tin bảo hành của hạng mục. Kéo xuống để tải lại.')
+    const problem = replacementError(replaceable, replacements)
+    if (problem) return setError(problem)
     if (ownPhotos(visit).length === 0) return setError('Chụp ít nhất một ảnh hiện trường trước khi gửi.')
     Alert.alert(
       'Gửi báo cáo công việc?',
@@ -493,7 +515,7 @@ function WorkForm({ visit, offSite, blocked }: { visit: AfterSalesVisit; offSite
           onPress: () => {
             setError('')
             send
-              .mutateAsync(workReportBody(visit, report, results, findingNote, offSite))
+              .mutateAsync(workReportBody(visit, report, results, findingNote, offSite, replacements))
               .catch((e: unknown) => setError(errorText(e)))
           },
         },
@@ -529,6 +551,18 @@ function WorkForm({ visit, offSite, blocked }: { visit: AfterSalesVisit; offSite
             onChangeText={(partsUsed) => setResult(item.itemId, { partsUsed })}
             maxLength={ITEM_PARTS_MAX}
           />
+          {replaceable.some((x) => x.itemId === item.itemId) ? (
+            <ReplacementFields
+              item={item}
+              asset={visit.assets.find((a) => a.assetId === item.assetId)}
+              draft={replacements[item.itemId]}
+              disabled={send.isPending}
+              onChange={(draft) => {
+                setReplacements((all) => ({ ...all, [item.itemId]: draft }))
+                setError('')
+              }}
+            />
+          ) : null}
         </View>
       ))}
       {away > 0 ? (
@@ -567,8 +601,6 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13, lineHeight: 18 },
   error: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   name: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  flex: { flex: 1 },
-  top: { alignItems: 'flex-start' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   form: { gap: 8 },
 })
