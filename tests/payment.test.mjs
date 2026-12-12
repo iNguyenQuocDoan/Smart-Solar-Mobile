@@ -1,24 +1,26 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ApiError } from '../src/lib/api/errors.ts'
-import { allocationText, depositStepText, paidText, submitErrorText } from '../src/lib/payment/display.ts'
+import { allocationText, confirmErrorText, depositStepText, paidText } from '../src/lib/payment/display.ts'
 import {
   agreementWithdrawal,
   canCancelInstallment,
+  canConfirmCash,
   canOpenInstallment,
-  canSubmitReceipt,
+  cashConfirmBody,
+  cashFormErrors,
   cashReceiptUnderReview,
-  collectedAtValue,
+  confirmFailure,
+  expectedAmount,
   formatCountdown,
   installmentPollMs,
   isCheckoutUrl,
   isVerifiedInstallmentPaid,
+  legacyOpenReceipt,
   normalizeTime,
   pollWithBackoff,
-  receiptFormErrors,
+  receiptHistory,
   secondsLeft,
-  submitFailure,
-  technicianReceiptStep,
 } from '../src/lib/payment/rules.ts'
 
 const attempt = (extra = {}) => ({
@@ -104,26 +106,32 @@ test('khách đổi ý: được khi chưa mở thanh toán và chưa nhận ti�
   assert.equal(agreementWithdrawal(view({ paymentState: 'PAID', installmentStatus: 'PAID' })), 'deposit-paid')
 })
 
-test('phiếu thu: chụp, đã gửi, bị yêu cầu bổ sung, máy chủ cũ', () => {
-  assert.equal(technicianReceiptStep(cash()), 'capture')
-  assert.equal(canSubmitReceipt(cash()), true)
-  assert.equal(technicianReceiptStep(cash({ status: 'SUBMITTED' })), 'submitted')
-  assert.equal(canSubmitReceipt(cash({ status: 'SUBMITTED' })), false)
+test('tiền mặt (V4): xác nhận được khi lần trả tiền mặt còn mở; phiếu thu cũ chỉ để xem', () => {
+  assert.equal(canConfirmCash(cash()), true)
+  assert.equal(canConfirmCash(view()), false)
+  assert.equal(canConfirmCash(view({ paymentState: 'ONLINE_IN_PROGRESS', current: attempt() })), false)
+  assert.equal(canConfirmCash({ ...cash(), current: attempt({ method: 'CASH', status: 'CANCELLED' }) }), false)
+  // Phiếu thu gửi trước V4 còn mở: khách đã báo trả, không huỷ / đổi sang PayOS được, kỹ thuật viên vẫn xác nhận được
+  assert.equal(legacyOpenReceipt(cash({ status: 'SUBMITTED' })).receiptNumber, 'PT-001')
   assert.equal(cashReceiptUnderReview(cash({ status: 'SUBMITTED' })), true)
-  assert.equal(technicianReceiptStep(cash({ status: 'REJECTED', reviewReason: 'Ảnh mờ' })), 'rejected')
-  assert.equal(canSubmitReceipt(cash({ status: 'REJECTED' })), true)
+  assert.equal(canConfirmCash(cash({ status: 'SUBMITTED' })), true)
+  assert.equal(cashReceiptUnderReview(cash({ status: 'REJECTED' })), false)
   // Phiếu của lần thanh toán khác thì không tính
-  assert.equal(technicianReceiptStep(cash({ status: 'SUBMITTED', paymentAttemptId: 'khác' })), 'capture')
-  assert.equal(technicianReceiptStep({ ...cash(), cashReceipts: undefined }), 'unsupported')
-  assert.equal(technicianReceiptStep(view()), 'none')
+  assert.equal(legacyOpenReceipt(cash({ status: 'SUBMITTED', paymentAttemptId: 'khác' })), null)
+  assert.equal(legacyOpenReceipt(cash()), null)
+  const older = receipt({ cashReceiptId: 'r0', submittedAt: '2026-12-01T08:00:00Z', status: 'REJECTED' })
+  assert.deepEqual(
+    receiptHistory({ cashReceipts: [older, receipt()] }).map((r) => r.cashReceiptId),
+    ['r1', 'r0'],
+  )
 })
 
-test('nhịp hỏi lại: QR 4 giây, phiếu chờ 15 giây, bị yêu cầu bổ sung thì thôi, 429 thì giãn', () => {
+test('nhịp hỏi lại: QR 4 giây, chờ tiền mặt 1 phút, 429 thì giãn', () => {
   assert.equal(installmentPollMs(view({ paymentState: 'ONLINE_IN_PROGRESS' })), 4_000)
-  assert.equal(installmentPollMs(cash({ status: 'SUBMITTED' })), 15_000)
-  assert.equal(installmentPollMs(cash({ status: 'REJECTED' })), false)
   assert.equal(installmentPollMs(cash()), 60_000)
+  assert.equal(installmentPollMs(cash({ status: 'SUBMITTED' })), 60_000)
   assert.equal(installmentPollMs(view()), false)
+  assert.equal(installmentPollMs(view({ paymentState: 'NOT_PAYABLE' })), false)
   assert.equal(pollWithBackoff(4_000, { status: 429, retryAfter: 90 }), 90_000)
   assert.equal(pollWithBackoff(4_000, { status: 429 }), 60_000)
   assert.equal(pollWithBackoff(4_000, null), 4_000)
@@ -143,76 +151,115 @@ test('mã QR: hạn còn lại, đếm ngược, chỉ mở link https', () => {
   assert.equal(isCheckoutUrl(null), false)
 })
 
-test('form phiếu thu: số phiếu, ảnh, giờ thu', () => {
-  const now = Date.parse('2026-12-02T08:00:00Z') // 15:00 giờ Việt Nam
-  const opts = { now, today: '2026-12-02', cashChosenAt: '2026-12-02T07:00:00Z' }
-  const form = { receiptNumber: ' PT-001 ', note: '', collectedTime: '', hasEvidence: true }
-  assert.deepEqual(receiptFormErrors(form, opts), {})
-  assert.deepEqual(Object.keys(receiptFormErrors({ ...form, receiptNumber: ' ', hasEvidence: false }, opts)), [
-    'receiptNumber',
-    'evidence',
+test('xác nhận tiền mặt: mã tham chiếu ≤ 100, ghi chú ≤ 500, ô trống không gửi', () => {
+  assert.deepEqual(cashFormErrors({ reference: '', note: '' }), {})
+  assert.deepEqual(Object.keys(cashFormErrors({ reference: 'x'.repeat(101), note: 'y'.repeat(501) })), [
+    'paymentReference',
+    'note',
   ])
+  assert.deepEqual(cashFormErrors({ reference: 'x'.repeat(100), note: 'y'.repeat(500) }), {})
+  assert.deepEqual(cashConfirmBody('pa1', 30_000_000, { reference: '  ', note: '' }), {
+    paymentAttemptId: 'pa1',
+    amount: 30_000_000,
+  })
+  assert.deepEqual(cashConfirmBody('pa1', 30_000_000, { reference: ' PT-9 ', note: ' Đủ tiền ' }), {
+    paymentAttemptId: 'pa1',
+    amount: 30_000_000,
+    paymentReference: 'PT-9',
+    note: 'Đủ tiền',
+  })
   assert.equal(normalizeTime('9:5'), null)
   assert.equal(normalizeTime('9.05'), '09:05')
   assert.equal(normalizeTime('1430'), '14:30')
   assert.equal(normalizeTime('25:00'), null)
-  assert.equal(collectedAtValue('14:30', '2026-12-02'), '2026-12-02T14:30:00+07:00')
-  assert.equal(collectedAtValue('', '2026-12-02'), null)
-  assert.equal(receiptFormErrors({ ...form, collectedTime: '14:50' }, opts).collectedAt, undefined)
-  assert.match(receiptFormErrors({ ...form, collectedTime: '16:00' }, opts).collectedAt, /sau giờ hiện tại/)
-  assert.match(receiptFormErrors({ ...form, collectedTime: '13:00' }, opts).collectedAt, /trước lúc chọn/)
-  assert.match(receiptFormErrors({ ...form, collectedTime: 'abc' }, opts).collectedAt, /14:30/)
 })
 
-test('lỗi khi gửi phiếu thu: việc phải làm tiếp', () => {
-  assert.deepEqual(submitFailure(new ApiError('x', 0)), { action: 'ambiguous' })
-  assert.deepEqual(submitFailure(new ApiError('x', 429, null, 30)), { action: 'rate-limited', seconds: 30 })
-  assert.equal(submitFailure(new ApiError('x', 409, 'PAYMENT_CASH_RECEIPT_DUPLICATE')).action, 'fields')
-  assert.equal(submitFailure(new ApiError('x', 409, 'PAYMENT_CASH_RECEIPT_EVIDENCE_REUSED')).action, 'replace-evidence')
-  assert.equal(submitFailure(new ApiError('x', 409, 'FILE_OBJECT_MISSING')).action, 'reupload')
-  assert.equal(submitFailure(new ApiError('x', 409, 'PAYMENT_ALREADY_PAID')).action, 'reload-close')
-  assert.equal(submitFailure(new ApiError('x', 409, 'PAYMENT_CASH_RECEIPT_ATTEMPT_MISMATCH')).action, 'reload-retry')
-  const fields = submitFailure(
-    new ApiError('x', 400, 'VALIDATION_FAILED', null, { receiptNumber: ['Quá dài'], collectedAt: ['Sai giờ'] }),
+test('lỗi khi xác nhận tiền mặt: việc phải làm tiếp', () => {
+  assert.deepEqual(confirmFailure(new ApiError('x', 0)), { action: 'ambiguous' })
+  assert.deepEqual(confirmFailure(new ApiError('x', 502)), { action: 'ambiguous' })
+  assert.deepEqual(confirmFailure(new ApiError('x', 429, null, 30)), { action: 'rate-limited', seconds: 30 })
+  assert.deepEqual(confirmFailure(new ApiError('x', 503, 'SCHEMA_NOT_READY')), { action: 'unavailable' })
+  assert.deepEqual(confirmFailure(new ApiError('x', 410, 'ENDPOINT_RETIRED')), { action: 'retired' })
+  assert.deepEqual(confirmFailure(new ApiError('x', 403, 'FORBIDDEN')), { action: 'forbidden' })
+  assert.deepEqual(confirmFailure(new ApiError('x', 404, 'PAYMENT_ATTEMPT_NOT_FOUND')), { action: 'reload' })
+  assert.deepEqual(confirmFailure(new ApiError('x', 404, 'CONTRACT_NOT_FOUND')), { action: 'gone' })
+  for (const code of [
+    'PAYMENT_CASH_NOT_SELECTED',
+    'PAYMENT_ALREADY_PAID',
+    'PAYMENT_CASH_AMOUNT_MISMATCH',
+    'PAYMENT_CASH_ITEM_NOT_PAYABLE',
+    'CONTRACT_INSTALLMENT_NOT_PAYABLE',
+  ])
+    assert.equal(confirmFailure(new ApiError('x', 409, code)).action, 'reload', code)
+  const duplicate = confirmFailure(new ApiError('x', 409, 'PAYMENT_CASH_RECEIPT_DUPLICATE'))
+  assert.equal(duplicate.action, 'fields')
+  assert.match(duplicate.fields.paymentReference, /đã dùng/)
+  assert.deepEqual(
+    confirmFailure(new ApiError('x', 400, 'VALIDATION_FAILED', null, { PaymentReference: ['Quá dài'] })),
+    { action: 'fields', fields: { paymentReference: 'Quá dài' } },
   )
-  assert.deepEqual(fields, { action: 'fields', fields: { receiptNumber: 'Quá dài', collectedAt: 'Sai giờ' } })
+  // Mã lần trả hay số tiền sai: khoản đã đổi, tải lại chứ không gửi lại
   assert.equal(
-    submitFailure(new ApiError('x', 400, 'VALIDATION_FAILED', null, { paymentAttemptId: ['Sai'] })).action,
-    'reload-retry',
+    confirmFailure(new ApiError('x', 400, 'VALIDATION_FAILED', null, { paymentAttemptId: ['Sai'] })).action,
+    'reload',
   )
-  const reused = new ApiError('x', 409, 'PAYMENT_CASH_RECEIPT_EVIDENCE_REUSED')
-  assert.match(submitErrorText(reused, submitFailure(reused)), /Chụp lại phiếu thu/)
+  assert.equal(
+    confirmFailure(new ApiError('x', 400, 'VALIDATION_FAILED', null, { amount: ['Bắt buộc'] })).action,
+    'reload',
+  )
 })
 
 // Intl chèn khoảng trắng không ngắt trước ký hiệu tiền
 const plain = (text) => text.replace(/\s/g, ' ')
 
+test('câu lỗi xác nhận tiền mặt: số phải thu, lỗi máy chủ kèm mã tra cứu, không phải mạng', () => {
+  const mismatch = new ApiError('x', 409, 'PAYMENT_CASH_AMOUNT_MISMATCH', null, null, {
+    expected: 30000000,
+    received: 1,
+  })
+  assert.equal(expectedAmount(mismatch), 30_000_000)
+  assert.match(plain(confirmErrorText(mismatch, confirmFailure(mismatch))), /Số tiền phải đúng 30\.000\.000 ₫/)
+  const server = new ApiError('x', 500, null, null, null, null, null, 'trace-1')
+  assert.match(confirmErrorText(server, confirmFailure(server)), /lỗi máy chủ 500, không phải do mạng/)
+  assert.match(confirmErrorText(server, confirmFailure(server)), /Mã tra cứu: trace-1/)
+  const offline = new ApiError('x', 0)
+  assert.match(confirmErrorText(offline, confirmFailure(offline)), /mất kết nối hoặc mạng chậm/)
+  const retired = new ApiError('x', 410, 'ENDPOINT_RETIRED')
+  assert.ok(confirmErrorText(retired, confirmFailure(retired)).length > 0)
+})
+
 test('bước thu 30%: câu theo trạng thái, đã nhận khi backend báo PAID', () => {
   const awaiting = depositStepText(view())
   assert.equal(plain(awaiting.detail), 'Thu 30.000.000 ₫ bằng mã QR hoặc tiền mặt.')
   assert.equal(awaiting.done, false)
-  assert.match(depositStepText(view({ paymentState: 'ONLINE_IN_PROGRESS' })).detail, /quét mã QR/)
-  assert.match(depositStepText(cash()).detail, /Chụp phiếu thu/)
-  assert.match(depositStepText(cash({ status: 'SUBMITTED' })).detail, /chờ kinh doanh/)
-  const paid = view({
+  assert.match(depositStepText(view({ paymentState: 'ONLINE_IN_PROGRESS' })).detail, /qua PayOS/)
+  assert.match(depositStepText(cash()).detail, /xác nhận đã nhận tiền mặt/)
+  assert.match(depositStepText(cash({ status: 'SUBMITTED' })).detail, /phiếu thu PT-001/)
+  // Business V4: khoản 30% chưa thu được khi hai bên chưa ký; không suy từ trạng thái hợp đồng
+  assert.match(depositStepText(view({ paymentState: 'NOT_PAYABLE' })).detail, /khách và Smart Solar đã ký/)
+  assert.match(
+    depositStepText(view({ paymentState: 'NOT_PAYABLE', kind: 'BALANCE', sequence: 2 })).detail,
+    /nghiệm thu/,
+  )
+  const legacyPaid = view({
     paymentState: 'PAID',
     installmentStatus: 'PAID',
     paidAt: '2026-12-02T08:10:00Z',
     current: attempt({ method: 'CASH' }),
     currentCashReceipt: receipt({ status: 'ACCEPTED' }),
   })
-  assert.equal(depositStepText(paid).done, true)
-  assert.equal(paidText(paid), 'Kinh doanh đã xác nhận phiếu thu PT-001 lúc 02/12 15:10.')
+  assert.equal(depositStepText(legacyPaid).done, true)
+  assert.equal(paidText(legacyPaid), 'Kinh doanh đã xác nhận phiếu thu PT-001 lúc 02/12 15:10.')
+  const confirmed = view({
+    paymentState: 'PAID',
+    installmentStatus: 'PAID',
+    paidAt: '2026-12-02T08:10:00Z',
+    current: attempt({ method: 'CASH', providerReference: 'CASH-123456' }),
+  })
+  assert.equal(paidText(confirmed), 'Đã xác nhận nhận tiền mặt, mã tham chiếu CASH-123456 lúc 02/12 15:10.')
   assert.equal(allocationText(null), null)
   assert.equal(
     plain(allocationText({ sequence: 1, amount: 31, installation: 30, maintenancePackages: 1, disasterPackages: 0 })),
     'Gồm chi phí lắp đặt 30 ₫, gói bảo trì 1 ₫.',
   )
-})
-
-test('lỗi khi gửi phiếu thu: lỗi máy chủ không bị báo là mạng yếu', () => {
-  const server = new ApiError('x', 500)
-  assert.match(submitErrorText(server, submitFailure(server)), /lỗi máy chủ 500, không phải do mạng/)
-  const offline = new ApiError('x', 0)
-  assert.match(submitErrorText(offline, submitFailure(offline)), /mất kết nối hoặc mạng chậm/)
 })

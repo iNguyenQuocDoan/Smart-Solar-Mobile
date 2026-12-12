@@ -6,6 +6,7 @@ import { Alert, Linking, StyleSheet, Text, View } from 'react-native'
 import { ContractedEquipment } from '@/components/ContractedEquipment'
 import { InstalledEquipment } from '@/components/installation/InstalledEquipment'
 import { SerialSheet, type SerialTarget } from '@/components/installation/SerialSheet'
+import { PackageCashPanel } from '@/components/payment/PackageCashPanel'
 import { PhotoButtons, PhotoGrid, pickPhotos } from '@/components/Photos'
 import {
   BackButton,
@@ -100,6 +101,7 @@ export function TechInstallationScreen() {
               {starting ? <StartInstallation view={view} /> : null}
             </Panel>
           ) : null}
+          <PackageCashPanel projectId={view.projectId} />
           {showsWork(view) ? <InstallationPhotos view={view} /> : null}
           {showsWork(view) ? (
             <InstalledEquipment

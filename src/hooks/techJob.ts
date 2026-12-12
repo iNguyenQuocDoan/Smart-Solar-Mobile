@@ -7,19 +7,21 @@ import {
   productService,
   techContractService,
   techInstallmentService,
+  techPackagePaymentService,
   techQuotationService,
   techScheduleService,
 } from '@/lib/api/services'
 import type {
-  CashReceiptRequest,
+  CashConfirmRequest,
   InstallationScheduleRequest,
   InstallmentPaymentView,
   OnSiteDecision,
   OnSiteSurveyRequest,
   OnSiteSurveyView,
+  PackagePaymentView,
   QuotationView,
 } from '@/lib/api/types'
-import { installmentPollMs, pollWithBackoff } from '@/lib/payment/rules'
+import { CASH_POLL_MS, installmentPollMs, pollWithBackoff } from '@/lib/payment/rules'
 import { ownAttachmentChanged, surveyUploads } from '@/lib/onsiteSurvey/surveyUpload'
 import type { UploadSource } from '@/lib/onsiteSurvey/uploadQueue'
 
@@ -36,6 +38,7 @@ export const techJobKeys = {
   servicePackages: (kind: string) => ['technician-service-packages', kind] as const,
   installment: (contractId: string, sequence: number) => ['technician-installment', contractId, sequence] as const,
   contract: (contractId: string) => ['technician-contract', contractId] as const,
+  packagePayments: (projectId: string) => ['technician-package-payments', projectId] as const,
   signatureSets: (contractId: string) => ['technician-contract', contractId, 'signature-sets'] as const,
   schedules: (contractId: string) => ['technician-contract', contractId, 'installation-schedules'] as const,
   availability: (contractId: string, from: string, to: string, days: number) =>
@@ -242,11 +245,11 @@ export function useRemoveCartPackage() {
 }
 
 // ---------- Thu từng khoản của hợp đồng 30/70 ----------
-// Như hooks/usePaymentPlan.ts của web. Mở / huỷ / gửi phiếu thu bị giới hạn số lần nên chỉ gọi khi bấm, không tự gửi lại
+// Như hooks/usePaymentPlan.ts của web. Mở / huỷ / xác nhận tiền mặt bị giới hạn số lần nên chỉ gọi khi bấm, không tự gửi lại
 
 /**
- * Trạng thái thanh toán một khoản. `poll`: hỏi lại khi khách đang quét mã (4 giây), phiếu thu đang chờ (15 giây) hoặc chờ tiền mặt
- * (1 phút); bị giới hạn số lần thì giãn theo Retry-After. Chỉ màn thu tiền hỏi lại, các nơi khác chỉ đọc một lần
+ * Trạng thái thanh toán một khoản. `poll`: hỏi lại khi khách đang quét mã (4 giây) hoặc chờ tiền mặt (1 phút); bị giới hạn số lần
+ * thì giãn theo Retry-After. Chỉ màn thu tiền hỏi lại, các nơi khác chỉ đọc một lần (tín hiệu realtime cũng làm tải lại)
  */
 export function useInstallmentPayment(
   contractId: string | null | undefined,
@@ -261,7 +264,10 @@ export function useInstallmentPayment(
   })
 }
 
-/** Lệnh ghi trả lại cả khoản: đặt thẳng vào cache; xong thì tải lại khoản và báo giá (trạng thái đồng ý / đổi ý phụ thuộc khoản) */
+/**
+ * Lệnh ghi trả lại cả khoản: đặt thẳng vào cache; xong thì tải lại khoản, báo giá (trạng thái đồng ý / đổi ý phụ thuộc khoản) và hợp
+ * đồng (giai đoạn của kế hoạch 30/70, lịch thi công đổi theo khoản)
+ */
 function useInstallmentWrite<V extends { contractId: string; sequence: number }>(
   write: (vars: V) => Promise<InstallmentPaymentView>,
 ) {
@@ -273,6 +279,7 @@ function useInstallmentWrite<V extends { contractId: string; sequence: number }>
       Promise.all([
         client.invalidateQueries({ queryKey: techJobKeys.installment(vars.contractId, vars.sequence) }),
         client.invalidateQueries({ queryKey: techJobKeys.allQuotations }),
+        client.invalidateQueries({ queryKey: techJobKeys.contract(vars.contractId) }),
       ]),
   })
 }
@@ -291,9 +298,10 @@ export function useCancelInstallment() {
   )
 }
 
-export function useSubmitCashReceipt() {
-  return useInstallmentWrite(({ contractId, sequence, body }: InstallmentVars & { body: CashReceiptRequest }) =>
-    techInstallmentService.submitCashReceipt(contractId, sequence, body),
+/** Xác nhận đã nhận tiền mặt của lần đang mở (Business V4): khoản thành đã trả ngay */
+export function useConfirmInstallmentCash() {
+  return useInstallmentWrite(({ contractId, sequence, body }: InstallmentVars & { body: CashConfirmRequest }) =>
+    techInstallmentService.confirmCash(contractId, sequence, body),
   )
 }
 
@@ -396,4 +404,30 @@ export function useCancelSchedule() {
   return useContractWrite(({ scheduleId, reason }: { contractId: string; scheduleId: string; reason: string }) =>
     techScheduleService.cancel(scheduleId, reason),
   )
+}
+
+/**
+ * Đơn gói khách chọn trả tiền mặt của một công trình, đang chờ kỹ thuật viên xác nhận (Business V4). Còn đơn chờ thì hỏi lại mỗi phút
+ * (realtime cũng báo tải lại); kỹ thuật viên không phụ trách công trình nhận 404
+ */
+export function usePackagePayments(
+  projectId: string | null | undefined,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: techJobKeys.packagePayments(projectId ?? ''),
+    queryFn: () => techPackagePaymentService.list(projectId!),
+    enabled: enabled && Boolean(projectId),
+    refetchInterval: (query) => (query.state.data?.length ? pollWithBackoff(CASH_POLL_MS, query.state.error) : false),
+  })
+}
+
+/** Xác nhận đã nhận tiền mặt của một đơn gói; xong (hay lỗi) thì tải lại danh sách đơn chờ */
+export function useConfirmPackageCash(projectId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ attemptId, body }: { attemptId: string; body: CashConfirmRequest }): Promise<PackagePaymentView> =>
+      techPackagePaymentService.confirmCash(projectId, attemptId, body),
+    onSettled: () => client.invalidateQueries({ queryKey: techJobKeys.packagePayments(projectId) }),
+  })
 }

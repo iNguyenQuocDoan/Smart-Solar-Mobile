@@ -1,5 +1,5 @@
 // Thông báo của khách (GET /customers/me/after-sales/notifications), nhãn giống web (smart-solar src/common/afterSales.ts).
-// `message` của backend là tiếng Anh nên chỉ hiện nhãn theo `type`; riêng mã ký tại công trình thì đọc mã trong `message`
+// `message` của backend là tiếng Anh nên chỉ hiện nhãn theo `type`
 
 const TYPES: Record<string, string> = {
   VISIT_SCHEDULED: 'Đã có lịch hẹn kỹ thuật viên',
@@ -31,7 +31,7 @@ const TYPES: Record<string, string> = {
   CONTRACT_CREATED_AFTER_PAYMENT: 'Đã nhận đủ tiền, hợp đồng đã được lập',
   CONTRACT_READY_FOR_PREVIEW: 'Hợp đồng đã lập, mời bạn đọc trước khi trả 30%',
   CONTRACT_DEPOSIT_RECEIVED: 'Đã nhận khoản 30%',
-  CONTRACT_PAPER_SIGNED: 'Hợp đồng giấy đã ký, sẵn sàng thi công',
+  CONTRACT_PAPER_SIGNED: 'Hợp đồng đã ký xong',
   INSTALLATION_ACCEPTANCE_REQUESTED: 'Công trình đã lắp xong, mời bạn nghiệm thu',
   CONTRACT_BALANCE_DUE: 'Khoản 70% đã đến hạn',
   CONTRACT_BALANCE_OVERDUE: 'Khoản 70% đã quá hạn',
@@ -40,9 +40,10 @@ const TYPES: Record<string, string> = {
   CONTRACT_SIGNED: 'Bản ký hợp đồng đã được duyệt, mời bạn thanh toán',
   CONTRACT_SIGNED_IN_APP: 'Hợp đồng đã đủ chữ ký trong app',
   CONTRACT_SIGNING_RESET_REQUESTED: 'Smart Solar đề nghị ký lại hợp đồng, mời bạn trả lời',
-  CONTRACT_SIGNATURE_REQUESTED: 'Hợp đồng đã sẵn sàng, mời bạn đọc và ký',
-  CONTRACT_ONSITE_SIGNING_CODE: 'Mã xác nhận ký hợp đồng tại công trình',
-  CONTRACT_SIGNED_ONSITE: 'Bạn đã ký hợp đồng trên máy kỹ thuật viên',
+  CONTRACT_SIGNING_RESET_CONFIRMED: 'Đã ghi bạn đồng ý ký lại hợp đồng',
+  CONTRACT_SIGNING_RESET_DECLINED: 'Đã ghi bạn không đồng ý ký lại hợp đồng',
+  CONTRACT_READY_FOR_SIGNATURE: 'Hợp đồng đã sẵn sàng, mời bạn đọc và ký',
+  CONTRACT_RETURNED_FOR_CORRECTION: 'Hợp đồng đang được chỉnh sửa, bạn sẽ ký lại bản mới',
   CONTRACT_SIGNATURE_REJECTED: 'Bản ký hợp đồng chưa được duyệt, mời bạn ký lại',
   INSTALLATION_SCHEDULE_PLANNED: 'Kỹ thuật viên đã ghi ngày thi công dự kiến',
   INSTALLATION_SCHEDULE_CHANGED: 'Ngày thi công dự kiến đã đổi',
@@ -72,16 +73,10 @@ export const notificationLabel = (type: string) => TYPES[type] ?? 'Có cập nh�
 
 /**
  * Màn trong app mở được từ thông báo; null là việc chỉ làm trên web (báo giá lắp đặt, lịch thi công, lịch bảo trì) nên bấm vào chỉ
- * đánh dấu đã đọc. Thông báo có `requestId` là của một yêu cầu bảo hành, sửa chữa; thông báo có `contractId` mở đúng hợp đồng;
- * thông báo gói dịch vụ mở Gói của tôi
+ * đánh dấu đã đọc. Thông báo có `requestId` là của một yêu cầu bảo hành, sửa chữa; thông báo gói dịch vụ mở Gói của tôi
  */
-export function notificationTarget(
-  type: string,
-  requestId: string | null = null,
-  contractId: string | null = null,
-): string | null {
+export function notificationTarget(type: string, requestId: string | null = null): string | null {
   if (requestId) return `/customer/service/${encodeURIComponent(requestId)}`
-  if (type.startsWith('CONTRACT_') && contractId) return `/customer/contracts/${encodeURIComponent(contractId)}`
   if (type.startsWith('CONTRACT_')) return '/customer/contracts'
   if (type.startsWith('PACKAGE_')) return '/customer/packages?tab=mine'
   if (type.startsWith('SURVEY_')) return '/customer/requests'
@@ -89,36 +84,4 @@ export function notificationTarget(
   if (type.startsWith('INSTALLATION_SCHEDULE_')) return null
   if (type.startsWith('INSTALLATION_') || type.startsWith('EQUIPMENT_SUBSTITUTION_')) return '/customer'
   return null
-}
-
-export const SIGNING_CODE_TYPE = 'CONTRACT_ONSITE_SIGNING_CODE'
-const CODE_MINUTES_DEFAULT = 10
-
-/**
- * Mã ký tại công trình trong một thông báo: 6 số trong `message`, hạn theo số phút ghi trong câu (mặc định 10). null khi không
- * phải thông báo mã, không đọc được mã, hoặc đã hết hạn. Hết hạn thì máy chủ cũng không nhận
- */
-export function signingCodeOf(
-  n: { type: string; message: string; createdAt: string },
-  now: number,
-): { code: string; expiresAt: number } | null {
-  if (n.type !== SIGNING_CODE_TYPE) return null
-  const code = /:\s*(\d{6})(?!\d)/.exec(n.message)?.[1]
-  const sent = Date.parse(n.createdAt)
-  if (!code || Number.isNaN(sent)) return null
-  const minutes = Number(/sau (\d+) phút/.exec(n.message)?.[1] ?? CODE_MINUTES_DEFAULT)
-  const expiresAt = sent + minutes * 60_000
-  return expiresAt > now ? { code, expiresAt } : null
-}
-
-/** Mã còn hạn mới nhất của một hợp đồng (mã mới làm mã cũ hết hiệu lực) */
-export function latestSigningCode(
-  list: { type: string; message: string; createdAt: string; contractId?: string | null }[] | undefined,
-  contractId: string,
-  now: number,
-) {
-  const latest = (list ?? [])
-    .filter((n) => n.type === SIGNING_CODE_TYPE && n.contractId === contractId)
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
-  return latest ? signingCodeOf(latest, now) : null
 }

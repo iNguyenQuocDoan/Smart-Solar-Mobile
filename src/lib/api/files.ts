@@ -37,7 +37,7 @@ export function uploadName(image: PickedImage, contentType: string) {
 }
 
 // Gửi ArrayBuffer chứ không gửi Blob: fetch của Expo đè Content-Type bằng loại của Blob, lệch với header đã ký nên S3 trả 403
-export async function putToStorage(target: UploadTarget, body: ArrayBuffer) {
+async function putToStorage(target: UploadTarget, body: ArrayBuffer) {
   let response: Response
   try {
     response = await fetch(target.uploadUrl, { method: target.method, headers: target.headers ?? {}, body })

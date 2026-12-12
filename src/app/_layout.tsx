@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
+import { useRealtime } from '@/hooks/realtime'
 import { markOwnAction } from '@/hooks/tabAlert'
 import { isMobileRole } from '@/lib/auth/roles'
 import { bindUploadQueryClient, surveyUploads } from '@/lib/onsiteSurvey/surveyUpload'
@@ -14,6 +15,11 @@ function Routes() {
   const { status, session } = useAuth()
   const theme = useAppTheme()
   const queryClient = useQueryClient()
+  const signedIn = status === 'authenticated' && session !== null
+  const mobileRole = signedIn && isMobileRole(session.role)
+
+  // Realtime chỉ cho vai trò của app; tín hiệu tới thì tải lại dữ liệu đang hiện
+  useRealtime(mobileRole ? session.userId || null : null, mobileRole ? session.role : null)
 
   // Ảnh khảo sát tải xong (kể cả khi đã rời màn) thì cập nhật biên bản trong cache
   useEffect(() => bindUploadQueryClient(queryClient), [queryClient])
@@ -31,9 +37,6 @@ function Routes() {
       </View>
     )
   }
-
-  const signedIn = status === 'authenticated' && session !== null
-  const mobileRole = signedIn && isMobileRole(session.role)
 
   return (
     <>

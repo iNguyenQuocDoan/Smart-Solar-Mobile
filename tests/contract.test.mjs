@@ -1,30 +1,31 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { detailRows, pricingOf } from '../src/lib/contract/content.ts'
-import { reviewCleared, reviewStepText, supplementBody, supplementError } from '../src/lib/contract/review.ts'
+import { contractRowStatus, payableSequence, planStage, planStageText } from '../src/lib/contract/plan.ts'
+import {
+  finalizeErrorText,
+  reviewFinalized,
+  reviewStepText,
+  supplementBody,
+  supplementError,
+} from '../src/lib/contract/review.ts'
 import {
   base64Bytes,
+  blockerText,
   canSign,
   canWithdraw,
-  codeInput,
   customerSigned,
-  deliveryText,
   finalDocumentPollMs,
   hasSignature,
-  isSigningCode,
-  onSiteSignBody,
-  requestedText,
   sameDocument,
-  secondsUntil,
   signBody,
-  signedWhere,
   techSignStepText,
   strokePath,
   techBlockerText,
   techSigningState,
   usesPaperFlow,
 } from '../src/lib/contract/signing.ts'
-import { durationText, scheduleState } from '../src/lib/contract/warranty.ts'
+import { durationText, faultsText, policyText, scheduleState, warrantyGroups } from '../src/lib/contract/warranty.ts'
 
 const pkg = (over = {}) => ({
   state: 'AWAITING_CUSTOMER_SIGNATURE',
@@ -40,15 +41,58 @@ const pkg = (over = {}) => ({
 })
 const signature = (over = {}) => ({ party: 'CUSTOMER', status: 'VALID', signingSession: 1, ...over })
 
-test('thu 30% chỉ khi quản lý đã duyệt đúng bản hiện tại, hoặc hợp đồng cũ không có bước duyệt', () => {
-  assert.equal(reviewCleared({ status: 'APPROVED', approvalCurrent: true }), true)
-  assert.equal(reviewCleared({ status: 'APPROVED', approvalCurrent: false }), false)
-  assert.equal(reviewCleared({ status: 'PENDING_REVIEW', approvalCurrent: false }), false)
-  assert.equal(reviewCleared({ status: null, approvalCurrent: false }), true)
-  assert.equal(reviewCleared(undefined), false)
+test('hoàn tất hợp đồng (V4): đã hoàn tất khi bản hoàn tất còn hiện hành; quản lý từ chối thì sửa và hoàn tất lại', () => {
+  assert.equal(reviewFinalized({ status: 'PENDING_REVIEW', approvalCurrent: true }), true)
+  // Sửa sau khi hoàn tất: phải hoàn tất lại, hai bên ký lại bản mới
+  assert.equal(reviewFinalized({ status: 'PENDING_REVIEW', approvalCurrent: false }), false)
+  assert.equal(reviewFinalized({ status: 'APPROVED', approvalCurrent: true }), true)
+  assert.equal(reviewFinalized({ status: 'DRAFT', approvalCurrent: false }), false)
+  assert.equal(reviewFinalized({ status: 'RETURNED', approvalCurrent: false }), false)
+  assert.equal(reviewFinalized({ status: null, approvalCurrent: false }), true)
+  assert.equal(reviewFinalized(undefined), false)
   const returned = reviewStepText({ status: 'RETURNED', approvalCurrent: false, reason: 'Thiếu CCCD' })
   assert.equal(returned.done, false)
-  assert.match(returned.detail, /Thiếu CCCD/)
+  assert.match(returned.detail, /Quản lý từ chối: Thiếu CCCD/)
+  assert.match(reviewStepText({ status: 'DRAFT', approvalCurrent: false, reason: null }).detail, /Hoàn tất để ký/)
+  assert.equal(reviewStepText({ status: 'PENDING_REVIEW', approvalCurrent: true, reason: null }).done, true)
+})
+
+test('lỗi hoàn tất: mục khảo sát và dòng bảo hành còn thiếu, bản cũ, khách đã ký', () => {
+  assert.match(
+    finalizeErrorText({
+      code: 'CONTRACT_SURVEY_NOT_FEASIBLE',
+      details: { missingAssessment: ['structuralSuitability'] },
+    }),
+    /còn thiếu: structuralSuitability/,
+  )
+  assert.match(
+    finalizeErrorText({ code: 'CONTRACT_WARRANTY_POLICY_MISSING', details: { missingPolicyLines: ['Inverter X'] } }),
+    /chính sách bảo hành: Inverter X/,
+  )
+  assert.match(finalizeErrorText({ code: 'CONTRACT_STALE_REVISION' }), /tải lại/)
+  assert.match(finalizeErrorText({ code: 'CONTRACT_INVALID_STATE' }), /Khách đã ký/)
+  assert.equal(finalizeErrorText({ code: 'VALIDATION_FAILED' }), null)
+  assert.equal(finalizeErrorText(null), null)
+})
+
+test('kế hoạch 30/70 (V4): khoản trả được theo giai đoạn backend, không suy từ trạng thái ký', () => {
+  assert.equal(payableSequence({ stage: 'DRAFT_CREATED' }), null)
+  assert.equal(payableSequence({ stage: 'SIGNED_AWAITING_DEPOSIT' }), 1)
+  assert.equal(payableSequence({ stage: 'READY_FOR_INSTALLATION' }), null)
+  assert.equal(payableSequence({ stage: 'BALANCE_DUE' }), 2)
+  assert.equal(payableSequence({ stage: 'BALANCE_OVERDUE' }), 2)
+  assert.equal(payableSequence({ stage: 'FULLY_PAID' }), null)
+  // Hợp đồng cũ đặt cọc trước: đã đặt cọc, chờ ký bản giấy
+  assert.equal(payableSequence({ stage: 'DEPOSIT_VERIFIED' }), null)
+  assert.equal(payableSequence(null), null)
+  // Hợp đồng cũ đặt cọc trước chưa trả cọc: backend báo DRAFT_CREATED, khoản 30% trả trước khi ký
+  assert.equal(payableSequence({ stage: 'DRAFT_CREATED' }, 'AWAITING_SIGNATURE'), 1)
+  assert.equal(payableSequence({ stage: 'DRAFT_CREATED' }, 'DRAFT'), null)
+  assert.match(planStageText({ stage: 'DRAFT_CREATED' }, 'AWAITING_SIGNATURE'), /đặt cọc 30% trước/)
+  assert.equal(planStage('SIGNED_AWAITING_DEPOSIT').label, 'Đã ký, chờ đặt cọc 30%')
+  assert.equal(planStage('LẠ').label, 'LẠ')
+  assert.match(planStageText({ stage: 'DRAFT_CREATED' }), /sau khi bạn và Smart Solar đã ký/)
+  assert.match(planStageText({ stage: 'BALANCE_OVERDUE' }), /quá hạn/)
 })
 
 test('thông tin bổ sung không ghi đè hợp đồng, giá hay bảo hành', () => {
@@ -68,7 +112,7 @@ test('ký được chỉ khi backend mở bước ký và đủ mã băm, bản 
   assert.equal(canSign(pkg()), true)
   assert.equal(canSign(pkg({ documentHash: null })), false)
   assert.equal(canSign(pkg({ signingContent: null })), false)
-  assert.equal(canSign(pkg({ blockers: ['DEPOSIT_NOT_VERIFIED'] })), false)
+  assert.equal(canSign(pkg({ blockers: ['WARRANTY_POLICY_MISSING'] })), false)
   assert.equal(canSign(pkg({ state: 'NOT_READY' })), false)
   assert.deepEqual(signBody(pkg(), 'file-1'), {
     documentHash: 'abc',
@@ -99,18 +143,18 @@ test('rút được khi mình đã ký và Smart Solar chưa ký; chữ ký phi�
   assert.equal(customerSigned(pkg({ signatures: [signature({ status: 'WITHDRAWN' })] })), null)
 })
 
-test('tiến độ bước ký của kỹ thuật viên theo gói ký', () => {
+test('tiến độ bước ký của kỹ thuật viên theo gói ký (chỉ đọc)', () => {
   assert.equal(techSignStepText(pkg({ state: 'SIGNED_IN_APP' })).done, true)
   assert.equal(
     techSignStepText(pkg({ state: 'AWAITING_COMPANY_SIGNATURE' })).detail,
-    'Khách đã ký, chờ Smart Solar ký.',
+    'Khách đã ký, chờ quản lý Smart Solar ký xác nhận.',
   )
-  assert.match(techSignStepText(pkg()).detail, /ký tại chỗ/)
-  assert.match(
-    techSignStepText(pkg({ customerSignatureRequestedAt: '2026-12-11T03:00:00Z' })).detail,
-    /^Đã gửi khách ký lúc /,
-  )
+  assert.match(techSignStepText(pkg()).detail, /app của khách/)
   assert.match(techSignStepText(pkg({ state: 'NOT_READY', blockers: ['SIGNING_RESET_PENDING'] })).detail, /ký lại/)
+  assert.match(
+    techSignStepText(pkg({ state: 'NOT_READY', blockers: ['CONTRACT_NOT_FINALIZED'] })).detail,
+    /Hoàn tất để ký/,
+  )
 })
 
 test('hỏi lại bản PDF có giới hạn', () => {
@@ -138,65 +182,81 @@ test('nội dung hợp đồng giữ mục lạ, chịu được bảng giá thi
   assert.deepEqual(pricingOf(null), { lines: [], servicePackages: [] })
 })
 
-test('bảo hành: thiếu chính sách khác hợp đồng chưa ghi', () => {
+test('bảo hành: thiếu chính sách khác hợp đồng chưa ghi; gom theo loại, hãng trước', () => {
+  assert.equal(scheduleState({ state: 'COMPLETE', missingPolicyLines: [] }).tone, 'success')
   assert.equal(scheduleState({ state: 'INCOMPLETE', missingPolicyLines: ['Pin A'] }).tone, 'danger')
+  assert.match(scheduleState({ state: 'INCOMPLETE', missingPolicyLines: ['Pin A'] }).text, /Pin A/)
   assert.equal(scheduleState({ state: 'NOT_RECORDED', missingPolicyLines: [] }).tone, 'neutral')
   assert.equal(durationText({ durationMonths: 12, startRule: 'HANDOVER' }), '12 tháng, từ khi bàn giao')
+  const groups = warrantyGroups([
+    { id: 1, category: 'INSTALLATION_WORKMANSHIP' },
+    { id: 2, category: 'OTHER_KIND' },
+    { id: 3, category: 'MANUFACTURER' },
+    { id: 4, category: 'MANUFACTURER' },
+  ])
+  assert.deepEqual(
+    groups.map((g) => [g.category, g.items.map((i) => i.id)]),
+    [
+      ['MANUFACTURER', [3, 4]],
+      ['INSTALLATION_WORKMANSHIP', [1]],
+      ['OTHER_KIND', [2]],
+    ],
+  )
+  assert.equal(groups[0].label, 'Bảo hành của hãng')
+  assert.equal(policyText({ policyKey: 'BH-INV', policyVersion: 3 }), 'BH-INV v3')
+  assert.equal(policyText({ policyKey: null, policyVersion: null }), null)
+  assert.equal(faultsText([{ code: 'E01', name: 'Mất kết nối' }]), 'E01 Mất kết nối')
+  assert.equal(faultsText([]), null)
 })
 
-test('kỹ thuật viên: hợp đồng mới ký trong app, bản giấy chỉ cho hợp đồng cũ hoặc bản giấy đã có', () => {
-  assert.equal(usesPaperFlow(pkg(), false), false)
-  assert.equal(usesPaperFlow(pkg({ state: 'NOT_READY', blockers: ['DEPOSIT_NOT_VERIFIED'] }), false), false)
-  assert.equal(usesPaperFlow(pkg({ state: 'NOT_READY', blockers: ['LEGACY_CONTRACT_PAPER_FLOW_ONLY'] }), false), true)
-  assert.equal(usesPaperFlow(pkg({ state: 'SIGNED_ON_PAPER', blockers: ['SIGNED_ON_PAPER'] }), false), true)
-  // Bản giấy đang chụp dở hoặc đã chốt: giữ nguyên bằng chứng
-  assert.equal(usesPaperFlow(pkg({ state: 'NOT_READY', blockers: ['PAPER_SIGNATURE_IN_PROGRESS'] }), true), true)
-  assert.equal(usesPaperFlow(undefined, false), false)
+test('kỹ thuật viên: hợp đồng mới ký trong app, bản giấy chỉ cho hợp đồng cũ đặt cọc trước hoặc bản giấy đã chốt', () => {
+  assert.equal(usesPaperFlow('DRAFT', pkg()), false)
+  assert.equal(usesPaperFlow('SIGNED', pkg({ state: 'SIGNED_IN_APP' })), false)
+  assert.equal(
+    usesPaperFlow('AWAITING_SIGNATURE', pkg({ state: 'NOT_READY', blockers: ['LEGACY_CONTRACT_PAPER_FLOW_ONLY'] })),
+    true,
+  )
+  assert.equal(usesPaperFlow('SIGNED', pkg({ state: 'SIGNED_ON_PAPER', blockers: ['SIGNED_ON_PAPER'] })), true)
+  assert.equal(usesPaperFlow('AWAITING_SIGNATURE', undefined), true)
+  assert.equal(usesPaperFlow(undefined, undefined), false)
   assert.equal(techSigningState('AWAITING_CUSTOMER_SIGNATURE').label, 'Chờ khách ký')
-  assert.equal(techSigningState('AWAITING_COMPANY_SIGNATURE').label, 'Khách đã ký, chờ Smart Solar ký')
+  assert.equal(techSigningState('AWAITING_COMPANY_SIGNATURE').label, 'Khách đã ký, chờ quản lý ký xác nhận')
   assert.equal(techSigningState('SIGNED_IN_APP').tone, 'success')
-  assert.match(techBlockerText('MANAGER_TECHNICAL_APPROVAL_NOT_CURRENT'), /quản lý duyệt/)
-  assert.match(techBlockerText('DEPOSIT_NOT_VERIFIED'), /30%/)
+  assert.match(techBlockerText('WARRANTY_POLICY_MISSING'), /chính sách bảo hành/)
+  assert.match(techBlockerText('LEGACY_CONTRACT_PAPER_FLOW_ONLY'), /bản giấy/)
   assert.equal(techBlockerText('CONTRACT_SIGNED'), 'Hợp đồng chưa ở bước ký.')
+  assert.match(blockerText('CONTRACT_NOT_FINALIZED'), /thông báo khi hợp đồng sẵn sàng/)
+  assert.equal(blockerText('CONTRACT_PAID'), 'Hợp đồng chưa ở bước ký.')
 })
 
-test('ký tại chỗ: mã 6 số, đếm ngược gửi lại, nơi nhận mã, lệnh ký gắn đúng bản', () => {
-  assert.equal(codeInput(' 12a3-45 678'), '123456')
-  assert.equal(isSigningCode('123456'), true)
-  assert.equal(isSigningCode('12345'), false)
-  const now = Date.parse('2026-12-11T10:00:00Z')
-  assert.equal(secondsUntil('2026-12-11T17:00:30+07:00', now), 30)
-  assert.equal(secondsUntil('2026-12-11T09:59:00Z', now), 0)
-  assert.equal(secondsUntil(null, now), 0)
-  assert.equal(
-    deliveryText({ customerName: 'Chị An', deliveryChannels: ['IN_APP', 'EMAIL'], maskedEmail: 'a***@x.vn' }),
-    'Đã gửi mã vào thông báo trong app của Chị An và email a***@x.vn. Khách đọc mã cho bạn.',
-  )
-  assert.doesNotMatch(
-    deliveryText({ customerName: 'Chị An', deliveryChannels: ['IN_APP'], maskedEmail: null }),
-    /email/,
-  )
-  const upload = {
-    bucket: 'b',
-    objectKey: 'contract-signatures/u/x.png',
-    fileName: 'chu-ky.png',
-    contentType: 'image/png',
-    sizeBytes: 10,
-  }
-  assert.deepEqual(onSiteSignBody(pkg(), 'auth', upload), {
-    signingAuthorization: 'auth',
-    documentHash: 'abc',
-    approvedRevision: 3,
-    acceptTerms: true,
-    acceptanceStatementVersion: 'V-test',
-    ...upload,
+test('danh sách hợp đồng của khách: chờ bạn ký, chờ đặt cọc, 70% đến hạn lên đầu', () => {
+  const draft = { status: 'DRAFT', paymentPlan: { stage: 'DRAFT_CREATED' } }
+  // V4: hợp đồng chờ khách ký vẫn là DRAFT, chỉ gói ký cho biết
+  assert.deepEqual(contractRowStatus(draft, 'AWAITING_CUSTOMER_SIGNATURE'), {
+    label: 'Chờ bạn ký',
+    tone: 'danger',
+    todo: true,
   })
+  assert.equal(contractRowStatus(draft, 'AWAITING_COMPANY_SIGNATURE').todo, false)
+  assert.equal(contractRowStatus(draft, 'NOT_READY').todo, false)
+  assert.equal(contractRowStatus(draft, null).label, 'Đang hoàn tất, chờ ký')
+  const awaitingDeposit = { status: 'SIGNED', paymentPlan: { stage: 'SIGNED_AWAITING_DEPOSIT' } }
+  assert.deepEqual(contractRowStatus(awaitingDeposit, 'SIGNED_IN_APP'), {
+    label: 'Chờ đặt cọc 30%',
+    tone: 'danger',
+    todo: true,
+  })
+  assert.equal(contractRowStatus({ status: 'SIGNED', paymentPlan: { stage: 'BALANCE_OVERDUE' } }).todo, true)
+  assert.equal(contractRowStatus({ status: 'SIGNED', paymentPlan: { stage: 'READY_FOR_INSTALLATION' } }).todo, false)
+  // Hợp đồng cũ: đặt cọc trước rồi ký giấy; trả 100% chờ ký
   assert.equal(
-    signedWhere({ party: 'CUSTOMER', captureChannel: 'TECHNICIAN_DEVICE_ONSITE' }),
-    'tại công trình, trên máy kỹ thuật viên',
+    contractRowStatus({ status: 'AWAITING_SIGNATURE', paymentPlan: { stage: 'DRAFT_CREATED' } }).label,
+    'Chờ đặt cọc 30%',
   )
-  assert.equal(signedWhere({ party: 'CUSTOMER', captureChannel: 'CUSTOMER_DEVICE' }), 'trong app của khách')
-  assert.equal(signedWhere({ party: 'CUSTOMER' }), 'trong app của khách')
-  assert.equal(requestedText(null), null)
-  assert.match(requestedText('2026-12-11T03:00:00Z'), /^Đã gửi khách ký lúc /)
+  assert.equal(
+    contractRowStatus({ status: 'AWAITING_SIGNATURE', paymentPlan: { stage: 'DEPOSIT_VERIFIED' } }).todo,
+    true,
+  )
+  assert.equal(contractRowStatus({ status: 'AWAITING_SIGNATURE', paymentPlan: null }).todo, true)
+  assert.equal(contractRowStatus({ status: 'PAID', paymentPlan: null }).todo, false)
 })

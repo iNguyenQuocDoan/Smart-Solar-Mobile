@@ -77,10 +77,10 @@ export function IssuedQuotation({
       {q.status === 'ACCEPTED' && q.contractId ? (
         <Callout tone="success" title="Khách đã đồng ý, hợp đồng 30/70 đã lập">
           <Text style={[styles.body, { color: theme.textMuted }]}>
-            Khách đồng ý lúc {formatMoment(q.acceptedAt)}. Bước tiếp theo: gửi quản lý duyệt hợp đồng, duyệt xong khách
-            trả khoản 30% rồi ký.
+            Khách đồng ý lúc {formatMoment(q.acceptedAt)}. Bước tiếp theo: kiểm tra, bổ sung rồi bấm Hoàn tất để ký;
+            khách ký trong app, Smart Solar ký xác nhận, rồi mới thu khoản 30%.
           </Text>
-          <Button label="Duyệt hợp đồng" icon="shield-checkmark-outline" onPress={onOpenReview} />
+          <Button label="Hoàn tất hợp đồng" icon="checkmark-done-outline" onPress={onOpenReview} />
           <Button
             label={withdrawal === 'deposit-paid' ? 'Xem khoản 30%' : 'Thu 30%'}
             icon="cash-outline"

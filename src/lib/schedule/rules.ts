@@ -24,10 +24,13 @@ export const isLiveSchedule = (s: Schedule) =>
 export const liveSchedule = <T extends Schedule>(history: T[] | undefined): T | null =>
   history?.find(isLiveSchedule) ?? null
 
-/** Hợp đồng 30/70 hẹn được ngày từ khi khoản 30% được xác minh (chưa ký giấy thì lịch chỉ là dự kiến) */
+/**
+ * Hợp đồng 30/70 hẹn được ngày khi khoản 30% đã trả (`paymentPlan.depositPaid`), như backend. Business V4: hợp đồng đã ký (SIGNED) vẫn
+ * có thể đang chờ đặt cọc nên không suy từ trạng thái ký. Hợp đồng cũ đặt cọc trước (AWAITING_SIGNATURE): lịch dự kiến tới khi ký giấy
+ */
 const PLAN_SCHEDULABLE = ['AWAITING_SIGNATURE', 'SIGNED', 'PAID']
 export const isSchedulableContract = (c: Pick<ContractView, 'status' | 'paymentPlan'> | null | undefined) =>
-  Boolean(c?.paymentPlan) && PLAN_SCHEDULABLE.includes(c!.status)
+  Boolean(c?.paymentPlan?.depositPaid) && PLAN_SCHEDULABLE.includes(c!.status)
 
 /** Dự án thi công đã bắt đầu / đã huỷ thì không đổi lịch ở đây */
 const STARTED_PROJECT = ['IN_PROGRESS', 'REWORK_REQUIRED', 'PENDING_CUSTOMER_ACCEPTANCE', 'COMPLETED', 'CANCELLED']

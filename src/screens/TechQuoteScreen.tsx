@@ -149,10 +149,10 @@ export function TechQuoteScreen() {
     else if (view.contractId)
       Alert.alert(
         'Đã ghi khách đồng ý',
-        'Hợp đồng 30/70 đã được lập theo báo giá này. Bước tiếp theo: kiểm tra rồi gửi quản lý duyệt, duyệt xong mới thu khoản 30%.',
+        'Hợp đồng 30/70 đã được lập theo báo giá này. Bước tiếp theo: kiểm tra, bổ sung rồi bấm Hoàn tất để ký; khách và Smart Solar ký xong mới thu khoản 30%.',
         [
           { text: 'Để sau', style: 'cancel' },
-          { text: 'Duyệt hợp đồng', onPress: openReview },
+          { text: 'Hoàn tất hợp đồng', onPress: openReview },
         ],
       )
     // Backend 30/70 luôn trả hợp đồng khi ghi đồng ý; không có là máy chủ chưa cập nhật

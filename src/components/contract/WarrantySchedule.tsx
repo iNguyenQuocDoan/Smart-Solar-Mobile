@@ -5,25 +5,37 @@ import { Button, StatusText } from '@/components/ui'
 import type { ContractWarrantyItemView, ContractWarrantyScheduleView } from '@/lib/api/businessV3'
 import {
   durationText,
+  faultsText,
   isPolicyMissing,
+  policyText,
   providerText,
   remediesText,
   scheduleState,
+  warrantyGroups,
   warrantyTypeLabel,
 } from '@/lib/contract/warranty'
+import { productTypeLabel } from '@/lib/product'
 import { useAppTheme } from '@/theme/theme'
 
-// Cam kết bảo hành chụp vào hợp đồng, từng thiết bị và phần thi công. Thiếu chính sách, hợp đồng chưa ghi và đã ghi đủ là ba tình
-// trạng khác nhau, không suy ra quyền lợi từ cái nào. Điều khoản dài (phạm vi, điều kiện, lỗi được bảo hành…) nằm sau nút Xem chi tiết
-// để danh sách gọn
+// Cam kết bảo hành chụp vào hợp đồng, gom theo loại (hãng, gia hạn, thi công, phần sửa…), từng thiết bị và phần thi công. Thiếu chính
+// sách (INCOMPLETE, kèm dòng thiếu), hợp đồng chưa ghi (NOT_RECORDED) và đã ghi đủ (COMPLETE) là ba tình trạng khác nhau, không suy ra
+// quyền lợi từ cái nào. Điều khoản dài (phạm vi, điều kiện, lỗi được bảo hành…) nằm sau nút Xem chi tiết để danh sách gọn
 
 export function WarrantySchedule({ schedule }: { schedule: ContractWarrantyScheduleView }) {
+  const theme = useAppTheme()
   const state = scheduleState(schedule)
   return (
     <View style={styles.stack}>
       <StatusText tone={state.tone}>{state.text}</StatusText>
-      {schedule.items.map((item) => (
-        <WarrantyItem key={item.warrantyItemId} item={item} />
+      {warrantyGroups(schedule.items).map((group) => (
+        <View key={group.category} style={styles.stack}>
+          <Text style={[styles.groupTitle, { color: theme.textMuted }]} accessibilityRole="header">
+            {group.label} ({group.items.length})
+          </Text>
+          {group.items.map((item) => (
+            <WarrantyItem key={item.warrantyItemId} item={item} />
+          ))}
+        </View>
       ))}
     </View>
   )
@@ -34,21 +46,29 @@ function WarrantyItem({ item }: { item: ContractWarrantyItemView }) {
   const [open, setOpen] = useState(false)
   const missing = isPolicyMissing(item)
   const identity = [item.manufacturer, item.model].filter(Boolean).join(' ')
+  const codes = [item.sku ? `Mã hàng ${item.sku}` : null, item.lineNumber != null ? `dòng ${item.lineNumber}` : null]
+    .filter(Boolean)
+    .join(', ')
   const title = `${item.name}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`
   const summary = `${warrantyTypeLabel(item.category)}${missing ? '' : `, ${providerText(item)}, ${durationText(item)}`}`
   const details = [
+    ['Loại thiết bị', item.productType ? productTypeLabel(item.productType) : null],
+    ['Bên bảo hành', missing ? null : providerText(item)],
+    ['Thời hạn', missing ? null : durationText(item)],
+    ['Chính sách', policyText(item)],
     ['Phạm vi', remediesText(item.remedyScope)],
     ['Điều kiện', item.conditions],
     ['Không bảo hành', item.exclusions],
     ['Cần có khi yêu cầu', item.requiredEvidence],
-    ['Lỗi được bảo hành', item.coveredFaults.map((f) => f.name).join(', ')],
-    ['Lỗi loại trừ', item.excludedFaults.map((f) => f.name).join(', ')],
+    ['Lỗi được bảo hành', faultsText(item.coveredFaults)],
+    ['Lỗi loại trừ', faultsText(item.excludedFaults)],
     ['Nguồn chính sách', item.sourceReference],
   ].filter(([, text]) => text)
   return (
     <View style={[styles.item, { borderTopColor: theme.border }]}>
       <Text style={[styles.name, { color: theme.text }]}>{title}</Text>
       {identity ? <Text style={[styles.meta, { color: theme.textMuted }]}>{identity}</Text> : null}
+      {codes ? <Text style={[styles.meta, { color: theme.textMuted }]}>{codes}</Text> : null}
       <Text style={[styles.body, { color: theme.text }]}>{summary}</Text>
       {missing ? <StatusText tone="danger">Chưa có chính sách bảo hành</StatusText> : null}
       {details.length > 0 ? (
@@ -73,7 +93,9 @@ function WarrantyItem({ item }: { item: ContractWarrantyItemView }) {
           >
             <View style={styles.group}>
               {identity ? <Text style={[styles.meta, { color: theme.textMuted }]}>{identity}</Text> : null}
-              <Text style={[styles.body, { color: theme.text }]}>{summary}</Text>
+              {codes ? <Text style={[styles.meta, { color: theme.textMuted }]}>{codes}</Text> : null}
+              <Text style={[styles.body, { color: theme.text }]}>{warrantyTypeLabel(item.category)}</Text>
+              {missing ? <StatusText tone="danger">Chưa có chính sách bảo hành</StatusText> : null}
             </View>
             {details.map(([label, text]) => (
               <View key={label} style={styles.group}>
@@ -95,6 +117,7 @@ const styles = StyleSheet.create({
   body: { fontSize: 14, lineHeight: 20 },
   meta: { fontSize: 13, lineHeight: 18 },
   label: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  groupTitle: { fontSize: 13, lineHeight: 18, fontWeight: '700', textTransform: 'uppercase', marginTop: 4 },
   group: { gap: 2 },
   flex: { flex: 1 },
 })

@@ -727,8 +727,6 @@ export type CustomerNotification = {
   message: string
   requestId: string | null
   subscriptionId: string | null
-  /** Hợp đồng của thông báo (mời ký, mã ký tại công trình…) */
-  contractId?: string | null
   createdAt: string
   readAt: string | null
 }
@@ -1020,8 +1018,8 @@ export type InstallmentAllocation = {
 }
 
 /**
- * Phiếu thu tiền mặt kỹ thuật viên gửi. SUBMITTED: chờ kinh doanh xác nhận, CHƯA trả; ACCEPTED: đã xác nhận, khoản đã trả;
- * REJECTED: yêu cầu bổ sung (có lý do), gửi lại được; WITHDRAWN: chỉ còn trong lịch sử
+ * Phiếu thu tiền mặt gửi trước Business V4, chỉ còn để xem. SUBMITTED: phiếu cũ chưa đóng (khoản vẫn chờ xác nhận tiền mặt);
+ * ACCEPTED / REJECTED: kết quả xét cũ; WITHDRAWN: đóng khi kỹ thuật viên xác nhận đã nhận tiền. Không tạo phiếu mới nữa
  */
 export type CashReceiptView = {
   cashReceiptId: string
@@ -1044,7 +1042,7 @@ export type CashReceiptView = {
   revision: number
 }
 
-/** GET / POST /technician/contracts/{id}/installments/{sequence}/payment và …/cancel, …/cash-receipt */
+/** GET / POST …/installments/{sequence}/payment, …/cancel và …/cash/confirm (kỹ thuật viên hoặc khách) */
 export type InstallmentPaymentView = {
   contractId: string
   contractNumber: string
@@ -1063,7 +1061,7 @@ export type InstallmentPaymentView = {
   /** NOT_PAYABLE | AWAITING_PAYMENT | ONLINE_IN_PROGRESS | AWAITING_CASH_CONFIRMATION | PAID */
   paymentState: string
   /** Lần đã trả, không thì lần đang mở */
-  current: PaymentAttemptView | null
+  current: (PaymentAttemptView & CashConfirmationFields) | null
   /** Mới nhất trước */
   attempts: PaymentAttemptView[]
   /** Tổng giá trị hợp đồng (lắp đặt + gói đi kèm) */
@@ -1107,23 +1105,53 @@ export type SignatureSetView = {
   pages: SignedPageView[]
 }
 
-/** Phần của hợp đồng mà kỹ thuật viên cần (GET /contracts/{id}); `paymentPlan` null là hợp đồng cũ trả 100% */
+/** Một khoản của kế hoạch 30/70 trong `paymentPlan.installments` */
+export type PlanInstallmentView = {
+  installmentId: string
+  sequence: number
+  /** DEPOSIT | BALANCE */
+  kind: string
+  percent: number
+  amount: number
+  /** PENDING | DUE | PAID | CANCELLED */
+  status: string
+  openedAt: string | null
+  dueAt: string | null
+  overdue: boolean
+  paidAt: string | null
+  paidAmount: number | null
+  paidLate: boolean
+}
+
+/**
+ * Kế hoạch 30/70 của hợp đồng. `stage` (Business V4): DRAFT_CREATED → SIGNED_AWAITING_DEPOSIT (hai bên đã ký, chưa đặt cọc) →
+ * READY_FOR_INSTALLATION → BALANCE_DUE / BALANCE_OVERDUE → FULLY_PAID; DEPOSIT_VERIFIED là hợp đồng cũ đặt cọc trước khi ký.
+ * Không tự suy ra đã trả từ trạng thái ký: đọc `depositPaid`, `readyForInstallation`, `fullyPaid` của backend
+ */
+export type ContractPaymentPlanView = {
+  stage: string
+  total: number
+  paid?: number
+  outstanding?: number
+  depositPaid: boolean
+  paperSigned: boolean
+  readyForInstallation: boolean
+  fullyPaid?: boolean
+  overdue?: boolean
+  nextDueAt?: string | null
+  installments?: PlanInstallmentView[]
+  /** Lần tải đang dùng (đang tải hoặc đã chốt) */
+  signature: SignatureSetView | null
+}
+
+/** Phần của hợp đồng mà app cần (GET /contracts/{id}, GET /customers/me/contracts/{id}); `paymentPlan` null là hợp đồng cũ trả 100% */
 export type ContractView = {
   contractId: string
   contractNumber: string
   version: number
-  /** DRAFT | AWAITING_SIGNATURE | SIGNED | PAID | DISCARDED … */
+  /** DRAFT | AWAITING_SIGNATURE (hợp đồng cũ đặt cọc trước) | SIGNED | PAID | DISCARDED … */
   status: string
-  paymentPlan: {
-    /** DRAFT_CREATED | DEPOSIT_VERIFIED | READY_FOR_INSTALLATION | BALANCE_DUE | BALANCE_OVERDUE | FULLY_PAID | DISCARDED */
-    stage: string
-    total: number
-    depositPaid: boolean
-    paperSigned: boolean
-    readyForInstallation: boolean
-    /** Lần tải đang dùng (đang tải hoặc đã chốt) */
-    signature: SignatureSetView | null
-  } | null
+  paymentPlan: ContractPaymentPlanView | null
 }
 
 // ---------- Lịch thi công đã thống nhất với khách (InstallationScheduleHandlers) ----------
@@ -1182,13 +1210,48 @@ export type InstallationScheduleRequest = {
   expectedRevision: number | null
 }
 
-/** Thân gửi phiếu thu: `collectedAt` bỏ trống thì backend lấy giờ gửi */
-export type CashReceiptRequest = {
+/** Trường thêm của lần trả sau khi kỹ thuật viên xác nhận tiền mặt (Business V4) */
+export type CashConfirmationFields = {
+  providerReference?: string | null
+  amountPaid?: number | null
+  confirmedByUserId?: string | null
+  confirmationNote?: string | null
+}
+
+/**
+ * Thân xác nhận đã nhận tiền mặt, giống nhau ở ba đường (khoản 30/70, báo giá sửa chữa, đơn gói). `amount` phải đúng số phải thu;
+ * `paymentReference` ≤ 100 ký tự, bỏ trống thì backend ghi CASH-{orderCode}; `note` ≤ 500 ký tự
+ */
+export type CashConfirmRequest = {
   paymentAttemptId: string
-  receiptNumber: string
-  evidenceFileId: string
-  collectedAt: string | null
-  note: string | null
+  amount: number
+  paymentReference?: string
+  note?: string
+}
+
+/** Một dòng gói trong đơn gói trả tiền mặt, như kỹ thuật viên thu tiền thấy */
+export type PackagePaymentLineView = {
+  subscriptionId: string
+  kind: string
+  packageName: string
+  price: number
+  coveredUnits: number | null
+}
+
+/**
+ * Đơn gói (bảo trì, bảo vệ thiên tai) khách chọn trả tiền mặt. `paymentState`: AWAITING_CASH_CONFIRMATION | PAID | trạng thái lần
+ * trả khi kết thúc cách khác. Kỹ thuật viên của công trình xác nhận đã nhận tiền
+ */
+export type PackagePaymentView = {
+  paymentAttemptId: string
+  contractId: string
+  amount: number
+  paymentState: string
+  receiptStatus: string | null
+  payment: PaymentAttemptView & CashConfirmationFields
+  packages: PackagePaymentLineView[]
+  currentCashReceipt: CashReceiptView | null
+  cashReceipts: CashReceiptView[] | null
 }
 
 // ---------- Bảo hành, sửa chữa (sau bán) ----------
@@ -1517,10 +1580,15 @@ export type CustomerPaymentAttemptView = PaymentAttemptView & {
 
 export type PackagePurchaseView = { checkout: CustomerPaymentAttemptView; subscriptionIds: string[] }
 
-/** GET /customers/me/contracts: hợp đồng của khách từ lúc chờ ký trở đi, mới nhất trước. Chỉ đọc các trường cần cho mua gói */
+/**
+ * GET /customers/me/contracts: hợp đồng khách xem được (hợp đồng 30/70 từ lúc lập, trừ đã huỷ; hợp đồng trả 100% từ lúc chờ ký),
+ * mới nhất trước. Chỉ đọc các trường cần cho danh sách và mua gói
+ */
 export type CustomerContractSummary = {
   contractId: string
   contractNumber: string
   /** DRAFT | ISSUED | AWAITING_SIGNATURE | UNDER_REVIEW | SIGNATURE_REJECTED | SIGNED | PAID | SUPERSEDED | DISCARDED */
   status: string
+  /** Kế hoạch 30/70; null với hợp đồng trả 100% */
+  paymentPlan?: Pick<ContractPaymentPlanView, 'stage'> | null
 }

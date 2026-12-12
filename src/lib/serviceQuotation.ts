@@ -144,7 +144,7 @@ export const visibleQuotations = (quotations: ServiceQuotationView[]) =>
   quotations.filter((q) => q.status !== 'SUPERSEDED').sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))
 
 /**
- * Thanh toán báo giá theo cùng các trạng thái của khoản 30% để dùng chung luật phiếu thu và nhịp hỏi lại. SETTLING: tiền đã nhận,
+ * Thanh toán báo giá theo cùng các trạng thái của khoản 30% để dùng chung luật tiền mặt và nhịp hỏi lại. SETTLING: tiền đã nhận,
  * backend chưa ghi vào báo giá; NOT_PAYABLE: chưa đồng ý, hết hạn, hoặc không phải trả gì
  */
 export function paymentState(

@@ -9,8 +9,8 @@ import { isPayableAttempt } from '@/lib/packages/rules'
 import { isCheckoutUrl } from '@/lib/payment/rules'
 
 // Trạng thái một lần thanh toán gói (PayOS hoặc tiền mặt), như PaymentDialog.tsx của web. Chỉ đọc trạng thái backend trả: không
-// suy ra "đã thanh toán" từ việc tạo đơn, mở trang PayOS hay quay lại app. Tiền mặt không có link hay mã QR, chỉ chờ nhân viên
-// xác nhận. Rời app rồi quay lại thì hỏi lại ngay; mở lại app thì vào lại từ Gói của tôi
+// suy ra "đã thanh toán" từ việc tạo đơn, mở trang PayOS hay quay lại app. Tiền mặt không có link hay mã QR, chỉ chờ kỹ thuật
+// viên của công trình xác nhận khi nhận tiền. Rời app rồi quay lại thì hỏi lại ngay; mở lại app thì vào lại từ Gói của tôi
 
 export function PackagePaymentScreen() {
   const router = useRouter()
@@ -91,8 +91,8 @@ export function PackagePaymentScreen() {
       <Panel>
         {payable && cash ? (
           <Note>
-            Trả tiền mặt cho nhân viên Smart Solar và giữ phiếu thu. Trạng thái tự cập nhật khi Smart Solar xác nhận đã
-            thu tiền; gói chưa có hiệu lực trước lúc đó.
+            Trả tiền mặt cho kỹ thuật viên của công trình. Kỹ thuật viên sẽ xác nhận khi nhận tiền; trạng thái tự cập
+            nhật lúc đó và gói chưa có hiệu lực trước lúc đó.
           </Note>
         ) : payable && isCheckoutUrl(attempt.checkoutUrl) ? (
           <Note>

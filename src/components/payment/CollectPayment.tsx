@@ -1,24 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Linking, StyleSheet, Text, View } from 'react-native'
 import { Note } from '@/components/form'
-import type { CashView } from '@/components/payment/CashReceiptCapture'
 import { PaymentQr } from '@/components/payment/PaymentQr'
-import { Callout } from '@/components/quotation/QuotationContent'
 import { Button, KeyValue, StatusText } from '@/components/ui'
-import type { PaymentAttemptView, SignedFileUrl } from '@/lib/api/types'
+import type { CashReceiptView, PaymentAttemptView, SignedFileUrl } from '@/lib/api/types'
 import { formatMoment, formatMoney } from '@/lib/format'
 import { paymentErrorMessage, receiptStatusLabel } from '@/lib/payment/display'
-import {
-  canSubmitReceipt,
-  currentReceipt,
-  formatCountdown,
-  isCheckoutUrl,
-  secondsLeft,
-  technicianReceiptStep,
-} from '@/lib/payment/rules'
+import { formatCountdown, isCheckoutUrl, secondsLeft } from '@/lib/payment/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Mã QR đang mở và phiếu thu tiền mặt của một khoản kỹ thuật viên thu tại công trình: 30% hợp đồng hoặc báo giá sửa chữa
+// Mã QR đang mở và tiền mặt chờ xác nhận của một khoản kỹ thuật viên thu tại công trình: 30% / 70% hợp đồng, báo giá sửa chữa, đơn gói
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now())
@@ -83,22 +74,25 @@ export function QrBlock({
   )
 }
 
-/** Tiền mặt đang chờ: chụp / gửi phiếu thu, xem phiếu đã gửi, lý do bị yêu cầu bổ sung */
-export function ReceiptPanel({
-  view,
+/**
+ * Tiền mặt đang chờ (Business V4): nhận đủ tiền rồi bấm xác nhận, khoản thành đã trả ngay. Phiếu thu gửi từ trước V4 còn mở thì
+ * chỉ hiện để xem (khách đã báo trả); không chụp hay gửi phiếu thu nữa
+ */
+export function CashPanel({
   amount,
+  legacyReceipt,
   evidenceUrl,
-  onCapture,
+  canConfirm,
+  onConfirm,
 }: {
-  view: CashView
   amount: number
-  /** Link xem ảnh phiếu thu đã gửi, chỉ xin khi bấm xem */
+  legacyReceipt: CashReceiptView | null
+  /** Link xem ảnh phiếu thu cũ, chỉ xin khi bấm xem */
   evidenceUrl: (receiptId: string) => Promise<SignedFileUrl>
-  onCapture: () => void
+  canConfirm: boolean
+  onConfirm: () => void
 }) {
   const theme = useAppTheme()
-  const step = technicianReceiptStep(view)
-  const receipt = currentReceipt(view)
   const [opening, setOpening] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -116,23 +110,16 @@ export function ReceiptPanel({
 
   return (
     <View style={styles.stack}>
-      {step === 'capture' ? (
-        <Text style={[styles.body, { color: theme.text }]}>
-          Khách trả tiền mặt {formatMoney(amount)}. Nhận đủ tiền, ghi phiếu thu giấy rồi chụp gửi kinh doanh.
-        </Text>
-      ) : null}
-      {step === 'unsupported' ? (
-        <Text style={[styles.body, { color: theme.textMuted }]}>
-          Chờ kinh doanh xác nhận đã thu (đúng số tiền, số phiếu thu, ảnh phiếu thu).
-        </Text>
-      ) : null}
-      {step === 'submitted' && receipt ? (
+      <Text style={[styles.body, { color: theme.text }]}>
+        Khách trả tiền mặt {formatMoney(amount)}. Nhận đủ tiền rồi bấm xác nhận; khoản được ghi đã trả ngay.
+      </Text>
+      {legacyReceipt ? (
         <View style={styles.stack}>
-          <StatusText tone="info">{receiptStatusLabel(receipt.status)}</StatusText>
+          <StatusText tone="info">{receiptStatusLabel(legacyReceipt.status)}</StatusText>
           <View style={styles.facts}>
-            <KeyValue label="Số phiếu thu" value={receipt.receiptNumber} />
-            <KeyValue label="Thu tiền lúc" value={formatMoment(receipt.collectedAt)} />
-            <KeyValue label="Gửi lúc" value={formatMoment(receipt.submittedAt)} />
+            <KeyValue label="Số phiếu thu" value={legacyReceipt.receiptNumber} />
+            <KeyValue label="Số tiền" value={formatMoney(legacyReceipt.amount)} />
+            <KeyValue label="Gửi lúc" value={formatMoment(legacyReceipt.submittedAt)} />
           </View>
           <Button
             label="Xem ảnh phiếu thu"
@@ -140,23 +127,12 @@ export function ReceiptPanel({
             variant="secondary"
             compact
             loading={opening}
-            onPress={() => void openEvidence(receipt.cashReceiptId)}
+            onPress={() => void openEvidence(legacyReceipt.cashReceiptId)}
           />
-          <Note>Khoản này chưa được ghi đã trả. Trạng thái tự cập nhật khi kinh doanh xác nhận.</Note>
+          <Note>Phiếu thu này gửi từ trước. Xác nhận đã nhận tiền mặt thì phiếu được đóng.</Note>
         </View>
       ) : null}
-      {step === 'rejected' && receipt ? (
-        <Callout tone="danger" title={`Kinh doanh yêu cầu bổ sung phiếu thu ${receipt.receiptNumber}`}>
-          {`${receipt.reviewReason ?? 'Gửi lại phiếu thu.'}${receipt.reviewedAt ? `\nXét lúc ${formatMoment(receipt.reviewedAt)}.` : ''}`}
-        </Callout>
-      ) : null}
-      {canSubmitReceipt(view) ? (
-        <Button
-          label={step === 'rejected' ? 'Gửi lại phiếu thu' : 'Chụp phiếu thu'}
-          icon="camera-outline"
-          onPress={onCapture}
-        />
-      ) : null}
+      {canConfirm ? <Button label="Xác nhận đã nhận tiền mặt" icon="cash-outline" onPress={onConfirm} /> : null}
       {error ? <Note tone="danger">{error}</Note> : null}
     </View>
   )

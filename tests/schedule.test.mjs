@@ -64,6 +64,11 @@ test('lịch đang hiệu lực, hẹn được, khoá khi đã thi công, huỷ
   assert.equal(isSchedulableContract({ status: 'AWAITING_SIGNATURE', paymentPlan: plan }), true)
   assert.equal(isSchedulableContract({ status: 'DRAFT', paymentPlan: plan }), false)
   assert.equal(isSchedulableContract({ status: 'SIGNED', paymentPlan: null }), false)
+  // Business V4: đã ký đủ hai bên nhưng chưa đặt cọc thì chưa hẹn được
+  const awaitingDeposit = { ...plan, stage: 'SIGNED_AWAITING_DEPOSIT', depositPaid: false }
+  assert.equal(isSchedulableContract({ status: 'SIGNED', paymentPlan: awaitingDeposit }), false)
+  const ready = { ...plan, stage: 'READY_FOR_INSTALLATION', readyForInstallation: true }
+  assert.equal(isSchedulableContract({ status: 'SIGNED', paymentPlan: ready }), true)
   assert.equal(projectLocksSchedule('IN_PROGRESS'), true)
   assert.equal(projectLocksSchedule('ASSIGNED'), false)
   assert.equal(projectLocksSchedule(null), false)

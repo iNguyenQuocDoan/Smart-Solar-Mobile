@@ -1,34 +1,26 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Alert, StyleSheet, Text, View } from 'react-native'
 import { ContractContent } from '@/components/contract/ContractContent'
 import { FinalDocumentPanel, OpenFileButton } from '@/components/contract/FinalDocumentPanel'
 import { SignSheet } from '@/components/contract/SignSheet'
 import { FormField, Note, TextBox } from '@/components/form'
+import { CustomerInstallment } from '@/components/payment/CustomerInstallment'
 import { BottomSheet } from '@/components/quotation/BottomSheet'
 import { Callout } from '@/components/quotation/QuotationContent'
 import { BackButton, Button, PageHeader, Panel, QueryState, Screen, SectionTitle, StatusText } from '@/components/ui'
-import { useFinalDocument, useSigningPackage, useSigningWrite } from '@/hooks/contracts'
-import { useNotifications } from '@/hooks/queries'
+import { useCustomerContract, useFinalDocument, useSigningPackage, useSigningWrite } from '@/hooks/contracts'
 import type { SigningPackageView } from '@/lib/api/businessV3'
 import { contractSigningService } from '@/lib/api/services'
 import { contentOfReview, contentOfSigning } from '@/lib/contract/content'
-import {
-  blockerText,
-  canSign,
-  canWithdraw,
-  paymentTermText,
-  REASON_MAX,
-  signedWhere,
-  signingState,
-} from '@/lib/contract/signing'
-import { formatMoment, formatMoney, formatTime } from '@/lib/format'
-import { latestSigningCode } from '@/lib/notifications'
+import { payableSequence, planStage, planStageText } from '@/lib/contract/plan'
+import { blockerText, canSign, canWithdraw, paymentTermText, REASON_MAX, signingState } from '@/lib/contract/signing'
+import { formatMoment, formatMoney } from '@/lib/format'
 import { useAppTheme } from '@/theme/theme'
 
-// Một hợp đồng của khách: đọc đủ nội dung, ký tay, theo dõi Smart Solar ký, rút chữ ký khi chưa có chữ ký của Smart Solar, trả lời
-// đề nghị ký lại, mở bản PDF. Ký xong hai bên thì chỉ còn xem. Khoản 30% trả cho kỹ thuật viên tại công trình, không trả ở đây.
-// Ký tại công trình trên máy kỹ thuật viên: mã xác nhận hiện ở đầu màn để khách đọc cho kỹ thuật viên
+// Một hợp đồng của khách (Business V4): đọc đủ nội dung, ký tay, theo dõi Smart Solar ký xác nhận, rút chữ ký khi Smart Solar chưa
+// ký, trả lời đề nghị ký lại, mở bản PDF. Hai bên ký xong thì đặt cọc 30% ngay tại đây (PayOS hoặc tiền mặt cho kỹ thuật viên);
+// khoản 70% trả tại đây khi đến hạn sau nghiệm thu. Smart Solar từ chối thì chữ ký cũ hết hiệu lực, chờ bản mới để ký lại
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Đã xảy ra lỗi. Vui lòng thử lại.')
 
@@ -51,11 +43,10 @@ export function CustomerContractScreen() {
       {pkg && !query.error ? (
         <>
           <Progress pkg={pkg} />
-          {pkg.state === 'AWAITING_CUSTOMER_SIGNATURE' ? <OnSiteCode contractId={id} /> : null}
           {pkg.pendingResetRequest ? <ResetRequest pkg={pkg} /> : null}
           {pkg.state === 'SIGNED_IN_APP' ? <FinalDocument contractId={id} /> : null}
-          <Signatures pkg={pkg} />
           <Payments pkg={pkg} />
+          <Signatures pkg={pkg} />
           <ContractContent
             content={
               pkg.signingContent
@@ -111,7 +102,10 @@ export function CustomerContractScreen() {
           }}
           onSigned={() => {
             setOpened(null)
-            setNotice({ tone: 'success', text: 'Đã nhận chữ ký của bạn. Hợp đồng ký xong khi Smart Solar ký.' })
+            setNotice({
+              tone: 'success',
+              text: 'Đã nhận chữ ký của bạn. Đang chờ Smart Solar ký xác nhận; ký xong bạn đặt cọc 30% tại đây.',
+            })
           }}
         />
       ) : null}
@@ -188,35 +182,6 @@ function ResetRequest({ pkg }: { pkg: SigningPackageView }) {
   )
 }
 
-/** Mã ký tại công trình kỹ thuật viên vừa gửi (còn hạn): khách đọc mã cho kỹ thuật viên khi đang ở công trình và đồng ý ký */
-function OnSiteCode({ contractId }: { contractId: string }) {
-  const theme = useAppTheme()
-  const notifications = useNotifications()
-  // Đồng hồ để mã hết hạn thì tự ẩn
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 15_000)
-    return () => clearInterval(id)
-  }, [])
-  const latest = latestSigningCode(notifications.data, contractId, now)
-  if (!latest) return null
-  return (
-    <Callout tone="info" title="Mã ký hợp đồng tại công trình">
-      <Text
-        accessibilityLabel={`Mã ${latest.code.split('').join(' ')}`}
-        style={[styles.code, { color: theme.text }]}
-        selectable
-      >
-        {latest.code}
-      </Text>
-      <Text style={[styles.meta, { color: theme.textMuted }]}>
-        Hết hạn lúc {formatTime(new Date(latest.expiresAt).toISOString())}. Chỉ đọc mã cho kỹ thuật viên khi bạn đang ở
-        công trình, đã đọc hợp đồng và đồng ý ký.
-      </Text>
-    </Callout>
-  )
-}
-
 function FinalDocument({ contractId }: { contractId: string }) {
   const doc = useFinalDocument(contractId, true)
   return (
@@ -239,9 +204,6 @@ function Signatures({ pkg }: { pkg: SigningPackageView }) {
             {s.party === 'COMPANY' ? `Smart Solar${s.signatoryTitle ? `, ${s.signatoryTitle}` : ''}` : 'Bạn'} ký lúc{' '}
             {formatMoment(s.signedAt)}
           </Text>
-          {s.party === 'CUSTOMER' ? (
-            <Text style={[styles.meta, { color: theme.textMuted }]}>Ký {signedWhere(s)}</Text>
-          ) : null}
           {s.status === 'VALID' ? null : (
             <Text style={[styles.meta, { color: theme.textMuted }]}>
               Hết hiệu lực lúc {formatMoment(s.withdrawnAt)}
@@ -258,18 +220,40 @@ function Signatures({ pkg }: { pkg: SigningPackageView }) {
   )
 }
 
+/**
+ * Thanh toán theo kế hoạch 30/70 của backend: nút trả chỉ hiện ở đúng giai đoạn (`stage`), không suy ra từ việc đã ký. Hợp đồng cũ
+ * trả 100% (không có kế hoạch) chỉ hiện các khoản trong nội dung hợp đồng
+ */
 function Payments({ pkg }: { pkg: SigningPackageView }) {
   const theme = useAppTheme()
-  if (pkg.contract.paymentTerms.length === 0) return null
+  const contract = useCustomerContract(pkg.contractId)
+  const plan = contract.data?.paymentPlan ?? null
+  const terms = plan?.installments?.length
+    ? plan.installments.map((i) => ({
+        sequence: i.sequence,
+        kind: i.kind,
+        amount: i.amount,
+        status: i.status,
+        dueAt: i.dueAt,
+      }))
+    : pkg.contract.paymentTerms
+  const sequence = payableSequence(plan, contract.data?.status)
+  const stage = plan ? planStage(plan.stage) : null
+  const stageText = planStageText(plan, contract.data?.status)
+  if (terms.length === 0 && !plan) return null
   return (
     <Panel>
-      <SectionTitle>Tình trạng thanh toán</SectionTitle>
-      {pkg.contract.paymentTerms.map((term) => (
+      <SectionTitle>Thanh toán</SectionTitle>
+      {stage ? <StatusText tone={stage.tone}>{stage.label}</StatusText> : null}
+      {stageText ? <Text style={[styles.body, { color: theme.text }]}>{stageText}</Text> : null}
+      {terms.map((term) => (
         <Text key={term.sequence} style={[styles.body, { color: theme.text }]}>
           {term.kind === 'DEPOSIT' ? 'Khoản 30%' : term.kind === 'BALANCE' ? 'Khoản 70%' : `Khoản ${term.sequence}`}:{' '}
           {formatMoney(term.amount)}, {paymentTermText(term)}
         </Text>
       ))}
+      {contract.error ? <Note tone="danger">{contract.error.message}</Note> : null}
+      {sequence ? <CustomerInstallment contractId={pkg.contractId} sequence={sequence} /> : null}
     </Panel>
   )
 }
@@ -303,7 +287,7 @@ function WithdrawSheet({ pkg, onClose, onDone }: { pkg: SigningPackageView; onCl
         </View>
       }
     >
-      <Note>Chỉ rút được khi Smart Solar chưa ký. Rút xong, bạn đọc lại hợp đồng rồi ký mới, hoặc ký bản giấy.</Note>
+      <Note>Chỉ rút được khi Smart Solar chưa ký xác nhận. Rút xong, bạn đọc lại hợp đồng rồi ký mới.</Note>
       <FormField label="Lý do" required error={error ?? undefined}>
         <TextBox
           label="Lý do rút chữ ký"
@@ -326,5 +310,4 @@ const styles = StyleSheet.create({
   signature: { gap: 6, alignItems: 'flex-start' },
   body: { fontSize: 15, lineHeight: 22 },
   meta: { fontSize: 13, lineHeight: 18 },
-  code: { fontSize: 32, lineHeight: 40, fontWeight: '700', letterSpacing: 6, fontVariant: ['tabular-nums'] },
 })

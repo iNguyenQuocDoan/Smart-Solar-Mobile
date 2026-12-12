@@ -117,7 +117,7 @@ const messages: Record<string, string> = {
     'Thao tác này không dùng cho hợp đồng này (hợp đồng trả 30/70 và hợp đồng trả 100% theo cách cũ có các bước khác nhau). Đã tải lại.',
   CONTRACT_INSTALLMENT_NOT_FOUND: 'Không tìm thấy khoản thanh toán này của hợp đồng.',
   CONTRACT_INSTALLMENT_NOT_PAYABLE:
-    'Khoản này chưa trả được lúc này: khoản 70% mở khi khách nghiệm thu, khoản 30% chỉ trả trước khi ký hợp đồng giấy.',
+    'Khoản này chưa trả được lúc này: hợp đồng cần được hai bên ký trước khi đặt cọc 30%, khoản 70% mở khi khách nghiệm thu.',
   CONTRACT_INSTALLMENT_ALREADY_PAID: 'Khoản này đã được thanh toán. Đã tải lại.',
   CONTRACT_PAYMENT_PLAN_AMOUNT_NOT_SUPPORTED: 'Tổng báo giá quá nhỏ để chia hai khoản 30% và 70%. Lập bản sửa.',
   // Khách đồng ý thì backend lập luôn hợp đồng 30/70; hợp đồng cần thời hạn bảo hành lắp đặt mặc định do quản trị cài
@@ -143,19 +143,23 @@ const messages: Record<string, string> = {
   PAYMENT_TOO_MANY_ATTEMPTS: 'Bạn đã tạo nhiều link thanh toán trong ít phút. Chờ một lát rồi thử lại.',
   PAYMENT_ATTEMPT_NOT_FOUND: 'Không tìm thấy lần thanh toán này.',
   PAYMENT_CONTRACT_NOT_FOUND: 'Không tìm thấy hợp đồng.',
-  PAYMENT_ALREADY_PAID: 'Khoản này đã được thanh toán. Đã tải lại.',
+  PAYMENT_ALREADY_PAID: 'Khoản này đã được thanh toán (có thể bởi người khác hoặc với số tiền khác). Đã tải lại.',
   PAYMENT_CASH_SELECTED: 'Đã chọn trả tiền mặt cho khoản này. Bỏ chọn tiền mặt trước nếu muốn trả qua PayOS.',
-  PAYMENT_CASH_NOT_SELECTED: 'Khách chưa chọn trả tiền mặt cho khoản này, hoặc vừa bỏ chọn. Đã tải lại.',
-  PAYMENT_CASH_AMOUNT_MISMATCH: 'Số tiền phải thu của khoản này đã đổi. Báo quản lý hoặc bộ phận hỗ trợ.',
-  // Phiếu thu tiền mặt kỹ thuật viên gửi, kinh doanh / quản trị xác nhận
-  PAYMENT_CASH_RECEIPT_DUPLICATE: 'Số phiếu thu này đã dùng cho một lần thanh toán khác. Kiểm tra lại số phiếu thu.',
+  PAYMENT_CASH_NOT_SELECTED:
+    'Lần trả tiền mặt này đã huỷ, hết hạn, được thay bằng lần khác hoặc không phải tiền mặt. Đã tải lại.',
+  PAYMENT_CASH_AMOUNT_MISMATCH: 'Số tiền không khớp với số phải thu của khoản này. Đã tải lại.',
+  PAYMENT_CASH_ITEM_NOT_PAYABLE: 'Có hạng mục trong khoản này không còn thu được. Đã tải lại.',
+  // Business V4: kỹ thuật viên được giao xác nhận đã nhận tiền mặt, ghi đã trả ngay. Phiếu thu cũ chỉ còn để xem
+  PAYMENT_CASH_RECEIPT_DUPLICATE: 'Mã tham chiếu này đã dùng cho một lần trả tiền mặt khác. Đổi mã khác hoặc để trống.',
   PAYMENT_CASH_RECEIPT_NOT_FOUND: 'Không tìm thấy phiếu thu này.',
   PAYMENT_CASH_RECEIPT_ALREADY_SUBMITTED: 'Đã có phiếu thu đang chờ kinh doanh duyệt cho lần thu này. Đã tải lại.',
   PAYMENT_CASH_RECEIPT_ATTEMPT_MISMATCH: 'Lần thu tiền mặt vừa thay đổi. Đã tải lại, kiểm tra rồi gửi lại.',
-  PAYMENT_CASH_RECEIPT_CONTEXT_MISMATCH: 'Lần thu tiền mặt không khớp với khoản này. Đã tải lại.',
+  PAYMENT_CASH_RECEIPT_CONTEXT_MISMATCH: 'Màn hình đã cũ: lần trả tiền mặt không khớp với khoản này. Đã tải lại.',
   PAYMENT_CASH_RECEIPT_EVIDENCE_REUSED: 'Ảnh này đã là phiếu thu của lần thanh toán khác. Chụp lại phiếu thu.',
   PAYMENT_CASH_RECEIPT_UNDER_REVIEW:
-    'Phiếu thu tiền mặt của khoản này đang chờ kinh doanh duyệt nên chưa huỷ hay đổi cách trả được.',
+    'Khoản này còn phiếu thu tiền mặt gửi từ trước nên chưa huỷ hay đổi sang trả qua PayOS được. Kỹ thuật viên xác nhận đã nhận tiền mặt thì phiếu được đóng.',
+  ENDPOINT_RETIRED: 'Chức năng này đã đổi cách làm. Cập nhật ứng dụng lên bản mới rồi thử lại.',
+  FORBIDDEN: 'Bạn không phụ trách việc này nên không làm được thao tác này.',
   // Lịch thi công đã thống nhất với khách
   INSTALLATION_SCHEDULE_NOT_FOUND: 'Không tìm thấy lịch thi công này.',
   INSTALLATION_SCHEDULE_CONTRACT_NOT_FOUND:
@@ -261,13 +265,14 @@ const messages: Record<string, string> = {
   ONSITE_SURVEY_COMMERCIALLY_LOCKED:
     'Khách đã đồng ý báo giá hoặc hợp đồng đã lập từ biên bản này nên không bổ sung biên bản được nữa.',
   ONSITE_SURVEY_REQUEST_CLOSED: 'Yêu cầu khảo sát đã đóng nên không sửa biên bản được nữa.',
-  CONTRACT_TECHNICAL_APPROVAL_REQUIRED: 'Hợp đồng cần quản lý duyệt kỹ thuật bản hiện tại trước khi làm bước này.',
+  CONTRACT_TECHNICAL_APPROVAL_REQUIRED: 'Hợp đồng cần được hoàn tất (đúng bản hiện tại) trước khi làm bước này.',
   CONTRACT_WARRANTY_POLICY_MISSING:
-    'Có thiết bị hoặc phần thi công chưa có chính sách bảo hành đang áp dụng. Báo quản lý bổ sung chính sách rồi gửi lại.',
+    'Có thiết bị hoặc phần thi công chưa có chính sách bảo hành đang áp dụng. Quản trị kích hoạt chính sách trên web rồi bấm Hoàn tất để ký lại.',
   CONTRACT_SURVEY_NOT_FEASIBLE:
-    'Biên bản khảo sát thiếu đánh giá kỹ thuật hoặc kết luận không lắp được nên chưa gửi duyệt hợp đồng được.',
+    'Biên bản khảo sát thiếu đánh giá kỹ thuật hoặc kết luận không lắp được nên chưa hoàn tất hợp đồng để ký được.',
   CONTRACT_SURVEY_CHANGED: 'Biên bản khảo sát đã đổi sau khi lập hợp đồng. Đã tải lại, kiểm tra rồi thử lại.',
   CONTRACT_PAYMENT_OPEN: 'Khoản 30% đang có thanh toán mở nên chưa sửa thông tin hợp đồng được.',
+  CONTRACT_NOT_FINALIZED: 'Hợp đồng chưa được hoàn tất để ký.',
   CONTRACT_SIGNING_NOT_READY: 'Hợp đồng chưa đủ điều kiện ký. Xem các mục còn thiếu rồi thử lại.',
   CONTRACT_SIGNING_DOCUMENT_CHANGED: 'Nội dung hợp đồng vừa thay đổi. Đã tải lại, đọc lại bản mới rồi ký.',
   CONTRACT_SIGNING_ALREADY_SIGNED: 'Hợp đồng đã được ký ở bước này. Đã tải lại.',
@@ -278,16 +283,6 @@ const messages: Record<string, string> = {
   CONTRACT_SIGNATURE_NOT_FOUND: 'Không tìm thấy chữ ký này.',
   CONTRACT_FINAL_DOCUMENT_NOT_FOUND: 'Chưa có bản PDF của hợp đồng này.',
   CONTRACT_FINAL_DOCUMENT_NOT_READY: 'Bản PDF chưa tạo xong. Chữ ký vẫn có hiệu lực, thử mở lại sau.',
-  // Khách ký tại công trình trên máy kỹ thuật viên, xác minh bằng mã gửi vào tài khoản của khách; gửi khách ký sau
-  CONTRACT_ONSITE_SIGNING_SESSION_NOT_FOUND: 'Không tìm thấy phiên ký tại chỗ. Gửi mã mới cho khách.',
-  CONTRACT_ONSITE_SIGNING_CODE_INVALID: 'Mã chưa đúng. Hỏi khách mã mới nhất trong thông báo của khách.',
-  CONTRACT_ONSITE_SIGNING_CODE_EXPIRED: 'Mã đã hết hạn. Gửi mã mới cho khách.',
-  CONTRACT_ONSITE_SIGNING_LOCKED: 'Nhập sai quá nhiều lần. Gửi mã mới cho khách.',
-  CONTRACT_ONSITE_SIGNING_AUTHORIZATION_INVALID:
-    'Phiên xác minh đã hết hạn hoặc đã dùng. Gửi mã mới để khách xác minh lại.',
-  CONTRACT_ONSITE_SIGNING_SESSION_CLOSED: 'Phiên ký này đã đóng. Gửi mã mới cho khách.',
-  CONTRACT_ONSITE_SIGNING_RATE_LIMITED: 'Vừa gửi mã cho khách. Chờ một lát rồi gửi lại.',
-  CONTRACT_SIGNATURE_REQUEST_TOO_SOON: 'Vừa gửi khách ký. Chờ vài phút rồi gửi lại.',
   INSTALLATION_READINESS_NOT_APPROVED: 'Quản lý chưa duyệt điều kiện kỹ thuật nên chưa bắt đầu thi công được.',
 }
 
@@ -299,6 +294,7 @@ const statusMessages: Record<number, string> = {
   409: 'Dữ liệu vừa thay đổi. Hãy tải lại và thử lần nữa.',
   429: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.',
   500: 'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.',
+  410: 'Chức năng này đã đổi cách làm. Cập nhật ứng dụng lên bản mới rồi thử lại.',
   503: 'Hệ thống đang bảo trì. Vui lòng thử lại sau.',
 }
 
@@ -316,6 +312,8 @@ export class ApiError extends Error {
   details: unknown
   /** Câu gốc (tiếng Anh) của backend, chỉ để đọc thêm chi tiết như serial bị trùng; không hiện thẳng cho người dùng */
   serverMessage: string | null
+  /** `traceId` của phong bì lỗi: mã tra cứu để báo hỗ trợ. Không chứa token hay dữ liệu của khách */
+  traceId: string | null
 
   constructor(
     message: string,
@@ -325,6 +323,7 @@ export class ApiError extends Error {
     fieldErrors: Record<string, string[]> | null = null,
     details: unknown = null,
     serverMessage: string | null = null,
+    traceId: string | null = null,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -334,6 +333,7 @@ export class ApiError extends Error {
     this.fieldErrors = fieldErrors
     this.details = details
     this.serverMessage = serverMessage
+    this.traceId = traceId
   }
 }
 
@@ -353,6 +353,7 @@ export function parseRetryAfter(value: string | null | undefined, now = Date.now
 }
 
 type RawError = {
+  traceId?: unknown
   code?: unknown
   message?: unknown
   fieldErrors?: unknown
@@ -387,6 +388,7 @@ export function apiErrorFrom(status: number, body: unknown, retryAfterHeader?: s
     fieldErrors,
     details,
     typeof messageValue === 'string' ? messageValue : null,
+    typeof raw?.traceId === 'string' ? raw.traceId : null,
   )
 }
 

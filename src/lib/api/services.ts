@@ -6,8 +6,6 @@ import type {
   DiagnosisCorrectionRequest,
   DiagnosticFaultView,
   FinalDocumentView,
-  OnSiteAuthorizationView,
-  OnSiteSessionView,
   RepairWarrantyView,
   ServiceQuotationPaymentView,
   SigningPackageView,
@@ -25,12 +23,13 @@ import type {
   ServiceRequestSummary,
   WarrantyView,
   AuthTokens,
-  CashReceiptRequest,
+  CashConfirmRequest,
   ContractView,
   InstallationScheduleRequest,
   InstallationScheduleView,
   InstallationSlotView,
   InstallmentPaymentView,
+  PackagePaymentView,
   SignatureSetView,
   AssessmentObstacle,
   AssessmentSurface,
@@ -74,7 +73,6 @@ import type {
   RegisterFileRequest,
   ReleaseResult,
   SignedFileUrl,
-  UploadTarget,
   SurveySlots,
   TechnicianAppointment,
   TechnicianJob,
@@ -346,8 +344,8 @@ export const techQuotationService = {
 }
 
 // Thu từng khoản của hợp đồng 30/70 tại công trình (1 = 30%, 2 = 70%). Chỉ kỹ thuật viên đã khảo sát công trình mới gọi được
-// (người khác nhận 404). Tiền mặt chỉ là lựa chọn: kỹ thuật viên gửi phiếu thu, kinh doanh xác nhận mới thành đã trả. Xem
-// services/installmentService.ts và cashReceiptService.ts của web
+// (người khác nhận 404). Business V4: khoản 30% chỉ mở khi hai bên đã ký; khách chọn tiền mặt thì chính kỹ thuật viên này xác nhận
+// đã nhận tiền, khoản thành đã trả ngay (không chụp phiếu thu, không chờ kinh doanh)
 const installment = (contractId: string, sequence: number) =>
   `/technician/contracts/${encode(contractId)}/installments/${sequence}/payment`
 
@@ -360,10 +358,10 @@ export const techInstallmentService = {
   /** Huỷ lần đang mở (đổi cách trả). PayOS đã báo nhận tiền thì 409 PAYMENT_ALREADY_PAID */
   cancel: (contractId: string, sequence: number) =>
     apiPost<InstallmentPaymentView>(`${installment(contractId, sequence)}/cancel`),
-  /** Gửi phiếu thu của lần trả tiền mặt đang mở; khoản vẫn chưa trả tới khi kinh doanh xác nhận */
-  submitCashReceipt: (contractId: string, sequence: number, body: CashReceiptRequest) =>
-    apiPost<InstallmentPaymentView>(`${installment(contractId, sequence)}/cash-receipt`, body),
-  /** Link xem ảnh phiếu thu đã gửi, sống vài phút: chỉ xin khi xem */
+  /** Xác nhận đã nhận đủ tiền mặt của lần đang mở: khoản thành đã trả ngay. Gửi lại đúng lệnh đã thành công thì nhận lại khoản đã trả */
+  confirmCash: (contractId: string, sequence: number, body: CashConfirmRequest) =>
+    apiPost<InstallmentPaymentView>(`${installment(contractId, sequence)}/cash/confirm`, body),
+  /** Link xem ảnh phiếu thu cũ (trước V4), sống vài phút: chỉ xin khi xem */
   receiptEvidenceUrl: (contractId: string, sequence: number, receiptId: string) =>
     apiGet<SignedFileUrl>(
       `${installment(contractId, sequence)}/cash-receipts/${encode(receiptId)}/evidence/url?disposition=inline`,
@@ -395,13 +393,13 @@ export const techContractService = {
     apiPost<SignatureSetView>(`${signatureSet(contractId)}/finalize`, { expectedRevision }),
 }
 
-// Duyệt kỹ thuật trước khi thu 30%: kỹ thuật viên đã khảo sát bổ sung thông tin còn thiếu rồi gửi; quản lý duyệt / trả về trên web.
-// Không có lệnh duyệt ở app. Ký trong app: kỹ thuật viên chỉ đọc tiến độ
+// Business V4: kỹ thuật viên đã khảo sát bổ sung thông tin còn thiếu rồi "Hoàn tất để ký" (submit); khách ký trong app của khách,
+// quản lý ký xác nhận hoặc từ chối trên web. Không có lệnh duyệt / ký ở app kỹ thuật viên: chỉ đọc tiến độ ký
 const technicalReview = (contractId: string) => `/technician/contracts/${encode(contractId)}/technical-review`
 
 export const techReviewService = {
   get: (contractId: string) => apiGet<ContractTechnicalReviewView>(technicalReview(contractId)),
-  /** Ghi cả bảng; đổi sau khi đã duyệt thì phải duyệt lại */
+  /** Ghi cả bảng; đổi sau khi đã hoàn tất thì phải bấm Hoàn tất để ký lại */
   supplement: (contractId: string, expectedRevision: number, supplement: Record<string, string> | null) =>
     apiPut<ContractTechnicalReviewView>(`${technicalReview(contractId)}/supplement`, { expectedRevision, supplement }),
   submit: (contractId: string, expectedRevision: number) =>
@@ -411,26 +409,8 @@ export const techReviewService = {
 
 const staffSigning = (contractId: string) => `/contracts/${encode(contractId)}/signing`
 
-/**
- * Kỹ thuật viên đưa hợp đồng cho khách ký. Gửi khách ký sau: khách nhận thông báo, tự ký bằng tài khoản của khách. Ký tại chỗ:
- * máy chủ gửi mã 6 số vào tài khoản của khách, khách đọc mã, mã đúng thì có quyền ký dùng một lần (chỉ giữ trong bộ nhớ); chữ ký
- * được ghi là của khách, không phải của kỹ thuật viên
- */
+/** Bản PDF đã ký đủ hai bên như kỹ thuật viên thấy (chỉ đọc) */
 export const techSigningService = {
-  requestCustomer: (contractId: string) => apiPost<SigningPackageView>(`${staffSigning(contractId)}/request-customer`),
-  startOnSite: (contractId: string, documentHash: string, approvedRevision: number) =>
-    apiPost<OnSiteSessionView>(`${staffSigning(contractId)}/onsite`, { documentHash, approvedRevision }),
-  verifyOnSite: (contractId: string, sessionId: string, code: string) =>
-    apiPost<OnSiteAuthorizationView>(`${staffSigning(contractId)}/onsite/${encode(sessionId)}/verify`, { code }),
-  onSiteUploadUrl: (
-    contractId: string,
-    sessionId: string,
-    body: { signingAuthorization: string; fileName: string; contentType: string; sizeBytes: number },
-  ) => apiPost<UploadTarget>(`${staffSigning(contractId)}/onsite/${encode(sessionId)}/signature-upload-url`, body),
-  signOnSite: (contractId: string, sessionId: string, body: unknown) =>
-    apiPost<SigningPackageView>(`${staffSigning(contractId)}/onsite/${encode(sessionId)}/sign`, body),
-  cancelOnSite: (contractId: string, sessionId: string) =>
-    apiPost<OnSiteSessionView>(`${staffSigning(contractId)}/onsite/${encode(sessionId)}/cancel`),
   finalDocument: (contractId: string) => apiGet<FinalDocumentView>(`${staffSigning(contractId)}/final-document`),
   finalDocumentUrl: (contractId: string, disposition: 'inline' | 'attachment') =>
     apiGet<SignedFileUrl>(`${staffSigning(contractId)}/final-document/url?disposition=${disposition}`),
@@ -454,6 +434,25 @@ export const contractSigningService = {
   /** Cam kết bảo hành chụp vào hợp đồng, không phải danh mục hôm nay */
   warrantySchedule: (contractId: string) =>
     apiGet<ContractWarrantyScheduleView>(`/customers/me/contracts/${encode(contractId)}/warranty-schedule`),
+}
+
+const customerInstallment = (contractId: string, sequence: number) =>
+  `/customers/me/contracts/${encode(contractId)}/installments/${sequence}/payment`
+
+/**
+ * Hợp đồng và từng khoản 30/70 của khách. Business V4: khoản 30% chỉ trả được khi `paymentPlan.stage` là SIGNED_AWAITING_DEPOSIT
+ * (hai bên đã ký), khoản 70% khi BALANCE_DUE / BALANCE_OVERDUE. Tiền mặt: kỹ thuật viên xác nhận khi nhận tiền
+ */
+export const customerContractService = {
+  get: (contractId: string) => apiGet<ContractView>(`/customers/me/contracts/${encode(contractId)}`),
+  installment: (contractId: string, sequence: number) =>
+    apiGet<InstallmentPaymentView>(customerInstallment(contractId, sequence)),
+  /** ONLINE trả link / mã PayOS, CASH ghi lựa chọn tiền mặt. Mở lại cùng cách trả thì nhận lại lần đang mở */
+  startInstallment: (contractId: string, sequence: number, method: 'ONLINE' | 'CASH') =>
+    apiPost<InstallmentPaymentView>(customerInstallment(contractId, sequence), { method }),
+  /** Còn phiếu thu cũ chưa đóng thì 409 PAYMENT_CASH_RECEIPT_UNDER_REVIEW */
+  cancelInstallment: (contractId: string, sequence: number) =>
+    apiPost<InstallmentPaymentView>(`${customerInstallment(contractId, sequence)}/cancel`),
 }
 
 // Lịch thi công kỹ thuật viên đã khảo sát thống nhất trực tiếp với khách, hẹn được từ khi khoản 30% được xác minh. Lịch chỉ là dự
@@ -492,6 +491,26 @@ export const notificationService = {
   list: () => apiGet<CustomerNotification[]>('/customers/me/after-sales/notifications'),
   markRead: (id: string) => apiPost<CustomerNotification>(`/customers/me/after-sales/notifications/${encode(id)}/read`),
 }
+const packagePayments = (projectId: string) =>
+  `/technicians/me/after-sales/projects/${encode(projectId)}/package-payments`
+
+/**
+ * Đơn gói (bảo trì, bảo vệ thiên tai) khách mua riêng và chọn trả tiền mặt, trên công trình mình phụ trách. Kỹ thuật viên của công
+ * trình xác nhận đã nhận tiền: gói được ghi đã trả và kích hoạt ngay. Người khác nhận 404
+ */
+export const techPackagePaymentService = {
+  /** Đơn đang chờ xác nhận tiền mặt */
+  list: (projectId: string) => apiGet<PackagePaymentView[]>(packagePayments(projectId)),
+  get: (projectId: string, attemptId: string) =>
+    apiGet<PackagePaymentView>(`${packagePayments(projectId)}/${encode(attemptId)}`),
+  confirmCash: (projectId: string, attemptId: string, body: CashConfirmRequest) =>
+    apiPost<PackagePaymentView>(`${packagePayments(projectId)}/${encode(attemptId)}/cash/confirm`, body),
+  receiptEvidenceUrl: (projectId: string, attemptId: string, receiptId: string) =>
+    apiGet<SignedFileUrl>(
+      `${packagePayments(projectId)}/${encode(attemptId)}/cash-receipts/${encode(receiptId)}/evidence/url?disposition=inline`,
+    ),
+}
+
 /** Công trình lắp đặt được giao; chỉ kỹ thuật viên của phân công đang hiệu lực làm được, người khác nhận 404 */
 const installationPath = (id: string) => `/technicians/me/installation-projects/${encode(id)}`
 
@@ -630,8 +649,9 @@ export const repairQuotationService = {
   startPayment: (id: string, method: 'ONLINE' | 'CASH') =>
     apiPost<unknown>(`${repairQuotationPath(id)}/payment`, { method }),
   cancelPayment: (id: string) => apiPost<unknown>(`${repairQuotationPath(id)}/payment/cancel`),
-  submitCashReceipt: (id: string, body: CashReceiptRequest) =>
-    apiPost<ServiceQuotationPaymentView>(`${repairQuotationPath(id)}/payment/cash-receipt`, body),
+  /** Kỹ thuật viên có buổi hẹn trên yêu cầu xác nhận đã nhận tiền mặt: báo giá thành đã trả, được làm ngay */
+  confirmCash: (id: string, body: CashConfirmRequest) =>
+    apiPost<ServiceQuotationPaymentView>(`${repairQuotationPath(id)}/payment/cash/confirm`, body),
   receiptEvidenceUrl: (id: string, receiptId: string) =>
     apiGet<SignedFileUrl>(
       `${repairQuotationPath(id)}/payment/cash-receipts/${encode(receiptId)}/evidence/url?disposition=inline`,

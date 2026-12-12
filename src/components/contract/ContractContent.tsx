@@ -7,7 +7,7 @@ import { feasibilityLabel, roofConditionLabel, suitabilityLabel } from '@/lib/on
 import { formatDurationMonths, formatPercent, formatQuantity } from '@/lib/quotation/display'
 import { useAppTheme } from '@/theme/theme'
 
-// Toàn bộ nội dung hợp đồng: khách đọc trước khi ký, kỹ thuật viên kiểm trước khi gửi duyệt. Mọi chữ và số là của backend
+// Toàn bộ nội dung hợp đồng: khách đọc trước khi ký, kỹ thuật viên kiểm trước khi hoàn tất. Mọi chữ và số là của backend
 
 type Row = [label: string, value: string | null | undefined | false]
 

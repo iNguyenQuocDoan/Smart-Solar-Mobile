@@ -1,37 +1,74 @@
 import type { ContractTechnicalReviewView, TechnicalReviewStateView } from '@/lib/api/businessV3'
 import type { Tone } from '@/lib/status'
 
-// Duyệt kỹ thuật hợp đồng trước khi thu 30%: kỹ thuật viên bổ sung thông tin, gửi duyệt; quản lý duyệt hoặc trả về trên web.
-// Không import giá trị qua "@/" để chạy được bằng node --test
+// Business V4: kỹ thuật viên kiểm hợp đồng, bổ sung thông tin còn thiếu rồi "Hoàn tất để ký" (submit). PENDING_REVIEW nay là đã hoàn
+// tất, mở cho hai bên ký; APPROVED là quản lý đã ký xác nhận; RETURNED là quản lý từ chối (kèm lý do), sửa rồi hoàn tất lại. Không
+// có bước quản lý duyệt trước khi thu tiền nữa. Hợp đồng cũ (đặt cọc trước) có `status` null. Không import giá trị qua "@/" để
+// chạy được bằng node --test
 
 const STATUSES: Record<string, { label: string; tone: Tone }> = {
-  DRAFT: { label: 'Chưa gửi duyệt', tone: 'danger' },
-  PENDING_REVIEW: { label: 'Chờ quản lý duyệt', tone: 'info' },
-  APPROVED: { label: 'Quản lý đã duyệt', tone: 'success' },
-  RETURNED: { label: 'Quản lý trả về', tone: 'danger' },
+  DRAFT: { label: 'Chưa hoàn tất', tone: 'danger' },
+  PENDING_REVIEW: { label: 'Đã hoàn tất, chờ ký', tone: 'info' },
+  APPROVED: { label: 'Đã ký đủ hai bên', tone: 'success' },
+  RETURNED: { label: 'Quản lý từ chối', tone: 'danger' },
 }
 export const reviewStatus = (status: string | null) =>
   status === null
-    ? { label: 'Không cần duyệt', tone: 'neutral' as Tone }
+    ? { label: 'Hợp đồng cũ', tone: 'neutral' as Tone }
     : (STATUSES[status] ?? { label: status, tone: 'neutral' as Tone })
 
 type Review = Pick<TechnicalReviewStateView, 'status' | 'approvalCurrent'>
 
-/** Thu 30% được: quản lý đã duyệt đúng bản hiện tại, hoặc hợp đồng lập trước khi có bước duyệt (`status` null) */
-export const reviewCleared = (review: Review | null | undefined) =>
-  Boolean(review) && (review!.status === null || (review!.status === 'APPROVED' && review!.approvalCurrent))
+/** Đã hoàn tất đúng bản hiện tại (hoặc đã ký xác nhận); hợp đồng cũ không qua bước này */
+export const reviewFinalized = (review: Review | null | undefined) =>
+  Boolean(review) &&
+  (review!.status === null ||
+    review!.status === 'APPROVED' ||
+    (review!.status === 'PENDING_REVIEW' && review!.approvalCurrent))
 
-/** Bước "Duyệt kỹ thuật" trong các bước tại công trình */
+/** Bước "Hoàn tất hợp đồng" trong các bước tại công trình */
 export function reviewStepText(review: Review & { reason: string | null }): { detail: string; done: boolean } {
-  if (review.status === null) return { detail: 'Hợp đồng cũ, không qua bước duyệt kỹ thuật.', done: true }
-  if (reviewCleared(review)) return { detail: 'Quản lý đã duyệt. Thu 30% được.', done: true }
-  if (review.status === 'APPROVED')
-    return { detail: 'Hợp đồng đã đổi sau khi duyệt. Gửi quản lý duyệt lại.', done: false }
+  if (review.status === null) return { detail: 'Hợp đồng cũ, không qua bước hoàn tất trong app.', done: true }
+  if (review.status === 'APPROVED') return { detail: 'Khách và Smart Solar đã ký hợp đồng.', done: true }
+  if (review.status === 'PENDING_REVIEW' && review.approvalCurrent)
+    return { detail: 'Đã hoàn tất. Khách đọc và ký trong app của khách.', done: true }
   if (review.status === 'PENDING_REVIEW')
-    return { detail: 'Đã gửi, chờ quản lý duyệt. Duyệt xong mới thu 30%.', done: false }
+    return { detail: 'Hợp đồng đã đổi sau khi hoàn tất. Bấm Hoàn tất để ký lại.', done: false }
   if (review.status === 'RETURNED')
-    return { detail: `Quản lý trả về${review.reason ? `: ${review.reason}` : ''}. Sửa rồi gửi lại.`, done: false }
-  return { detail: 'Kiểm tra hợp đồng, bổ sung thông tin còn thiếu rồi gửi quản lý duyệt.', done: false }
+    return {
+      detail: `Quản lý từ chối${review.reason ? `: ${review.reason}` : ''}. Sửa rồi bấm Hoàn tất để ký lại; hai bên ký lại bản mới.`,
+      done: false,
+    }
+  return { detail: 'Kiểm tra hợp đồng, bổ sung thông tin còn thiếu rồi bấm Hoàn tất để ký.', done: false }
+}
+
+type ErrorLike = { code?: string | null; details?: unknown }
+
+const listOf = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [])
+
+/**
+ * Câu báo khi hoàn tất lỗi, kèm chi tiết backend gửi: mục khảo sát còn thiếu (`missingAssessment`), dòng thiếu chính sách bảo hành
+ * (`missingPolicyLines`). null: dùng câu chung của mã lỗi
+ */
+export function finalizeErrorText(error: unknown): string | null {
+  const e = (typeof error === 'object' && error !== null ? error : {}) as ErrorLike
+  const details = (e.details && typeof e.details === 'object' ? e.details : {}) as Record<string, unknown>
+  switch (e.code) {
+    case 'CONTRACT_SURVEY_NOT_FEASIBLE': {
+      const missing = listOf(details.missingAssessment)
+      return `Biên bản khảo sát chưa đủ để hoàn tất${missing.length ? ` (còn thiếu: ${missing.join(', ')})` : ''}. Bổ sung biên bản khảo sát trước.`
+    }
+    case 'CONTRACT_WARRANTY_POLICY_MISSING': {
+      const lines = listOf(details.missingPolicyLines)
+      return `Còn hạng mục chưa có chính sách bảo hành${lines.length ? `: ${lines.join(', ')}` : ''}. Quản trị kích hoạt chính sách trên web rồi bấm Hoàn tất lại.`
+    }
+    case 'CONTRACT_STALE_REVISION':
+      return 'Hợp đồng vừa được cập nhật ở nơi khác. Đã tải lại bản mới, kiểm tra rồi bấm lại.'
+    case 'CONTRACT_INVALID_STATE':
+      return 'Khách đã ký bản này nên không hoàn tất lại được; chỉ quản lý từ chối được lúc này. Đã tải lại.'
+    default:
+      return null
+  }
 }
 
 // ---------- Thông tin bổ sung ----------

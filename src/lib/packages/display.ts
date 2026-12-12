@@ -153,7 +153,7 @@ const range = (s: Pick<PackageSubscriptionView, 'startsAt' | 'endsAt'>) =>
 export function termText(s: PackageSubscriptionView) {
   switch (s.status) {
     case 'AWAITING_PAYMENT':
-      return `Trả qua PayOS trước ${formatMoment(s.checkoutExpiresAt)}. Đã chọn tiền mặt thì chờ Smart Solar xác nhận đã thu.`
+      return `Trả qua PayOS trước ${formatMoment(s.checkoutExpiresAt)}. Đã chọn tiền mặt thì kỹ thuật viên sẽ xác nhận khi nhận tiền.`
     case 'CHECKOUT_EXPIRED':
       return 'Link thanh toán đã hết hạn. Mua lại nếu bạn vẫn cần gói.'
     case 'PAID':
@@ -224,10 +224,10 @@ const PAYMENT_STATUSES: Record<string, { label: string; tone: Tone }> = {
   REFUND_REQUIRED: { label: 'Chờ Smart Solar hoàn tiền', tone: 'warning' },
 }
 
-/** Lần trả tiền mặt: chỉ thành đã trả khi nhân viên xác nhận đã thu */
+/** Lần trả tiền mặt: chỉ thành đã trả khi kỹ thuật viên của công trình xác nhận đã nhận tiền */
 const CASH_STATUSES: Record<string, { label: string; tone: Tone }> = {
-  PENDING: { label: 'Chờ nhân viên xác nhận thu tiền', tone: 'info' },
-  PAID: { label: 'Đã xác nhận thu tiền', tone: 'success' },
+  PENDING: { label: 'Chờ kỹ thuật viên xác nhận nhận tiền', tone: 'info' },
+  PAID: { label: 'Kỹ thuật viên đã xác nhận nhận tiền', tone: 'success' },
   CANCELLED: { label: 'Đã bỏ chọn tiền mặt', tone: 'neutral' },
 }
 
@@ -245,7 +245,7 @@ export function paymentOutcome(
     case 'PAID':
       return {
         tone: 'success',
-        text: `${cash ? 'Smart Solar đã xác nhận thu tiền mặt.' : 'PayOS đã xác nhận nhận tiền.'} Gói của bạn đã được ghi nhận.`,
+        text: `${cash ? 'Kỹ thuật viên đã xác nhận nhận tiền mặt.' : 'PayOS đã xác nhận nhận tiền.'} Gói của bạn đã được ghi nhận.`,
       }
     case 'FAILED':
       return { tone: 'danger', text: 'Không tạo được link thanh toán cho đơn này. Huỷ đơn ở Gói của tôi rồi mua lại.' }
@@ -289,7 +289,7 @@ const PACKAGE_ERRORS: Record<string, string> = {
   PAYMENT_CHECKOUT_IN_PROGRESS:
     'Đang có một lần thanh toán chưa xong cho gói cùng loại. Thanh toán hoặc huỷ đơn đó ở Gói của tôi trước.',
   PAYMENT_CASH_SELECTED:
-    'Đã chọn trả tiền mặt cho một đơn gói cùng loại. Chờ Smart Solar xác nhận hoặc huỷ đơn đó trước.',
+    'Đã chọn trả tiền mặt cho một đơn gói cùng loại. Chờ kỹ thuật viên xác nhận khi nhận tiền, hoặc huỷ đơn đó trước.',
 }
 
 /** Lỗi mua / gia hạn đã đổi danh sách tấm pin: bỏ lựa chọn cũ, tải lại panel-coverage */

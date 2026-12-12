@@ -16,14 +16,14 @@ import {
   StateView,
   StatusText,
 } from '@/components/ui'
-import { useReviewWrite, useTechnicalReview } from '@/hooks/contracts'
+import { useReviewWrite, useTechnicalReview, useTechSigning } from '@/hooks/contracts'
 import { useTechJob } from '@/hooks/queries'
 import { useTechQuotations } from '@/hooks/techJob'
-import type { ContractTechnicalReviewView } from '@/lib/api/businessV3'
+import type { ContractTechnicalReviewView, SigningPackageView } from '@/lib/api/businessV3'
 import { techReviewService } from '@/lib/api/services'
 import { contentOfReview, detailLabel } from '@/lib/contract/content'
 import {
-  reviewCleared,
+  finalizeErrorText,
   reviewStatus,
   reviewStepText,
   SUPPLEMENT_KEY_MAX,
@@ -35,11 +35,13 @@ import {
   supplementRows,
   type SupplementRow,
 } from '@/lib/contract/review'
+import { techBlockerText, techSigningState } from '@/lib/contract/signing'
 import { formatMoment } from '@/lib/format'
 import { useAppTheme } from '@/theme/theme'
 
-// Bước 3 tại công trình: kiểm hợp đồng vừa lập, bổ sung thông tin còn thiếu, gửi quản lý duyệt. Duyệt xong mới thu được 30%.
-// Kỹ thuật viên không duyệt; nút chỉ hiện theo `allowedActions` của backend
+// Bước 3 tại công trình (Business V4): kiểm hợp đồng vừa lập, bổ sung thông tin còn thiếu rồi "Hoàn tất để ký". Khách nhận thông báo
+// và ký trong app của khách, sau đó quản lý ký xác nhận (hoặc từ chối kèm lý do: sửa rồi hoàn tất lại). Khoản 30% chỉ thu khi hai bên
+// đã ký. Nút chỉ hiện theo `allowedActions` của backend; bản trên máy chủ đổi thì tải lại, không gửi lại lệnh cũ
 
 export function TechContractReviewScreen() {
   const router = useRouter()
@@ -48,19 +50,23 @@ export function TechContractReviewScreen() {
   const quotes = useTechQuotations(job.data?.surveyRequestId)
   const contractId = quotes.data?.find((q) => q.status === 'ACCEPTED' && q.contractId)?.contractId ?? null
   const review = useTechnicalReview(contractId)
+  const signing = useTechSigning(contractId)
   const loading = job.isPending || quotes.isPending || (Boolean(contractId) && review.isPending)
   const error = job.error ?? quotes.error ?? (contractId ? review.error : null)
 
   function refresh() {
     void job.refetch()
     void quotes.refetch()
-    if (contractId) void review.refetch()
+    if (contractId) {
+      void review.refetch()
+      void signing.refetch()
+    }
   }
 
   return (
     <Screen refreshing={review.isRefetching} onRefresh={refresh}>
       <BackButton onPress={() => router.back()} />
-      <PageHeader title="Duyệt hợp đồng" description={job.data?.property.name} />
+      <PageHeader title="Hoàn tất hợp đồng" description={job.data?.property.name} />
       <QueryState loading={loading} error={error} onRetry={refresh} />
       {loading || error ? null : !contractId || !review.data ? (
         <StateView
@@ -79,14 +85,23 @@ export function TechContractReviewScreen() {
       ) : (
         <Review
           view={review.data}
-          onDeposit={() => router.push({ pathname: '/tech/job/[id]/payment', params: { id } })}
+          signing={signing.data ?? null}
+          onSigning={() => router.push({ pathname: '/tech/job/[id]/contract', params: { id } })}
         />
       )}
     </Screen>
   )
 }
 
-function Review({ view, onDeposit }: { view: ContractTechnicalReviewView; onDeposit: () => void }) {
+function Review({
+  view,
+  signing,
+  onSigning,
+}: {
+  view: ContractTechnicalReviewView
+  signing: SigningPackageView | null
+  onSigning: () => void
+}) {
   const theme = useAppTheme()
   // Phần đang sửa; null là chưa sửa gì nên theo bản trên máy chủ. Giữ nguyên khi bản trên máy chủ đổi, để không mất chữ đã gõ
   const [draft, setDraft] = useState<SupplementRow[] | null>(null)
@@ -113,7 +128,8 @@ function Review({ view, onDeposit }: { view: ContractTechnicalReviewView; onDepo
       await write()
       setNotice(done)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Đã xảy ra lỗi. Vui lòng thử lại.')
+      // Lệch revision: hook đã tải lại bản mới; giữ chữ đang gõ để kiểm lại
+      setError(finalizeErrorText(e) ?? (e instanceof Error ? e.message : 'Đã xảy ra lỗi. Vui lòng thử lại.'))
     }
   }
 
@@ -127,23 +143,36 @@ function Review({ view, onDeposit }: { view: ContractTechnicalReviewView; onDepo
   }
 
   function askSave() {
-    if (view.review.status !== 'APPROVED') return saveSupplement()
-    Alert.alert('Đổi hợp đồng đã duyệt?', 'Lưu thay đổi thì quản lý phải duyệt lại trước khi thu 30%.', [
+    if (view.review.status !== 'PENDING_REVIEW') return saveSupplement()
+    Alert.alert('Đổi hợp đồng đã hoàn tất?', 'Lưu thay đổi thì phải bấm Hoàn tất để ký lại; khách đọc và ký bản mới.', [
       { text: 'Đóng', style: 'cancel' },
-      { text: 'Lưu và duyệt lại', onPress: saveSupplement },
+      { text: 'Lưu thay đổi', onPress: saveSupplement },
     ])
   }
 
   function askSubmit() {
-    Alert.alert('Gửi quản lý duyệt?', `Hợp đồng ${view.contractNumber}, bản ${view.revision}.`, [
-      { text: 'Đóng', style: 'cancel' },
-      {
-        text: 'Gửi duyệt',
-        onPress: () =>
-          void run(() => submit.mutateAsync(view.revision), 'Đã gửi. Quản lý duyệt xong thì thu được 30%.'),
-      },
-    ])
+    Alert.alert(
+      'Hoàn tất để ký?',
+      `Hợp đồng ${view.contractNumber}, bản ${view.revision}. Khách nhận thông báo mời đọc và ký trong app của khách.`,
+      [
+        { text: 'Đóng', style: 'cancel' },
+        {
+          text: 'Hoàn tất để ký',
+          onPress: () =>
+            void run(
+              () => submit.mutateAsync(view.revision),
+              'Đã hoàn tất. Khách ký trong app của khách, sau đó quản lý Smart Solar ký xác nhận.',
+            ),
+        },
+      ],
+    )
   }
+
+  // Lý do chưa ký được, trừ "chưa hoàn tất" khi nút Hoàn tất đang hiện (chính là việc phải làm)
+  const blockers =
+    signing?.state === 'NOT_READY'
+      ? signing.blockers.filter((code) => !(canSubmit && code === 'CONTRACT_NOT_FINALIZED'))
+      : []
 
   return (
     <>
@@ -152,23 +181,42 @@ function Review({ view, onDeposit }: { view: ContractTechnicalReviewView; onDepo
           <StatusText tone={state.tone}>{state.label}</StatusText>
           <Text style={[styles.meta, { color: theme.textMuted }]}>
             Hợp đồng {view.contractNumber}, bản {view.revision}
-            {view.review.round > 0 ? `, lần gửi ${view.review.round}` : ''}
+            {view.review.round > 0 ? `, lần hoàn tất ${view.review.round}` : ''}
           </Text>
         </View>
         <Text style={[styles.body, { color: theme.text }]}>{step.detail}</Text>
         {view.review.submittedAt ? (
           <Text style={[styles.meta, { color: theme.textMuted }]}>
-            Gửi lúc {formatMoment(view.review.submittedAt)}
-            {view.review.reviewedAt ? `, quản lý xét lúc ${formatMoment(view.review.reviewedAt)}` : ''}
+            Hoàn tất lúc {formatMoment(view.review.submittedAt)}
+            {view.review.reviewedAt ? `, quản lý xử lý lúc ${formatMoment(view.review.reviewedAt)}` : ''}
           </Text>
+        ) : null}
+        {view.review.status === 'RETURNED' ? (
+          <Callout tone="danger" title="Quản lý từ chối hợp đồng">
+            {`${view.review.reason ?? 'Không ghi lý do.'}\nSửa theo lý do rồi bấm Hoàn tất để ký lại; chữ ký cũ của khách đã hết hiệu lực.`}
+          </Callout>
         ) : null}
         {view.warrantySchedule.missingPolicyLines.length > 0 ? (
           <Callout tone="danger" title="Thiếu chính sách bảo hành">
-            {`${view.warrantySchedule.missingPolicyLines.join(', ')}. Quản trị thêm chính sách trên web rồi mới duyệt được.`}
+            {`${view.warrantySchedule.missingPolicyLines.join(', ')}. Quản trị kích hoạt chính sách trên web rồi mới hoàn tất được.`}
           </Callout>
         ) : null}
-        {view.review.status !== null && reviewCleared(view.review) ? (
-          <Button label="Thu 30%" icon="cash-outline" onPress={onDeposit} />
+        {blockers.length > 0 ? (
+          <Callout tone="warning" title="Chưa ký được">
+            {blockers.map(techBlockerText).join('\n')}
+          </Callout>
+        ) : null}
+        {signing && signing.state !== 'NOT_READY' ? (
+          <View style={styles.stack}>
+            <StatusText tone={techSigningState(signing.state).tone}>{techSigningState(signing.state).label}</StatusText>
+            <Button
+              label="Xem tiến độ ký"
+              icon="document-text-outline"
+              variant="secondary"
+              compact
+              onPress={onSigning}
+            />
+          </View>
         ) : null}
       </View>
 
@@ -196,13 +244,13 @@ function Review({ view, onDeposit }: { view: ContractTechnicalReviewView; onDepo
       {canSubmit ? (
         <View style={styles.stack}>
           <Button
-            label={view.review.round > 0 ? 'Gửi duyệt lại' : 'Gửi quản lý duyệt'}
-            icon="send-outline"
+            label="Hoàn tất để ký"
+            icon="checkmark-done-outline"
             loading={submit.isPending}
             disabled={busy || changed}
             onPress={askSubmit}
           />
-          {changed ? <Note>Lưu thông tin bổ sung trước khi gửi.</Note> : null}
+          {changed ? <Note>Lưu thông tin bổ sung trước khi hoàn tất.</Note> : null}
         </View>
       ) : null}
 

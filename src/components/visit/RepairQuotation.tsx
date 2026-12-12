@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Alert, Text, View } from 'react-native'
 import { Note } from '@/components/form'
-import { CashReceiptCapture } from '@/components/payment/CashReceiptCapture'
-import { QrBlock, ReceiptPanel } from '@/components/payment/CollectPayment'
+import { CashConfirmSheet } from '@/components/payment/CashConfirmSheet'
+import { CashPanel, QrBlock } from '@/components/payment/CollectPayment'
 import { Callout } from '@/components/quotation/QuotationContent'
 import { ProductPicker } from '@/components/survey/ProductPicker'
 import { Button, ChoiceGroup, Field, Panel, QueryState, SectionTitle, StatusText } from '@/components/ui'
@@ -12,11 +12,11 @@ import { useRepairPayment, useRepairRequest, useRepairWrite } from '@/hooks/quer
 import { useCatalog } from '@/hooks/techJob'
 import type { ServiceQuotationView } from '@/lib/api/businessV3'
 import { repairQuotationService } from '@/lib/api/services'
-import type { AfterSalesVisit, CashReceiptRequest, Product, ServiceItem } from '@/lib/api/types'
+import type { AfterSalesVisit, CashConfirmRequest, Product, ServiceItem } from '@/lib/api/types'
 import { remediesText } from '@/lib/contract/warranty'
 import { formatMoney } from '@/lib/format'
 import { attemptStatusLabel, paymentErrorMessage } from '@/lib/payment/display'
-import { canSubmitReceipt, cashReceiptUnderReview } from '@/lib/payment/rules'
+import { canConfirmCash, cashReceiptUnderReview, legacyOpenReceipt } from '@/lib/payment/rules'
 import {
   COMPONENT_KINDS,
   COMPONENT_NAME_MAX,
@@ -97,12 +97,12 @@ function QuotationBlock({
     repairQuotationService.startPayment(quotationId, method),
   )
   const cancel = useRepairWrite(visit, () => repairQuotationService.cancelPayment(quotationId))
-  const submit = useRepairWrite(visit, (body: CashReceiptRequest) =>
-    repairQuotationService.submitCashReceipt(quotationId, body),
+  const confirmCash = useRepairWrite(visit, (body: CashConfirmRequest) =>
+    repairQuotationService.confirmCash(quotationId, body),
   )
   const [declining, setDeclining] = useState(false)
   const [note, setNote] = useState('')
-  const [capturing, setCapturing] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const view = payment.data
@@ -219,7 +219,7 @@ function QuotationBlock({
             onPress={() =>
               Alert.alert(
                 'Khách trả tiền mặt?',
-                `${amount}. Nhận đủ tiền rồi chụp phiếu thu. Kinh doanh xác nhận thì báo giá mới được ghi đã trả.`,
+                `${amount}. Nhận đủ tiền rồi bấm Xác nhận đã nhận tiền mặt; báo giá được ghi đã trả ngay.`,
                 [
                   { text: 'Đóng', style: 'cancel' },
                   { text: 'Ghi trả tiền mặt', onPress: () => run(start.mutateAsync('CASH')) },
@@ -233,11 +233,12 @@ function QuotationBlock({
         <QrBlock attempt={view.current} checking={payment.isFetching} onCheck={() => void payment.refetch()} />
       ) : null}
       {view.paymentState === 'AWAITING_CASH_CONFIRMATION' ? (
-        <ReceiptPanel
-          view={view}
+        <CashPanel
           amount={view.customerAmount}
+          legacyReceipt={legacyOpenReceipt(view)}
           evidenceUrl={(receiptId) => repairQuotationService.receiptEvidenceUrl(quotationId, receiptId)}
-          onCapture={() => setCapturing(true)}
+          canConfirm={canConfirmCash(view)}
+          onConfirm={() => setConfirming(true)}
         />
       ) : null}
       {cancellable ? (
@@ -254,20 +255,24 @@ function QuotationBlock({
       {notice ? <Note tone="success">{notice}</Note> : null}
       {error ? <Note tone="danger">{error}</Note> : null}
 
-      {capturing && canSubmitReceipt(view) ? (
-        <CashReceiptCapture
-          view={view}
+      {confirming && canConfirmCash(view) && view.current ? (
+        <CashConfirmSheet
+          target={{
+            paymentAttemptId: view.current.paymentAttemptId,
+            amount: view.customerAmount,
+            legacyReceipt: legacyOpenReceipt(view),
+          }}
           facts={[
             { label: 'Yêu cầu', value: visit.requestNumber },
             { label: 'Khoản thu', value: `Báo giá sửa chữa lần ${view.version}` },
-            { label: 'Số tiền đã thu', value: amount },
           ]}
-          submit={(body) => submit.mutateAsync(body)}
-          reload={async () => (await payment.refetch()).data}
-          onClose={() => setCapturing(false)}
-          onSent={(message) => {
-            setCapturing(false)
+          confirm={(body) => confirmCash.mutateAsync(body)}
+          reload={async () => (await payment.refetch()).data?.paymentState === 'PAID'}
+          onClose={() => setConfirming(false)}
+          onConfirmed={(message) => {
+            setConfirming(false)
             setNotice(message)
+            void payment.refetch()
           }}
         />
       ) : null}

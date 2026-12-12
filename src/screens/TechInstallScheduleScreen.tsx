@@ -36,8 +36,8 @@ import {
 } from '@/lib/schedule/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Bước 5 tại công trình: hẹn ngày thi công đã thống nhất trực tiếp với khách, từ khi khoản 30% được xác minh. Chưa ký xong hợp đồng
-// (trong app hoặc giấy) thì lịch chỉ là dự kiến; ký xong hệ thống tự xác nhận, lập dự án thi công và phân công. Như TechScheduleCard.tsx,
+// Bước 6 tại công trình: hẹn ngày thi công đã thống nhất trực tiếp với khách, từ khi đã nhận khoản 30% (Business V4: sau khi hai bên
+// đã ký). Hợp đồng cũ chưa ký xong bản giấy thì lịch chỉ là dự kiến; ký xong hệ thống tự xác nhận, lập dự án thi công và phân công. Như TechScheduleCard.tsx,
 // TechContractSchedulePanel.tsx của web
 
 export function TechInstallScheduleScreen() {

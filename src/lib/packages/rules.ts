@@ -300,7 +300,7 @@ export const isPayableAttempt = (status: string | null | undefined) => status ==
 
 /** Hỏi lại khi link PayOS còn mở (backend đối soát với PayOS mỗi lần đọc) */
 export const ONLINE_PAYMENT_POLL_MS = 10_000
-/** Tiền mặt chỉ đổi khi nhân viên xác nhận: hỏi thưa hơn để không tốn hạn mức gọi */
+/** Tiền mặt chỉ đổi khi kỹ thuật viên xác nhận: hỏi thưa hơn để không tốn hạn mức gọi */
 export const CASH_PAYMENT_POLL_MS = 60_000
 
 /** Nhịp hỏi lại một lần thanh toán: chỉ khi còn trả được; đã xong thì thôi */

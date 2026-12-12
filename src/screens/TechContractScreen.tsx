@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { Alert, StyleSheet, Text, View } from 'react-native'
 import { ContractContent } from '@/components/contract/ContractContent'
 import { FinalDocumentPanel } from '@/components/contract/FinalDocumentPanel'
-import { OnSiteSignSheet } from '@/components/contract/OnSiteSignSheet'
 import { Note } from '@/components/form'
 import { SetPages, UploadingSet } from '@/components/payment/SignaturePages'
 import { SignatureStartForm } from '@/components/payment/SignatureStartForm'
@@ -20,30 +19,22 @@ import {
   StateView,
   StatusText,
 } from '@/components/ui'
-import { useTechFinalDocument, useTechSigning, useTechSigningWrite } from '@/hooks/contracts'
+import { useTechFinalDocument, useTechSigning } from '@/hooks/contracts'
 import { keys, useTechJob } from '@/hooks/queries'
 import { techJobKeys, useContract, useSignatureSets, useTechQuotations } from '@/hooks/techJob'
 import type { SigningPackageView } from '@/lib/api/businessV3'
 import { techSigningService } from '@/lib/api/services'
 import type { ContractView, SignatureSetView } from '@/lib/api/types'
 import { contentOfReview, contentOfSigning } from '@/lib/contract/content'
-import {
-  canSign,
-  requestedText,
-  signedWhere,
-  techBlockerText,
-  techSigningState,
-  usesPaperFlow,
-} from '@/lib/contract/signing'
+import { techBlockerText, techSigningState, usesPaperFlow } from '@/lib/contract/signing'
 import { formatMoment } from '@/lib/format'
 import { canStartSignature, currentSignatureSet, vnDate } from '@/lib/payment/signature'
 import type { Tone } from '@/lib/status'
 import { useAppTheme } from '@/theme/theme'
 
-// Bước 5 tại công trình: ký hợp đồng 30/70 sau khi quản lý duyệt kỹ thuật và khoản 30% được xác minh. Kỹ thuật viên mở đúng bản
-// hợp đồng đã duyệt rồi chọn: khách ký tại chỗ trên máy này (khách xác minh bằng mã gửi vào tài khoản của khách), hoặc gửi khách
-// ký sau trong app của khách. Sau đó Smart Solar ký và hệ thống tạo bản PDF. Bản giấy (đếm trang, chụp từng trang) chỉ còn cho
-// hợp đồng lập trước bước duyệt kỹ thuật và bản giấy đã làm dở hoặc đã chốt, giữ nguyên bằng chứng cũ
+// Bước 4 tại công trình (Business V4): theo dõi tiến độ ký, chỉ đọc. Sau khi kỹ thuật viên hoàn tất, khách đọc và ký trong app của
+// khách, rồi quản lý Smart Solar ký xác nhận (hoặc từ chối kèm lý do) và hệ thống tạo bản PDF; hai bên ký xong mới thu 30%. Bản giấy
+// (đếm trang, chụp từng trang) chỉ còn cho hợp đồng cũ đặt cọc trước (`status` AWAITING_SIGNATURE); bản giấy đã chốt chỉ còn để xem
 
 const SET_STATUSES: Record<string, { label: string; tone: Tone }> = {
   UPLOADING: { label: 'Đang chụp các trang', tone: 'info' },
@@ -71,7 +62,7 @@ export function TechContractScreen() {
   const plan = c?.paymentPlan ?? null
   const current = currentSignatureSet(sets.data, c)
   const pkg = signing.data
-  const paper = usesPaperFlow(pkg, current !== null)
+  const paper = usesPaperFlow(c?.status, pkg)
   const history = (sets.data ?? []).filter((s) => s.status === 'SUPERSEDED').sort((a, b) => b.version - a.version)
   const loading =
     job.isPending ||
@@ -131,14 +122,7 @@ export function TechContractScreen() {
       ) : paper ? (
         <PaperFlow contract={c} current={current} appointmentId={appointmentId} />
       ) : pkg ? (
-        <InAppSigning
-          pkg={pkg}
-          appointmentId={appointmentId}
-          reload={async () => {
-            const result = await signing.refetch()
-            return result.isSuccess ? result.data : null
-          }}
-        />
+        <InAppSigning pkg={pkg} contract={c} appointmentId={appointmentId} />
       ) : null}
 
       {history.length > 0 && c ? (
@@ -158,48 +142,27 @@ export function TechContractScreen() {
   )
 }
 
-/** Ký trong app: khách ký tại chỗ trên máy này hoặc trong app của khách, Smart Solar ký sau, rồi bản PDF */
+/** Ký trong app, chỉ đọc: khách ký trong app của khách, quản lý ký xác nhận, rồi bản PDF và khoản 30% */
 function InAppSigning({
   pkg,
+  contract: c,
   appointmentId,
-  reload,
 }: {
   pkg: SigningPackageView
+  contract: ContractView
   appointmentId: string
-  reload: () => Promise<SigningPackageView | null>
 }) {
   const theme = useAppTheme()
   const router = useRouter()
-  const client = useQueryClient()
-  // Bản đang mở cho khách ký tại chỗ: giữ nguyên tới khi gửi, để phát hiện nội dung đổi giữa chừng
-  const [onSite, setOnSite] = useState<SigningPackageView | null>(null)
-  const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null)
-  const request = useTechSigningWrite(pkg.contractId, () => techSigningService.requestCustomer(pkg.contractId))
   const signatures = pkg.signatures.filter((s) => s.status === 'VALID' && s.signingSession === pkg.signingSession)
-  const ready = canSign(pkg)
-  const requested = requestedText(pkg.customerSignatureRequestedAt)
-
-  async function askCustomer() {
-    if (request.isPending) return
-    setNotice(null)
-    try {
-      await request.mutateAsync(undefined)
-      setNotice({
-        tone: 'success',
-        text: 'Đã gửi. Khách nhận thông báo và ký trong app của khách; bạn có thể rời màn này.',
-      })
-    } catch (e) {
-      setNotice({ tone: 'danger', text: e instanceof Error ? e.message : 'Đã xảy ra lỗi. Vui lòng thử lại.' })
-    }
-  }
+  const withdrawn = pkg.signatures.filter((s) => s.status === 'WITHDRAWN')
+  const stage = c.paymentPlan?.stage ?? null
 
   const go = (pathname: '/tech/job/[id]/payment' | '/tech/job/[id]/review' | '/tech/job/[id]/schedule') =>
     router.push({ pathname, params: { id: appointmentId } })
 
   return (
     <View style={styles.stack}>
-      {notice ? <Note tone={notice.tone}>{notice.text}</Note> : null}
-
       {pkg.state === 'NOT_READY' ? (
         <Callout tone="warning" title="Chưa ký được">
           {pkg.blockers.map((code) => (
@@ -207,51 +170,38 @@ function InAppSigning({
               {techBlockerText(code)}
             </Text>
           ))}
-          {pkg.blockers.includes('MANAGER_TECHNICAL_APPROVAL_NOT_CURRENT') ? (
+          {pkg.blockers.includes('CONTRACT_NOT_FINALIZED') ? (
             <Button
-              label="Mở hợp đồng chờ duyệt"
-              icon="document-text-outline"
+              label="Mở phần hoàn tất hợp đồng"
+              icon="checkmark-done-outline"
               variant="secondary"
               compact
               onPress={() => go('/tech/job/[id]/review')}
-            />
-          ) : pkg.blockers.includes('DEPOSIT_NOT_VERIFIED') ? (
-            <Button
-              label="Thu 30%"
-              icon="cash-outline"
-              variant="secondary"
-              compact
-              onPress={() => go('/tech/job/[id]/payment')}
             />
           ) : null}
         </Callout>
       ) : null}
 
-      {pkg.state === 'AWAITING_CUSTOMER_SIGNATURE' && ready ? (
-        <View style={styles.stack}>
-          <Button label="Khách hàng ký tại chỗ" icon="create-outline" onPress={() => setOnSite(pkg)} />
-          <Button
-            label="Gửi khách hàng ký sau"
-            icon="paper-plane-outline"
-            variant="secondary"
-            loading={request.isPending}
-            onPress={() => void askCustomer()}
-          />
-          {requested ? <Text style={[styles.meta, { color: theme.textMuted }]}>{requested}</Text> : null}
-        </View>
+      {pkg.state === 'AWAITING_CUSTOMER_SIGNATURE' ? (
+        <Callout tone="info" title="Chờ khách ký">
+          Khách đã nhận thông báo mời ký và ký trong app của khách. Màn này tự cập nhật khi khách ký.
+        </Callout>
       ) : null}
 
       {signatures.length > 0 ? (
         <Callout
           tone={pkg.state === 'SIGNED_IN_APP' ? 'success' : 'info'}
-          title={pkg.state === 'SIGNED_IN_APP' ? 'Đã ký đủ hai bên' : 'Chờ Smart Solar ký'}
+          title={pkg.state === 'SIGNED_IN_APP' ? 'Đã ký đủ hai bên' : 'Chờ quản lý Smart Solar ký xác nhận'}
         >
           {signatures.map((s) => (
             <Text key={s.signatureId} style={[styles.body, { color: theme.text }]}>
-              {s.party === 'COMPANY' ? 'Smart Solar' : 'Khách'} ký {signedWhere(s)} lúc {formatMoment(s.signedAt)}
+              {s.party === 'COMPANY' ? `Smart Solar${s.signatoryTitle ? `, ${s.signatoryTitle}` : ''}` : 'Khách'} ký lúc{' '}
+              {formatMoment(s.signedAt)}
             </Text>
           ))}
-          {pkg.state === 'SIGNED_IN_APP' ? (
+          {pkg.state === 'SIGNED_IN_APP' && stage === 'SIGNED_AWAITING_DEPOSIT' ? (
+            <Button label="Thu 30%" icon="cash-outline" compact onPress={() => go('/tech/job/[id]/payment')} />
+          ) : pkg.state === 'SIGNED_IN_APP' && c.paymentPlan?.readyForInstallation ? (
             <Button
               label="Xem lịch thi công"
               icon="calendar-outline"
@@ -263,9 +213,17 @@ function InAppSigning({
         </Callout>
       ) : null}
 
+      {withdrawn.length > 0 ? (
+        <Note>
+          {`Chữ ký cũ đã hết hiệu lực: ${withdrawn
+            .map((s) => `${s.party === 'COMPANY' ? 'Smart Solar' : 'khách'} ký lúc ${formatMoment(s.signedAt)}`)
+            .join('; ')}.`}
+        </Note>
+      ) : null}
+
       {pkg.state === 'SIGNED_IN_APP' ? <TechFinalDocument contractId={pkg.contractId} /> : null}
 
-      <SectionTitle detail={pkg.approvedRevision ? `Bản đã duyệt ${pkg.approvedRevision}` : undefined}>
+      <SectionTitle detail={pkg.approvedRevision ? `Bản đã hoàn tất ${pkg.approvedRevision}` : undefined}>
         Nội dung hợp đồng
       </SectionTitle>
       <ContractContent
@@ -276,23 +234,6 @@ function InAppSigning({
         }
       />
       <Note>{pkg.signingContent?.disclaimer ?? pkg.disclaimer}</Note>
-
-      {onSite ? (
-        <OnSiteSignSheet
-          pkg={onSite}
-          reload={reload}
-          onClose={() => setOnSite(null)}
-          onChanged={() => {
-            setOnSite(null)
-            setNotice({ tone: 'danger', text: 'Hợp đồng vừa thay đổi. Mở lại bản mới cho khách đọc rồi ký.' })
-          }}
-          onSigned={() => {
-            setOnSite(null)
-            void client.invalidateQueries({ queryKey: keys.techJob(appointmentId) })
-            setNotice({ tone: 'success', text: 'Đã nhận chữ ký của khách. Hợp đồng ký xong khi Smart Solar ký.' })
-          }}
-        />
-      ) : null}
     </View>
   )
 }
@@ -357,7 +298,7 @@ function PaperFlow({
     return (
       <StateView
         title="Chờ nhận khoản 30%"
-        description="Hợp đồng này ký bản giấy sau khi khoản 30% được xác minh: in hợp đồng cho khách ký rồi bạn chụp từng trang."
+        description="Hợp đồng cũ này đặt cọc trước rồi ký bản giấy: in hợp đồng cho khách ký rồi bạn chụp từng trang."
         action={
           <Button
             label="Thu 30%"
@@ -369,7 +310,7 @@ function PaperFlow({
         }
       />
     )
-  if (current?.status === 'UPLOADING' && !changingCount)
+  if (current?.status === 'UPLOADING' && c.status === 'AWAITING_SIGNATURE' && !changingCount)
     return (
       <View style={styles.stack}>
         <UploadingSet contractId={c.contractId} set={current} onFinalized={finalizedNow} />
@@ -388,7 +329,7 @@ function PaperFlow({
         <Text style={[styles.body, { color: theme.text }]}>
           {changingCount
             ? 'Ghi lại số trang của hợp đồng giấy.'
-            : 'Hợp đồng lập trước bước duyệt kỹ thuật nên ký bản giấy: in hợp đồng, đếm số trang rồi ghi vào đây để chụp từng trang.'}
+            : 'Hợp đồng cũ (đặt cọc trước) nên ký bản giấy: in hợp đồng, đếm số trang rồi ghi vào đây để chụp từng trang.'}
         </Text>
         <SignatureStartForm
           contractId={c.contractId}

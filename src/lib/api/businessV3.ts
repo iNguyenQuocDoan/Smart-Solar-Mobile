@@ -1,4 +1,4 @@
-import type { CashReceiptView, PaymentAttemptView, PreSurveyEstimate } from '@/lib/api/types'
+import type { CashConfirmationFields, CashReceiptView, PaymentAttemptView, PreSurveyEstimate } from '@/lib/api/types'
 
 // Duyệt kỹ thuật, ký hợp đồng trong app, bảo hành theo hợp đồng và chẩn đoán có mã lỗi (Business V3). Viết tay theo record C# của
 // backend a36a92c (Modules.CustomerContracts, Modules.Warranty, Modules.AfterSales), cùng hình dạng với types/res của web.
@@ -26,7 +26,7 @@ export type SnapshotFaultView = {
   treatment: string
 }
 
-/** Điều khoản bảo hành của một dòng, chụp vào hợp đồng lúc gửi duyệt kỹ thuật; không đổi theo danh mục về sau */
+/** Điều khoản bảo hành của một dòng, chụp vào hợp đồng lúc kỹ thuật viên hoàn tất; không đổi theo danh mục về sau */
 export type ContractWarrantyItemView = {
   warrantyItemId: string
   lineKey: string
@@ -57,7 +57,7 @@ export type ContractWarrantyItemView = {
   excludedFaults: SnapshotFaultView[]
 }
 
-/** NOT_RECORDED: hợp đồng cũ hoặc chưa gửi duyệt; INCOMPLETE: có dòng thiếu chính sách; COMPLETE */
+/** NOT_RECORDED: hợp đồng cũ hoặc chưa hoàn tất; INCOMPLETE: có dòng thiếu chính sách; COMPLETE */
 export type ContractWarrantyScheduleView = {
   state: string
   items: ContractWarrantyItemView[]
@@ -168,35 +168,6 @@ export type InAppSignatureView = {
   status: string
   withdrawnAt: string | null
   withdrawalReason: string | null
-  /** CUSTOMER_DEVICE (app của khách) | TECHNICIAN_DEVICE_ONSITE (khách ký trên máy kỹ thuật viên tại công trình) */
-  captureChannel?: string
-}
-
-/** Phiên ký tại chỗ như kỹ thuật viên thấy: không bao giờ có mã hay quyền ký */
-export type OnSiteSessionView = {
-  sessionId: string
-  contractId: string
-  /** PENDING_VERIFICATION | VERIFIED | COMPLETED | LOCKED | EXPIRED | CANCELLED */
-  status: string
-  customerName: string
-  /** IN_APP, và EMAIL khi gửi được */
-  deliveryChannels: string[]
-  maskedEmail: string | null
-  codeExpiresAt: string
-  resendAvailableAt: string
-  remainingAttempts: number
-  signingSession: number
-  approvedRevision: number
-  documentHash: string
-  authorizationExpiresAt: string | null
-}
-
-/** Trả một lần sau mã đúng: quyền ký dùng một lần, ngắn hạn. Chỉ giữ trong bộ nhớ */
-export type OnSiteAuthorizationView = {
-  sessionId: string
-  signingAuthorization: string
-  expiresAt: string
-  customerName: string
 }
 
 export type FinalDocumentView = {
@@ -272,8 +243,6 @@ export type SigningPackageView = {
   finalDocument: FinalDocumentView | null
   signingContent: SigningContentView | null
   signingContentFrozen: boolean
-  /** Lần gần nhất kỹ thuật viên / Smart Solar gửi khách ký trong app của khách */
-  customerSignatureRequestedAt?: string | null
 }
 
 /** MANUFACTURER | WARRANTY_EXTENSION | INSTALLATION_WORKMANSHIP | REPAIR_WORKMANSHIP | DISASTER_PROTECTION */
@@ -448,7 +417,7 @@ export type ServiceQuotationPaymentView = {
   quotationStatus: string
   customerAmount: number
   nothingToPay: boolean
-  current: PaymentAttemptView | null
+  current: (PaymentAttemptView & CashConfirmationFields) | null
   currentCashReceipt?: CashReceiptView | null
   cashReceipts?: CashReceiptView[] | null
 }

@@ -1,28 +1,24 @@
-import type { CashReceiptView, InstallmentPaymentView } from '@/lib/api/types'
+import type { CashConfirmRequest, CashReceiptView, InstallmentPaymentView } from '@/lib/api/types'
 
-// Luật thu khoản 30% (và 70%) của hợp đồng 30/70 trên máy kỹ thuật viên, port từ features/payment-plan/paymentPlanRules.ts và
-// features/cash-receipts/cashReceiptRules.ts của web, giữ nguyên hành vi. Chỉ "đã trả" khi backend báo PAID; trang PayOS chuyển
-// về hay khách nói đã quét đều không đủ. Gửi phiếu thu tiền mặt chưa phải đã trả. Chỉ để bật / tắt nút; backend vẫn kiểm lại.
-// Không import giá trị qua "@/" để chạy được bằng node --test
+// Luật thu từng khoản (30% / 70%) của hợp đồng 30/70, đơn gói và báo giá sửa chữa trả tiền mặt. Chỉ "đã trả" khi backend báo PAID;
+// trang PayOS chuyển về, khách nói đã quét, hay hợp đồng đã ký đều không đủ. Business V4: kỹ thuật viên được giao xác nhận đã nhận
+// tiền mặt bằng một lệnh và khoản thành đã trả ngay (không chụp phiếu thu, không chờ kinh doanh). Chỉ để bật / tắt nút; backend
+// vẫn kiểm lại. Không import giá trị qua "@/" để chạy được bằng node --test
 
-/** Khoản 30% luôn là khoản số 1 */
+/** Khoản 30% luôn là khoản số 1, khoản 70% là khoản số 2 */
 export const DEPOSIT_SEQUENCE = 1
+export const BALANCE_SEQUENCE = 2
 
-export const RECEIPT_NUMBER_MAX = 100
-export const RECEIPT_NOTE_MAX = 500
-/** Máy lệch giờ: backend nhận giờ thu muộn hơn giờ hiện tại tối đa 5 phút */
-export const COLLECTED_AT_SKEW_MS = 5 * 60_000
+/** Mã tham chiếu (số phiếu thu giấy nếu có) và ghi chú khi xác nhận tiền mặt */
+export const CASH_REFERENCE_MAX = 100
+export const CASH_NOTE_MAX = 500
 
 /** Hỏi lại khi khách đang quét mã (backend đối soát với PayOS mỗi lần đọc) */
 export const ONLINE_POLL_MS = 4_000
-/** Hỏi lại khi chờ xác nhận tiền mặt mà chưa gửi phiếu thu */
+/** Hỏi lại khi chờ xác nhận tiền mặt (khách có thể đổi cách trả, kỹ thuật viên xác nhận ở máy khác) */
 export const CASH_POLL_MS = 60_000
-/** Hỏi lại khi phiếu thu đang chờ kinh doanh */
-export const RECEIPT_SUBMITTED_POLL_MS = 15_000
 /** Bị giới hạn số lần (429) mà backend không gửi Retry-After */
 export const RATE_LIMIT_BACKOFF_MS = 60_000
-
-type View = Pick<InstallmentPaymentView, 'paymentState' | 'current' | 'currentCashReceipt' | 'cashReceipts'>
 
 // ---------- Mở / huỷ / đã trả ----------
 
@@ -74,71 +70,58 @@ export function formatCountdown(seconds: number) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
 }
 
-// ---------- Phiếu thu tiền mặt ----------
+// ---------- Tiền mặt ----------
 
-/** Máy chủ đã có phiếu thu: đường của kỹ thuật viên luôn trả `cashReceipts` là mảng (rỗng khi chưa gửi) */
-export const receiptsSupported = (view: Pick<InstallmentPaymentView, 'cashReceipts'> | null | undefined) =>
-  Array.isArray(view?.cashReceipts)
+type CashView = Pick<InstallmentPaymentView, 'paymentState' | 'current' | 'currentCashReceipt' | 'cashReceipts'>
 
-/** Phiếu thu của lần thanh toán đang mở (bỏ phiếu của lần khác nếu có) */
-export function currentReceipt(view: View | null | undefined): CashReceiptView | null {
+/** Phiếu thu cũ của lần trả đang mở (bỏ phiếu của lần khác nếu có) */
+export function currentReceipt(view: CashView | null | undefined): CashReceiptView | null {
   const receipt = view?.currentCashReceipt ?? null
   if (!receipt) return null
   const attemptId = view?.current?.paymentAttemptId
   return attemptId && receipt.paymentAttemptId !== attemptId ? null : receipt
 }
 
-/** Phiếu thu đang chờ kinh doanh: không bỏ chọn tiền mặt được (backend 409 PAYMENT_CASH_RECEIPT_UNDER_REVIEW) */
-export const cashReceiptUnderReview = (view: View | null | undefined) =>
-  view?.paymentState === 'AWAITING_CASH_CONFIRMATION' && currentReceipt(view)?.status === 'SUBMITTED'
+/**
+ * Phiếu thu gửi trước Business V4 còn mở (SUBMITTED): khách đã báo trả. Trong lúc đó không huỷ / đổi sang PayOS được (backend 409
+ * PAYMENT_CASH_RECEIPT_UNDER_REVIEW); kỹ thuật viên xác nhận đã nhận tiền thì phiếu được đóng
+ */
+export const legacyOpenReceipt = (view: CashView | null | undefined) => {
+  const receipt = currentReceipt(view)
+  return view?.paymentState === 'AWAITING_CASH_CONFIRMATION' && receipt?.status === 'SUBMITTED' ? receipt : null
+}
 
-/** Khoản đã trả bằng phiếu thu kỹ thuật viên gửi và kinh doanh đã xác nhận */
-export function acceptedReceipt(view: View | null | undefined) {
+export const cashReceiptUnderReview = (view: CashView | null | undefined) => legacyOpenReceipt(view) !== null
+
+/** Khoản đã trả bằng phiếu thu cũ kinh doanh đã xác nhận (trước V4) */
+export function acceptedReceipt(view: CashView | null | undefined) {
   const receipt = currentReceipt(view)
   return view?.paymentState === 'PAID' && receipt?.status === 'ACCEPTED' ? receipt : null
 }
 
-/**
- * Bước của kỹ thuật viên trên khoản đang chờ tiền mặt: `unsupported` máy chủ chưa có phiếu thu; `capture` chưa gửi; `submitted`
- * đã gửi, chờ kinh doanh; `rejected` bị yêu cầu bổ sung; `accepted` đã xác nhận; `none` không ở bước tiền mặt
- */
-export type ReceiptStep = 'unsupported' | 'capture' | 'submitted' | 'rejected' | 'accepted' | 'none'
+const OPEN_ATTEMPT = ['PENDING', 'PROCESSING']
 
-export function technicianReceiptStep(view: View | null | undefined): ReceiptStep {
-  if (!view) return 'none'
-  if (view.paymentState === 'PAID') return acceptedReceipt(view) ? 'accepted' : 'none'
-  if (view.paymentState !== 'AWAITING_CASH_CONFIRMATION' || !view.current) return 'none'
-  if (!receiptsSupported(view)) return 'unsupported'
-  const receipt = currentReceipt(view)
-  if (receipt?.status === 'SUBMITTED') return 'submitted'
-  if (receipt?.status === 'REJECTED') return 'rejected'
-  if (receipt?.status === 'ACCEPTED') return 'accepted'
-  return 'capture'
-}
+/** Xác nhận đã nhận tiền mặt được: khoản đang chờ tiền mặt và lần trả tiền mặt còn mở */
+export const canConfirmCash = (
+  view: { paymentState: string; current: { method: string; status: string } | null } | null | undefined,
+) =>
+  view?.paymentState === 'AWAITING_CASH_CONFIRMATION' &&
+  view.current?.method === 'CASH' &&
+  OPEN_ATTEMPT.includes(view.current.status)
 
-/** Gửi (lại) phiếu thu được: chưa có phiếu đang chờ, chưa trả */
-export const canSubmitReceipt = (view: View | null | undefined) => {
-  const step = technicianReceiptStep(view)
-  return step === 'capture' || step === 'rejected'
-}
-
-/** Mọi phiếu đã gửi, mới nhất trước */
+/** Mọi phiếu thu cũ, mới nhất trước (chỉ để xem) */
 export const receiptHistory = (view: Pick<InstallmentPaymentView, 'cashReceipts'> | null | undefined) =>
   [...(view?.cashReceipts ?? [])].sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt))
 
 // ---------- Nhịp hỏi lại ----------
 
-/** QR đang chờ: 4 giây; phiếu thu đang chờ: 15 giây; bị yêu cầu bổ sung: thôi hỏi; chờ tiền mặt chưa gửi phiếu: 1 phút */
-export function installmentPollMs(view: View | null | undefined): number | false {
-  if (!view) return false
-  if (view.paymentState === 'ONLINE_IN_PROGRESS') return ONLINE_POLL_MS
-  if (view.paymentState !== 'AWAITING_CASH_CONFIRMATION') return false
-  if (receiptsSupported(view)) {
-    const status = currentReceipt(view)?.status
-    if (status === 'SUBMITTED') return RECEIPT_SUBMITTED_POLL_MS
-    if (status === 'REJECTED') return false
-  }
-  return CASH_POLL_MS
+/** QR đang chờ: 4 giây; chờ tiền mặt: 1 phút; còn lại thôi hỏi */
+export function installmentPollMs(
+  view: Pick<InstallmentPaymentView, 'paymentState'> | null | undefined,
+): number | false {
+  if (view?.paymentState === 'ONLINE_IN_PROGRESS') return ONLINE_POLL_MS
+  if (view?.paymentState === 'AWAITING_CASH_CONFIRMATION') return CASH_POLL_MS
+  return false
 }
 
 /** Bị giới hạn số lần thì chờ theo Retry-After (ít nhất 60 giây) để không dồn thêm lệnh */
@@ -152,18 +135,7 @@ export function pollWithBackoff(base: number | false, error: unknown) {
   return Math.max(base, (e.retryAfter ?? 0) * 1000, RATE_LIMIT_BACKOFF_MS)
 }
 
-// ---------- Form gửi phiếu thu ----------
-
-export type ReceiptForm = {
-  receiptNumber: string
-  note: string
-  /** HH:mm hôm nay (giờ Việt Nam); rỗng là "lúc gửi" */
-  collectedTime: string
-  hasEvidence: boolean
-}
-
-export type ReceiptField = 'receiptNumber' | 'evidence' | 'collectedAt' | 'note'
-export type ReceiptErrors = Partial<Record<ReceiptField, string>>
+// ---------- Giờ gõ tay (lịch thi công dùng chung) ----------
 
 /** "9:5", "09.05", "0905" → "09:05"; không đọc được thì null */
 export function normalizeTime(text: string) {
@@ -176,124 +148,112 @@ export function normalizeTime(text: string) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
-/** Giờ thu dạng ISO giờ Việt Nam để gửi; null khi bỏ trống (backend lấy giờ gửi) */
-export function collectedAtValue(collectedTime: string, today: string) {
-  const time = normalizeTime(collectedTime)
-  return time ? `${today}T${time}:00+07:00` : null
-}
+// ---------- Xác nhận đã nhận tiền mặt ----------
 
-/**
- * Lỗi của form trước khi tải ảnh: số phiếu 1–100 ký tự, ghi chú ≤ 500, có ảnh, giờ thu (nếu ghi) đúng dạng, không sau giờ hiện tại
- * quá 5 phút và không trước lúc chọn tiền mặt (`cashChosenAt`)
- */
-export function receiptFormErrors(
-  form: ReceiptForm,
-  { now, today, cashChosenAt }: { now: number; today: string; cashChosenAt: string | null | undefined },
-): ReceiptErrors {
-  const errors: ReceiptErrors = {}
-  const number = form.receiptNumber.trim()
-  if (!number) errors.receiptNumber = 'Ghi số in trên phiếu thu.'
-  else if (number.length > RECEIPT_NUMBER_MAX) errors.receiptNumber = `Số phiếu thu tối đa ${RECEIPT_NUMBER_MAX} ký tự.`
-  if (!form.hasEvidence) errors.evidence = 'Chụp hoặc chọn ảnh phiếu thu.'
-  if (form.note.trim().length > RECEIPT_NOTE_MAX) errors.note = `Ghi chú tối đa ${RECEIPT_NOTE_MAX} ký tự.`
-  if (form.collectedTime.trim()) {
-    const value = collectedAtValue(form.collectedTime, today)
-    if (!value) errors.collectedAt = 'Ghi giờ dạng 14:30, hoặc bỏ trống.'
-    else {
-      const at = Date.parse(value)
-      if (at > now + COLLECTED_AT_SKEW_MS) errors.collectedAt = 'Thời điểm thu tiền không được sau giờ hiện tại.'
-      else if (cashChosenAt && at < Date.parse(cashChosenAt) - 60_000)
-        errors.collectedAt = 'Thời điểm thu tiền không được trước lúc chọn trả tiền mặt.'
-    }
-  }
+export type CashForm = { reference: string; note: string }
+export type CashField = 'amount' | 'paymentReference' | 'note'
+export type CashErrors = Partial<Record<CashField, string>>
+
+/** Mã tham chiếu và ghi chú đều không bắt buộc; chỉ kiểm độ dài */
+export function cashFormErrors(form: CashForm): CashErrors {
+  const errors: CashErrors = {}
+  if (form.reference.trim().length > CASH_REFERENCE_MAX)
+    errors.paymentReference = `Mã tham chiếu tối đa ${CASH_REFERENCE_MAX} ký tự.`
+  if (form.note.trim().length > CASH_NOTE_MAX) errors.note = `Ghi chú tối đa ${CASH_NOTE_MAX} ký tự.`
   return errors
 }
 
-// ---------- Lỗi khi gửi phiếu thu ----------
+/** Số tiền luôn là số phải thu backend trả (không cho sửa); ô trống thì không gửi */
+export function cashConfirmBody(paymentAttemptId: string, amount: number, form: CashForm): CashConfirmRequest {
+  const reference = form.reference.trim()
+  const note = form.note.trim()
+  return {
+    paymentAttemptId,
+    amount,
+    ...(reference ? { paymentReference: reference } : {}),
+    ...(note ? { note } : {}),
+  }
+}
 
 type ErrorLike = {
   status?: number
   code?: string | null
   fieldErrors?: Record<string, string | string[]> | null
+  details?: unknown
   retryAfter?: number | null
 }
 
 const asError = (error: unknown): ErrorLike => (typeof error === 'object' && error !== null ? (error as ErrorLike) : {})
-const firstMessage = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)
+const firstMessage = (value: unknown) =>
+  typeof value === 'string' ? value : Array.isArray(value) && typeof value[0] === 'string' ? value[0] : undefined
 
-/** Tệp đã đăng ký mà không dùng được nữa: lần gửi sau tải lại đúng ảnh đã chọn */
-const REUPLOAD_CODES = new Set([
-  'FILE_NOT_FOUND',
-  'FILE_NOT_VERIFIED',
-  'FILE_WRONG_PURPOSE',
-  'FILE_OBJECT_MISSING',
-  'FILE_CONTENT_CHANGED',
-])
-
-/** Khoản đã đổi trạng thái: tải lại, đóng hộp gửi */
-const RELOAD_CLOSE_CODES = new Set([
-  'PAYMENT_CASH_RECEIPT_ALREADY_SUBMITTED',
+/** Khoản đã đổi so với màn đang mở: tải lại, không gửi lại lệnh cũ */
+const RELOAD_CODES = new Set([
   'PAYMENT_CASH_NOT_SELECTED',
   'PAYMENT_ALREADY_PAID',
-  'CONTRACT_INSTALLMENT_ALREADY_PAID',
   'PAYMENT_CASH_RECEIPT_CONTEXT_MISMATCH',
-  'CONTRACT_INSTALLMENT_NOT_PAYABLE',
+  'PAYMENT_CASH_AMOUNT_MISMATCH',
+  'PAYMENT_CASH_ITEM_NOT_PAYABLE',
   'PAYMENT_ATTEMPT_NOT_FOUND',
+  'CONTRACT_INSTALLMENT_ALREADY_PAID',
+  'CONTRACT_INSTALLMENT_NOT_PAYABLE',
 ])
 
-const RECEIPT_FIELDS: Record<string, ReceiptField> = {
-  receiptNumber: 'receiptNumber',
-  evidenceFileId: 'evidence',
-  collectedAt: 'collectedAt',
-  note: 'note',
-}
+const CASH_FIELDS: CashField[] = ['amount', 'paymentReference', 'note']
 
-export type SubmitFailure =
-  /** Lỗi từng ô (VALIDATION_FAILED, số phiếu trùng) */
-  | { action: 'fields'; fields: ReceiptErrors }
-  /** Ảnh không dùng được cho phiếu này: bỏ ảnh, chụp ảnh khác */
-  | { action: 'replace-evidence' }
-  /** Tệp đã đăng ký hỏng / mất: giữ ảnh, lần gửi sau tải lại */
-  | { action: 'reupload' }
-  /** Lần trả tiền mặt đã đổi: tải lại khoản, giữ ảnh đã tải */
-  | { action: 'reload-retry' }
-  /** Khoản đã đổi trạng thái: tải lại, đóng hộp */
-  | { action: 'reload-close' }
-  /** Mất mạng, quá giờ, lỗi hệ thống: chưa biết đã gửi chưa, đọc lại khoản trước khi gửi lại */
+export type ConfirmFailure =
+  /** Lỗi từng ô (VALIDATION_FAILED, mã tham chiếu đã dùng) */
+  | { action: 'fields'; fields: CashErrors }
+  /** Khoản đã đổi (huỷ, hết hạn, người khác đã xác nhận, số tiền đổi): tải lại */
+  | { action: 'reload' }
+  /** Mất mạng, quá giờ, lỗi máy chủ: chưa biết đã ghi chưa, đọc lại khoản trước khi bấm lại */
   | { action: 'ambiguous' }
   | { action: 'rate-limited'; seconds: number }
   | { action: 'unavailable' }
-  | { action: 'support' }
-  | { action: 'forbidden' }
+  /** 404: không phụ trách khoản này */
   | { action: 'gone' }
+  | { action: 'forbidden' }
+  /** 410: ứng dụng đang gọi đường cũ */
+  | { action: 'retired' }
   | { action: 'message' }
 
-export function submitFailure(error: unknown): SubmitFailure {
+export function confirmFailure(error: unknown): ConfirmFailure {
   const e = asError(error)
   const code = e.code ?? null
   const status = e.status ?? 0
   if (status === 429) return { action: 'rate-limited', seconds: e.retryAfter ?? 60 }
-  if (code === 'SCHEMA_NOT_READY' || code === 'FEATURE_PENDING_MIGRATION') return { action: 'unavailable' }
-  if (code === 'VALIDATION_FAILED') {
-    const fields: ReceiptErrors = {}
-    for (const [key, message] of Object.entries(e.fieldErrors ?? {})) {
-      const field = RECEIPT_FIELDS[key]
-      const text = firstMessage(message)
-      if (field && text && !fields[field]) fields[field] = text
-    }
-    if (e.fieldErrors?.paymentAttemptId && Object.keys(fields).length === 0) return { action: 'reload-retry' }
-    return { action: 'fields', fields }
-  }
+  if (code === 'ENDPOINT_RETIRED' || status === 410) return { action: 'retired' }
+  if (code === 'SCHEMA_NOT_READY' || code === 'FEATURE_PENDING_MIGRATION' || status === 503)
+    return { action: 'unavailable' }
   if (code === 'PAYMENT_CASH_RECEIPT_DUPLICATE')
-    return { action: 'fields', fields: { receiptNumber: 'Số phiếu thu này đã dùng cho một lần thanh toán khác.' } }
-  if (code === 'PAYMENT_CASH_RECEIPT_EVIDENCE_REUSED' || code === 'FILE_NOT_OWNED')
-    return { action: 'replace-evidence' }
-  if (code && REUPLOAD_CODES.has(code)) return { action: 'reupload' }
-  if (code === 'PAYMENT_CASH_RECEIPT_ATTEMPT_MISMATCH') return { action: 'reload-retry' }
-  if (code && RELOAD_CLOSE_CODES.has(code)) return { action: 'reload-close' }
-  if (code === 'PAYMENT_CASH_AMOUNT_MISMATCH') return { action: 'support' }
+    return { action: 'fields', fields: { paymentReference: 'Mã tham chiếu này đã dùng. Đổi mã khác hoặc để trống.' } }
+  if (code === 'VALIDATION_FAILED' || status === 400) {
+    // Lỗi từng ô có thể ở `fieldErrors` hoặc `details`
+    const sources = [e.fieldErrors ?? {}, (e.details && typeof e.details === 'object' ? e.details : {}) as object]
+    const fields: CashErrors = {}
+    for (const source of sources)
+      for (const [key, value] of Object.entries(source)) {
+        const field = CASH_FIELDS.find((f) => f.toLowerCase() === key.toLowerCase())
+        const text = firstMessage(value)
+        if (field && text && !fields[field]) fields[field] = text
+      }
+    const attemptChanged = sources.some((source) =>
+      Object.keys(source).some((k) => k.toLowerCase() === 'paymentattemptid'),
+    )
+    if (attemptChanged || fields.amount) return { action: 'reload' }
+    if (Object.keys(fields).length > 0) return { action: 'fields', fields }
+    return { action: 'message' }
+  }
+  if (code && RELOAD_CODES.has(code)) return { action: 'reload' }
   if (status === 403) return { action: 'forbidden' }
   if (status === 404) return { action: 'gone' }
   if (status === 0 || status === 408 || status >= 500) return { action: 'ambiguous' }
   return { action: 'message' }
+}
+
+/** Số tiền backend mong đợi khi báo PAYMENT_CASH_AMOUNT_MISMATCH (`details.expected`) */
+export function expectedAmount(error: unknown): number | null {
+  const details = asError(error).details as { expected?: unknown } | null | undefined
+  const value = details && typeof details === 'object' ? Number(details.expected) : NaN
+  return Number.isFinite(value) ? value : null
 }

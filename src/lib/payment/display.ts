@@ -2,16 +2,21 @@ import type { InstallmentAllocation, InstallmentPaymentView } from '@/lib/api/ty
 import { ApiError, messageForCode } from '../api/errors.ts'
 import { formatMoment, formatMoney } from '../format.ts'
 import type { Tone } from '../status.ts'
-import { acceptedReceipt, isVerifiedInstallmentPaid, technicianReceiptStep, type SubmitFailure } from './rules.ts'
+import {
+  acceptedReceipt,
+  expectedAmount,
+  isVerifiedInstallmentPaid,
+  legacyOpenReceipt,
+  type ConfirmFailure,
+} from './rules.ts'
 
-// Nhãn và câu của phần thu khoản 30% / 70% trên máy kỹ thuật viên. Port từ common/paymentPlan.ts, paymentPlanDisplay.ts và
-// cashReceiptDisplay.ts của web. Chỉ import tương đối để chạy được bằng node --test
+// Nhãn và câu của phần thu từng khoản 30% / 70% và xác nhận tiền mặt. Chỉ import tương đối để chạy được bằng node --test
 
 const STATES: Record<string, { label: string; tone: Tone }> = {
   NOT_PAYABLE: { label: 'Chưa trả được', tone: 'neutral' },
   AWAITING_PAYMENT: { label: 'Chờ thanh toán', tone: 'danger' },
-  ONLINE_IN_PROGRESS: { label: 'Đang chờ khách quét mã', tone: 'info' },
-  AWAITING_CASH_CONFIRMATION: { label: 'Chờ kinh doanh xác nhận tiền mặt', tone: 'info' },
+  ONLINE_IN_PROGRESS: { label: 'Đang chờ trả qua PayOS', tone: 'info' },
+  AWAITING_CASH_CONFIRMATION: { label: 'Chờ xác nhận tiền mặt', tone: 'info' },
   PAID: { label: 'Đã trả', tone: 'success' },
 }
 
@@ -35,11 +40,11 @@ const ATTEMPT_STATUSES: Record<string, string> = {
 export const attemptStatusLabel = (status: string) => ATTEMPT_STATUSES[status] ?? status
 export const attemptMethodLabel = (method: string) => (method === 'CASH' ? 'Tiền mặt' : 'Mã QR PayOS')
 
-/** Nhãn phiếu thu cho kỹ thuật viên */
+/** Nhãn phiếu thu cũ (trước Business V4), chỉ để xem */
 export function receiptStatusLabel(status: string | null | undefined) {
-  if (status === 'SUBMITTED') return 'Đã gửi phiếu thu, chờ kinh doanh xác nhận'
+  if (status === 'SUBMITTED') return 'Phiếu thu gửi từ trước, chưa đóng'
   if (status === 'ACCEPTED') return 'Kinh doanh đã xác nhận phiếu thu'
-  if (status === 'REJECTED') return 'Kinh doanh yêu cầu bổ sung'
+  if (status === 'REJECTED') return 'Phiếu thu đã bị trả lại'
   if (status === 'WITHDRAWN') return 'Đã đóng'
   return status ?? '—'
 }
@@ -55,13 +60,14 @@ export function allocationText(allocation: InstallmentAllocation | null | undefi
   return `Gồm ${parts.join(', ')}.`
 }
 
-/** Đã nhận tiền thế nào: PayOS hay phiếu thu kinh doanh đã xác nhận */
+/** Đã nhận tiền thế nào: PayOS, kỹ thuật viên xác nhận tiền mặt (V4), hay phiếu thu cũ kinh doanh đã xác nhận */
 export function paidText(view: InstallmentPaymentView) {
   const receipt = acceptedReceipt(view)
+  const reference = view.current?.providerReference
   const how = receipt
     ? `Kinh doanh đã xác nhận phiếu thu ${receipt.receiptNumber}`
     : view.current?.method === 'CASH'
-      ? 'Kinh doanh đã xác nhận tiền mặt'
+      ? `Đã xác nhận nhận tiền mặt${reference ? `, mã tham chiếu ${reference}` : ''}`
       : 'PayOS đã xác nhận'
   return `${how}${view.paidAt ? ` lúc ${formatMoment(view.paidAt)}` : ''}${view.paidLate ? '. Trả sau hạn.' : '.'}`
 }
@@ -78,55 +84,41 @@ export function paymentErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Đã xảy ra lỗi. Vui lòng thử lại.'
 }
 
-const UNAVAILABLE =
-  'Hệ thống đang cập nhật nên tạm thời chưa dùng được phiếu thu. Giữ phiếu thu giấy, thử lại sau ít phút.'
+/** Mã tra cứu của lỗi máy chủ để báo hỗ trợ (không chứa dữ liệu của khách) */
+const traceText = (error: unknown) =>
+  error instanceof ApiError && error.traceId ? ` Mã tra cứu: ${error.traceId}.` : ''
 
-/** Câu báo khi gửi phiếu thu lỗi; lỗi từng ô hiện cạnh ô, câu chung chỉ nhắc kiểm tra */
-export function submitErrorText(error: unknown, failure: SubmitFailure) {
+/** Câu báo khi xác nhận tiền mặt lỗi; lỗi từng ô hiện cạnh ô, câu chung chỉ nhắc kiểm tra */
+export function confirmErrorText(error: unknown, failure: ConfirmFailure) {
   const code = error instanceof ApiError ? error.code : null
   switch (failure.action) {
     case 'fields':
       return 'Kiểm tra lại các ô được đánh dấu.'
-    case 'replace-evidence':
-      return code === 'FILE_NOT_OWNED'
-        ? 'Ảnh này do tài khoản khác tải lên nên không dùng được. Chụp lại phiếu thu.'
-        : ((code && messageForCode(code)) ?? 'Ảnh này không dùng được cho khoản này. Chụp ảnh khác.')
-    case 'reupload':
-      return 'Ảnh đã tải lên không còn dùng được. Bấm gửi lại để tải ảnh lên lần nữa.'
-    case 'reload-retry':
-    case 'reload-close':
+    case 'reload': {
+      const expected = code === 'PAYMENT_CASH_AMOUNT_MISMATCH' ? expectedAmount(error) : null
+      if (expected !== null) return `Số tiền phải đúng ${formatMoney(expected)}. Đã tải lại số phải thu.`
       return (code && messageForCode(code)) ?? 'Khoản này vừa thay đổi. Đã tải lại.'
+    }
     case 'ambiguous':
-      // Lỗi máy chủ (5xx) không phải do mạng: nói rõ để không đổ cho mạng yếu
       return error instanceof ApiError && error.status >= 500
-        ? `Hệ thống báo lỗi khi nhận phiếu thu (lỗi máy chủ ${error.status}, không phải do mạng). Đã tải lại trạng thái; khoản chưa có phiếu đang chờ thì gửi lại, vẫn lỗi thì báo quản trị hệ thống.`
-        : 'Chưa rõ phiếu thu đã tới hệ thống chưa (mất kết nối hoặc mạng chậm). Đã tải lại trạng thái; khoản chưa có phiếu đang chờ thì gửi lại.'
+        ? `Hệ thống báo lỗi khi ghi (lỗi máy chủ ${error.status}, không phải do mạng). Đã tải lại trạng thái; khoản còn chờ thì bấm xác nhận lại.${traceText(error)}`
+        : 'Chưa rõ lệnh xác nhận đã tới hệ thống chưa (mất kết nối hoặc mạng chậm). Đã tải lại trạng thái; khoản còn chờ thì bấm xác nhận lại.'
     case 'rate-limited':
       return rateLimited(failure.seconds)
     case 'unavailable':
-      return UNAVAILABLE
-    case 'support':
-      return 'Số tiền phải thu của khoản này đã đổi so với lúc chọn tiền mặt nên chưa gửi được phiếu thu. Báo quản lý hoặc bộ phận hỗ trợ.'
-    case 'forbidden':
-      return 'Tài khoản của bạn không được gửi phiếu thu cho khoản này.'
+      return 'Hệ thống đang cập nhật nên tạm thời chưa xác nhận được. Giữ tiền đã nhận, thử lại sau ít phút.'
     case 'gone':
-      return (code && messageForCode(code)) ?? 'Không tìm thấy khoản này, hoặc bạn không còn phụ trách hợp đồng.'
+      return 'Không tìm thấy khoản này, hoặc bạn không phải kỹ thuật viên được giao thu khoản này.'
+    case 'forbidden':
+      return 'Tài khoản của bạn không được xác nhận tiền mặt cho khoản này.'
+    case 'retired':
+      return messageForCode('ENDPOINT_RETIRED')!
     default:
-      return paymentErrorMessage(error)
+      return `${paymentErrorMessage(error)}${traceText(error)}`
   }
 }
 
-/** Câu báo khi tải ảnh phiếu thu lên lỗi */
-export function uploadErrorText(error: unknown) {
-  if (!(error instanceof ApiError)) return 'Chưa tải được ảnh phiếu thu lên. Thử lại.'
-  if (error.status === 429) return rateLimited(error.retryAfter ?? 60)
-  if (error.code === 'SCHEMA_NOT_READY' || error.code === 'FEATURE_PENDING_MIGRATION') return UNAVAILABLE
-  if (error.code === 'FILE_UPLOAD_NOT_ALLOWED')
-    return 'Tài khoản của bạn chưa được tải ảnh phiếu thu lên. Báo kinh doanh xác nhận tiền mặt trực tiếp.'
-  return error.message
-}
-
-/** Bước "Thu 30%" trong các bước tại công trình: câu tình trạng và đã xong chưa */
+/** Bước thu một khoản trong các bước tại công trình: câu tình trạng và đã xong chưa */
 export function depositStepText(view: InstallmentPaymentView): { detail: string; done: boolean } {
   const amount = formatMoney(view.amount)
   if (isVerifiedInstallmentPaid(view)) return { detail: `Đã nhận ${amount}. ${paidText(view)}`, done: true }
@@ -134,16 +126,21 @@ export function depositStepText(view: InstallmentPaymentView): { detail: string;
     case 'AWAITING_PAYMENT':
       return { detail: `Thu ${amount} bằng mã QR hoặc tiền mặt.`, done: false }
     case 'ONLINE_IN_PROGRESS':
-      return { detail: `Đang chờ khách quét mã QR ${amount}.`, done: false }
-    case 'AWAITING_CASH_CONFIRMATION': {
-      const step = technicianReceiptStep(view)
-      if (step === 'submitted') return { detail: 'Đã gửi phiếu thu, chờ kinh doanh xác nhận.', done: false }
-      if (step === 'rejected') return { detail: 'Kinh doanh yêu cầu bổ sung phiếu thu.', done: false }
-      if (step === 'capture')
-        return { detail: `Khách trả tiền mặt ${amount}. Chụp phiếu thu gửi kinh doanh.`, done: false }
-      return { detail: 'Chờ kinh doanh xác nhận tiền mặt.', done: false }
-    }
+      return { detail: `Đang chờ khách trả ${amount} qua PayOS.`, done: false }
+    case 'AWAITING_CASH_CONFIRMATION':
+      return legacyOpenReceipt(view)
+        ? {
+            detail: `Khách đã báo trả tiền mặt (phiếu thu ${legacyOpenReceipt(view)!.receiptNumber}). Nhận đủ tiền rồi xác nhận.`,
+            done: false,
+          }
+        : { detail: `Khách trả tiền mặt ${amount}. Nhận đủ tiền rồi xác nhận đã nhận tiền mặt.`, done: false }
     default:
-      return { detail: 'Khoản này chưa trả được lúc này.', done: false }
+      return {
+        detail:
+          view.kind === 'BALANCE'
+            ? 'Khoản 70% mở khi khách nghiệm thu công trình.'
+            : 'Thu được khi khách và Smart Solar đã ký hợp đồng.',
+        done: false,
+      }
   }
 }

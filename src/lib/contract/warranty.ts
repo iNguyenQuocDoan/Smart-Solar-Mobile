@@ -57,3 +57,40 @@ export function scheduleState(schedule: Pick<ContractWarrantyScheduleView, 'stat
     }
   return { text: 'Hợp đồng chưa ghi cam kết bảo hành theo từng thiết bị.', tone: 'neutral' }
 }
+
+// Thứ tự nhóm trong lịch bảo hành: thiết bị của hãng trước, rồi phần thi công, phần sửa; loại khác theo thứ tự backend trả
+const CATEGORY_ORDER = [
+  'MANUFACTURER',
+  'WARRANTY_EXTENSION',
+  'INSTALLATION_WORKMANSHIP',
+  'REPAIR_WORKMANSHIP',
+  'DISASTER_PROTECTION',
+]
+
+export type WarrantyGroup<T> = { category: string; label: string; items: T[] }
+
+/** Gom các dòng theo loại bảo hành, giữ thứ tự dòng trong từng nhóm */
+export function warrantyGroups<T extends Pick<ContractWarrantyItemView, 'category'>>(items: T[]): WarrantyGroup<T>[] {
+  const groups = new Map<string, T[]>()
+  for (const item of items) {
+    const list = groups.get(item.category)
+    if (list) list.push(item)
+    else groups.set(item.category, [item])
+  }
+  const rank = (category: string) => {
+    const i = CATEGORY_ORDER.indexOf(category)
+    return i === -1 ? CATEGORY_ORDER.length : i
+  }
+  return [...groups.entries()]
+    .map(([category, list], index) => ({ category, list, index }))
+    .sort((a, b) => rank(a.category) - rank(b.category) || a.index - b.index)
+    .map(({ category, list }) => ({ category, label: warrantyTypeLabel(category), items: list }))
+}
+
+/** "BH-INV v3"; chưa có chính sách thì null */
+export const policyText = (item: Pick<ContractWarrantyItemView, 'policyKey' | 'policyVersion'>) =>
+  item.policyKey ? `${item.policyKey}${item.policyVersion != null ? ` v${item.policyVersion}` : ''}` : null
+
+/** "E01 Mất kết nối, E02 Quá nhiệt"; rỗng thì null */
+export const faultsText = (faults: { code: string; name: string }[] | null | undefined) =>
+  faults?.length ? faults.map((f) => (f.code ? `${f.code} ${f.name}` : f.name)).join(', ') : null
