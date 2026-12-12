@@ -26,11 +26,12 @@ import {
   finalizeErrorText,
   reviewStatus,
   reviewStepText,
-  SUPPLEMENT_KEY_MAX,
   SUPPLEMENT_MAX,
   SUPPLEMENT_VALUE_MAX,
+  SUPPLEMENT_PRESETS,
   supplementBody,
   supplementChanged,
+  supplementDefault,
   supplementError,
   supplementRows,
   type SupplementRow,
@@ -39,7 +40,7 @@ import { techBlockerText, techSigningState } from '@/lib/contract/signing'
 import { formatMoment } from '@/lib/format'
 import { useAppTheme } from '@/theme/theme'
 
-// Bước 3 tại công trình (Business V4): kiểm hợp đồng vừa lập, bổ sung thông tin còn thiếu rồi "Hoàn tất để ký". Khách nhận thông báo
+// Bước 3 tại công trình (Business V4): kiểm hợp đồng vừa lập, bổ sung thông tin còn thiếu rồi "Gửi cho khách". Khách nhận thông báo
 // và ký trong app của khách, sau đó quản lý ký xác nhận (hoặc từ chối kèm lý do: sửa rồi hoàn tất lại). Khoản 30% chỉ thu khi hai bên
 // đã ký. Nút chỉ hiện theo `allowedActions` của backend; bản trên máy chủ đổi thì tải lại, không gửi lại lệnh cũ
 
@@ -144,25 +145,26 @@ function Review({
 
   function askSave() {
     if (view.review.status !== 'PENDING_REVIEW') return saveSupplement()
-    Alert.alert('Đổi hợp đồng đã hoàn tất?', 'Lưu thay đổi thì phải bấm Hoàn tất để ký lại; khách đọc và ký bản mới.', [
-      { text: 'Đóng', style: 'cancel' },
-      { text: 'Lưu thay đổi', onPress: saveSupplement },
-    ])
+    Alert.alert(
+      'Đổi hợp đồng đã hoàn tất?',
+      'Lưu thay đổi thì phải bấm Gửi cho khách để khách ký lại; khách đọc và ký bản mới.',
+      [
+        { text: 'Đóng', style: 'cancel' },
+        { text: 'Lưu thay đổi', onPress: saveSupplement },
+      ],
+    )
   }
 
   function askSubmit() {
     Alert.alert(
-      'Hoàn tất để ký?',
+      'Gửi hợp đồng cho khách?',
       `Hợp đồng ${view.contractNumber}, bản ${view.revision}. Khách nhận thông báo mời đọc và ký trong app của khách.`,
       [
         { text: 'Đóng', style: 'cancel' },
         {
-          text: 'Hoàn tất để ký',
+          text: 'Gửi cho khách',
           onPress: () =>
-            void run(
-              () => submit.mutateAsync(view.revision),
-              'Đã hoàn tất. Khách ký trong app của khách, sau đó quản lý Smart Solar ký xác nhận.',
-            ),
+            void run(() => submit.mutateAsync(view.revision), 'Đã gửi hợp đồng cho khách. Đang chờ khách ký.'),
         },
       ],
     )
@@ -193,7 +195,7 @@ function Review({
         ) : null}
         {view.review.status === 'RETURNED' ? (
           <Callout tone="danger" title="Quản lý từ chối hợp đồng">
-            {`${view.review.reason ?? 'Không ghi lý do.'}\nSửa theo lý do rồi bấm Hoàn tất để ký lại; chữ ký cũ của khách đã hết hiệu lực.`}
+            {`${view.review.reason ?? 'Không ghi lý do.'}\nSửa theo lý do rồi bấm Gửi cho khách để khách ký lại; chữ ký cũ của khách đã hết hiệu lực.`}
           </Callout>
         ) : null}
         {view.warrantySchedule.missingPolicyLines.length > 0 ? (
@@ -225,7 +227,7 @@ function Review({
           <SectionTitle detail="Chỉ ghi phần hợp đồng còn thiếu. Giá, số lượng, bảo hành không ghi ở đây.">
             Thông tin bổ sung
           </SectionTitle>
-          <SupplementEditor rows={rows} disabled={busy} onChange={setDraft} />
+          <SupplementEditor rows={rows} customer={view.customer} disabled={busy} onChange={setDraft} />
           {changed ? (
             <Button
               label="Lưu thông tin"
@@ -244,7 +246,7 @@ function Review({
       {canSubmit ? (
         <View style={styles.stack}>
           <Button
-            label="Hoàn tất để ký"
+            label="Gửi cho khách"
             icon="checkmark-done-outline"
             loading={submit.isPending}
             disabled={busy || changed}
@@ -259,24 +261,23 @@ function Review({
   )
 }
 
-// Ba mục hay thiếu; mục khác gõ tên. Bản PDF in nguyên tên mục
-const PRESETS = ['identityDocument', 'representative', 'siteAccess']
+// Chỉ thêm các mục gợi ý; mục khác đã có từ trước vẫn sửa / bỏ được. Bản PDF in nguyên tên mục
 
 function SupplementEditor({
   rows,
+  customer,
   disabled,
   onChange,
 }: {
   rows: SupplementRow[]
+  customer: unknown
   disabled: boolean
   onChange: (rows: SupplementRow[]) => void
 }) {
-  const [name, setName] = useState('')
-  const left = PRESETS.filter((key) => !rows.some((r) => r.key === key))
+  const left = SUPPLEMENT_PRESETS.filter((key) => !rows.some((r) => r.key === key))
   const add = (key: string) => {
     if (!key || rows.some((r) => r.key === key)) return
-    onChange([...rows, { key, value: '' }])
-    setName('')
+    onChange([...rows, { key, value: supplementDefault(key, customer) }])
   }
   return (
     <View style={styles.stack}>
@@ -302,36 +303,13 @@ function SupplementEditor({
           />
         </View>
       ))}
-      {rows.length < SUPPLEMENT_MAX ? (
-        <>
-          <Suggestions
-            options={left.map(detailLabel)}
-            value=""
-            disabled={disabled}
-            onPick={(label) => add(left.find((key) => detailLabel(key) === label) ?? '')}
-          />
-          <View style={styles.row}>
-            <View style={styles.flex}>
-              <FormField label="Mục khác" hint="Chữ không dấu, không cách, ví dụ: contactPhone2">
-                <TextBox
-                  label="Tên mục khác"
-                  value={name}
-                  editable={!disabled}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  maxLength={SUPPLEMENT_KEY_MAX}
-                  onChangeText={setName}
-                />
-              </FormField>
-            </View>
-            <IconButton
-              label="Thêm mục"
-              icon="add-circle-outline"
-              disabled={disabled}
-              onPress={() => add(name.trim())}
-            />
-          </View>
-        </>
+      {rows.length < SUPPLEMENT_MAX && left.length > 0 ? (
+        <Suggestions
+          options={left.map(detailLabel)}
+          value=""
+          disabled={disabled}
+          onPick={(label) => add(left.find((key) => detailLabel(key) === label) ?? '')}
+        />
       ) : null}
     </View>
   )

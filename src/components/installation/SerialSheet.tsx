@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, StyleSheet, Text, View } from 'react-native'
+import { Note } from '@/components/form'
 import { BottomSheet } from '@/components/quotation/BottomSheet'
 import { Button, ChoiceGroup, Field, ListRow, QueryState } from '@/components/ui'
 import { useInstallationWrite, useProducts, useTechInstallation } from '@/hooks/queries'
@@ -148,6 +149,8 @@ export function SerialSheet({
   const [serverErrors, setServerErrors] = useState<SerialErrors>({})
   const [message, setMessage] = useState('')
   const [notice, setNotice] = useState('')
+  // Đã ghi xong: danh sách thiết bị cập nhật trước khi hộp đóng, nên serial vừa ghi không được báo đỏ là "đã ghi"
+  const [savedText, setSavedText] = useState('')
   const [busy, setBusy] = useState(false)
   // Bản mới nhất cho các bước gửi chạy nối nhau (state trong một lần bấm chưa kịp cập nhật)
   const draftRef = useRef<SerialDraft>(opened)
@@ -194,8 +197,7 @@ export function SerialSheet({
   const items = contracted?.items ?? null
   const quota = typeQuota(current.assets, items, draft.product.assetType)
   const registered = useMemo(
-    () =>
-      new Set(current.assets.filter((a) => a.serialNumber).map((a) => serialKey(a.manufacturer, a.serialNumber!))),
+    () => new Set(current.assets.filter((a) => a.serialNumber).map((a) => serialKey(a.manufacturer, a.serialNumber!))),
     [current.assets],
   )
   const converting = Boolean(draft.lot) && !draft.lotDone
@@ -208,11 +210,11 @@ export function SerialSheet({
       }),
     [draft, quota.remaining, converting, registered],
   )
-  const errors: SerialErrors = { ...(checked ? check.errors : {}), ...serverErrors }
+  const errors: SerialErrors = savedText ? {} : { ...(checked ? check.errors : {}), ...serverErrors }
   const required = serialRequired(draft.product.assetType)
   const unit = draft.unit || typeWord(draft.product.assetType)
   const units = check.units
-  const inputError = check.errors[inputField(draft.mode)]
+  const inputError = savedText ? undefined : check.errors[inputField(draft.mode)]
   const identityMissing = !draft.product.manufacturer.trim() || !draft.product.model.trim()
   const showIdentity = Boolean(draft.product.productId) && !draft.lot && (identityEdited || identityMissing)
   const step = draft.lot ? lotStep(draft.lot.quantity, units) : null
@@ -239,6 +241,8 @@ export function SerialSheet({
 
   async function finish(text: string) {
     finished.current = true
+    setSavedText(text)
+    setMessage('')
     await clearSerialDraft(view.projectId)
     onDone(text)
   }
@@ -269,7 +273,12 @@ export function SerialSheet({
           : techInstallationService.correctAsset(
               view.projectId,
               lot.assetId,
-              assetCorrectionBody(now!, { quantity: lotChange.quantity, positionCode: now!.positionCode ?? '' }, revision, d.reason),
+              assetCorrectionBody(
+                now!,
+                { quantity: lotChange.quantity, positionCode: now!.positionCode ?? '' },
+                revision,
+                d.reason,
+              ),
             ),
       )
       await markLotDone()
@@ -305,7 +314,9 @@ export function SerialSheet({
           ? techInstallationService.addAssets(view.projectId, request.body.assets, attempt.key)
           : techInstallationService.addSerialBatch(view.projectId, request.body, attempt.key),
       )
-      await finish(d.mode === 'lot' ? `Đã ghi tạm ${count} ${unit} chưa có serial.` : `Đã ghi ${serialPreview(serials)}.`)
+      await finish(
+        d.mode === 'lot' ? `Đã ghi tạm ${count} ${unit} chưa có serial.` : `Đã ghi ${serialPreview(serials)}.`,
+      )
     } catch (e) {
       const failure = registrationFailure(e instanceof ApiError ? e : { message: String(e) }, d.mode)
       if (failure.newKey) setDraft({ ...draftRef.current, attempt: null })
@@ -370,7 +381,8 @@ export function SerialSheet({
       : units
         ? `Ghi ${units} serial`
         : 'Ghi serial'
-  const preview = draft.mode === 'lot' ? (units ? `${units} ${unit}, chưa có serial` : '') : serialPreview(check.serials)
+  const preview =
+    draft.mode === 'lot' ? (units ? `${units} ${unit}, chưa có serial` : '') : serialPreview(check.serials)
 
   return (
     <BottomSheet
@@ -409,7 +421,9 @@ export function SerialSheet({
 
       {draft.product.productId || target.kind !== 'other' ? (
         <View style={styles.summary}>
-          <Text style={[styles.name, { color: theme.text }]}>{draft.label || assetTypeLabel(draft.product.assetType)}</Text>
+          <Text style={[styles.name, { color: theme.text }]}>
+            {draft.label || assetTypeLabel(draft.product.assetType)}
+          </Text>
           {!showIdentity && draft.product.productId ? (
             <Text style={[styles.meta, { color: theme.textMuted }]}>
               Hãng {draft.product.manufacturer}, model {draft.product.model}
@@ -486,6 +500,7 @@ export function SerialSheet({
             }}
           />
           <SerialInputs draft={draft} errors={errors} update={update} />
+          {savedText ? <Note tone="success">{savedText}</Note> : null}
           {preview && !inputError ? (
             <View style={styles.summary} accessibilityLiveRegion="polite">
               <Text style={[styles.preview, { color: theme.text }]}>{preview}</Text>
@@ -591,7 +606,12 @@ function ProductPicker({
   )
 }
 
-const serialInput = { autoCapitalize: 'characters', autoCorrect: false, autoComplete: 'off', spellCheck: false } as const
+const serialInput = {
+  autoCapitalize: 'characters',
+  autoCorrect: false,
+  autoComplete: 'off',
+  spellCheck: false,
+} as const
 
 function SerialInputs({
   draft,

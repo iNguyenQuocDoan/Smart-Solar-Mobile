@@ -24,6 +24,7 @@ import type {
   ServiceRequest,
   CustomerDispatch,
   CustomerNotification,
+  CustomerAcceptanceRequest,
   CustomerProject,
   CustomerProposal,
   CustomerRequest,
@@ -292,6 +293,24 @@ export function useMyProject(id: string) {
     queryFn: () => installationService.getProject(id),
     enabled: Boolean(id),
     placeholderData: () => client.getQueryData<CustomerProject[]>(keys.projects)?.find((p) => p.projectId === id),
+  })
+}
+
+/**
+ * Khách nghiệm thu lượt đang chờ. Backend trả công trình mới; nghiệm thu xong thì hợp đồng (khoản 70%), bảo hành, thông báo đều đổi
+ * nên tải lại mọi dữ liệu của khách
+ */
+export function useDecideAcceptance(id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: CustomerAcceptanceRequest) => installationService.decideAcceptance(id, body),
+    onSuccess: (project) => {
+      client.setQueryData(keys.project(id), project)
+      void client.invalidateQueries({ queryKey: keys.projects })
+      void client.invalidateQueries({ queryKey: keys.warranty(id) })
+      void client.invalidateQueries({ queryKey: keys.notifications })
+      void client.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'customer' })
+    },
   })
 }
 

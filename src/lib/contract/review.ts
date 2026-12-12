@@ -33,13 +33,13 @@ export function reviewStepText(review: Review & { reason: string | null }): { de
   if (review.status === 'PENDING_REVIEW' && review.approvalCurrent)
     return { detail: 'Đã hoàn tất. Khách đọc và ký trong app của khách.', done: true }
   if (review.status === 'PENDING_REVIEW')
-    return { detail: 'Hợp đồng đã đổi sau khi hoàn tất. Bấm Hoàn tất để ký lại.', done: false }
+    return { detail: 'Hợp đồng đã đổi sau khi gửi. Bấm Gửi cho khách để khách ký lại.', done: false }
   if (review.status === 'RETURNED')
     return {
-      detail: `Quản lý từ chối${review.reason ? `: ${review.reason}` : ''}. Sửa rồi bấm Hoàn tất để ký lại; hai bên ký lại bản mới.`,
+      detail: `Quản lý từ chối${review.reason ? `: ${review.reason}` : ''}. Sửa rồi bấm Gửi cho khách; hai bên ký lại bản mới.`,
       done: false,
     }
-  return { detail: 'Kiểm tra hợp đồng, bổ sung thông tin còn thiếu rồi bấm Hoàn tất để ký.', done: false }
+  return { detail: 'Kiểm tra hợp đồng, bổ sung thông tin còn thiếu rồi bấm Gửi cho khách.', done: false }
 }
 
 type ErrorLike = { code?: string | null; details?: unknown }
@@ -56,7 +56,9 @@ export function finalizeErrorText(error: unknown): string | null {
   switch (e.code) {
     case 'CONTRACT_SURVEY_NOT_FEASIBLE': {
       const missing = listOf(details.missingAssessment)
-      return `Biên bản khảo sát chưa đủ để hoàn tất${missing.length ? ` (còn thiếu: ${missing.join(', ')})` : ''}. Bổ sung biên bản khảo sát trước.`
+      return missing.length
+        ? `Biên bản khảo sát còn thiếu đánh giá: ${missing.join(', ')}. Bổ sung biên bản khảo sát trước.`
+        : 'Khảo sát chưa đủ điều kiện lắp đặt nên không hoàn tất được hợp đồng.'
     }
     case 'CONTRACT_WARRANTY_POLICY_MISSING': {
       const lines = listOf(details.missingPolicyLines)
@@ -115,6 +117,19 @@ export function supplementError(rows: SupplementRow[], customer: unknown): strin
   }
   return null
 }
+
+/** Mục gợi ý khi bổ sung hợp đồng */
+export const SUPPLEMENT_PRESETS = ['identityDocument', 'representative'] as const
+
+/** Họ tên khách trong hợp đồng (`customer.customerName`), để điền sẵn người đại diện; trống khi không có */
+export function customerFullName(customer: unknown) {
+  const name = customer && typeof customer === 'object' ? (customer as Record<string, unknown>).customerName : null
+  return typeof name === 'string' ? name.trim() : ''
+}
+
+/** Giá trị điền sẵn của một mục vừa thêm: người đại diện mặc định là chính khách hàng */
+export const supplementDefault = (key: string, customer: unknown) =>
+  key === 'representative' ? customerFullName(customer) : ''
 
 export const supplementBody = (rows: SupplementRow[]) =>
   rows.length ? Object.fromEntries(rows.map((r) => [r.key.trim(), r.value.trim()])) : null

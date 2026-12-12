@@ -65,8 +65,9 @@ const TYPES: Record<string, string> = {
   EQUIPMENT_REPLACEMENT_APPROVED: 'Đã có thiết bị thay thế, Smart Solar sẽ hẹn lắp',
   REPLACEMENT_PROPOSED: 'Thiết bị không sửa được, có đề xuất thay thiết bị khác',
   UNREPAIRED_RETURN_AUTHORIZED: 'Thiết bị không sửa được, Smart Solar sẽ trả lại nguyên trạng',
-  FAILED_REPAIR_REFUND_DUE: 'Sửa không thành công, Smart Solar đang làm thủ tục hoàn tiền',
-  REFUND_SETTLED: 'Smart Solar đã hoàn tiền',
+  // Thông báo cũ (trước 2026-12-12) vẫn còn trong lịch sử; ứng dụng không xử lý hoàn tiền nên không hứa hoàn tiền
+  FAILED_REPAIR_REFUND_DUE: 'Sửa không thành công, Smart Solar sẽ liên hệ về khoản đã thanh toán',
+  REFUND_SETTLED: 'Smart Solar đã xử lý xong khoản đã thanh toán',
 }
 
 export const notificationLabel = (type: string) => TYPES[type] ?? 'Có cập nhật mới'

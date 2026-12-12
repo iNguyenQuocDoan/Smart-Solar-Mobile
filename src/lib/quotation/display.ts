@@ -70,9 +70,6 @@ export function lineDescription(line: { description: string | null }) {
 export const lineIdentity = (line: Pick<QuotationLineView, 'brand' | 'model' | 'sku' | 'description'>) =>
   [lineTypeLabel(line), line.brand, line.model, line.sku && `mã ${line.sku}`].filter(Boolean).join(', ')
 
-/** Loại hàng còn thiếu, đọc cho người */
-export const expectedTypeLabel = (type: string) => productTypeLabel(type) ?? type
-
 // ---------- Gói dịch vụ đi kèm ----------
 
 const BUNDLED_KIND_LABELS: Record<string, string> = {
@@ -118,14 +115,6 @@ export function packageBenefitText(p: Benefits) {
     .join(', ')
 }
 
-/** Lý do chưa chọn / đổi gói được */
-export function panelProblemText(problem: 'none' | 'fractional' | null) {
-  if (problem === 'fractional')
-    return 'Số lượng tấm pin phải là số nguyên để chọn gói dịch vụ. Sửa số lượng các dòng tấm pin.'
-  if (problem === 'none') return 'Thêm tấm pin vào báo giá để chọn gói dịch vụ: giá gói tính theo số tấm pin.'
-  return null
-}
-
 export const PACKAGE_TAX_NOTE = 'Giá gói = giá danh mục, không cộng thêm thuế báo giá.'
 
 // ---------- Câu lỗi ----------
@@ -165,10 +154,6 @@ const PACKAGE_PROBLEMS: Record<string, string> = {
   QUOTATION_SERVICE_PACKAGE_NOT_FOUND: 'gói không còn trong danh mục',
 }
 
-/** Loại gói bị chặn khi chốt báo giá, để tô đỏ đúng dòng gói */
-export const blockedKindsOf = (error: unknown) =>
-  error instanceof ApiError ? issuePackageProblems(error.details).map((p) => p.kind) : []
-
 /** Câu lỗi của lệnh chốt báo giá: gói đi kèm chặn thì kể từng gói và việc phải làm */
 export function issueErrorMessage(error: unknown, q: Pick<QuotationView, 'servicePackages'>) {
   const problems = error instanceof ApiError ? issuePackageProblems(error.details) : []
@@ -180,7 +165,7 @@ export function issueErrorMessage(error: unknown, q: Pick<QuotationView, 'servic
       return `${bundledKindLabel(p.kind)}${name ? ` "${name}"` : ''}: ${what}`
     })
     .join('; ')
-  return `Chưa chốt được báo giá vì gói dịch vụ đi kèm không còn bán được: ${list}. Bỏ hoặc đổi gói đó rồi chốt lại.`
+  return `Chưa chốt được báo giá vì gói dịch vụ đi kèm không còn bán được: ${list}. Liên hệ quản lý để xử lý gói đó.`
 }
 
 // ---------- Ghi quyết định của khách ----------
@@ -218,7 +203,7 @@ export const DECISION_TEXT: Record<
 export function quotationStepText(stage: QuotationStage): { detail: string; action: string | null; done: boolean } {
   switch (stage.kind) {
     case 'not-feasible':
-      return { detail: 'Biên bản kết luận không lắp được nên không lập báo giá.', action: null, done: false }
+      return { detail: 'Khảo sát chưa đủ điều kiện lắp đặt nên không lập báo giá.', action: null, done: false }
     case 'none':
       return {
         detail: 'Lập từ vật tư đã chốt trong biên bản.',

@@ -41,6 +41,7 @@ import type {
   CustomerRequest,
   CustomerSite,
   CustomerRequestDetail,
+  CustomerAcceptanceRequest,
   CustomerContractSummary,
   CustomerPackageView,
   CustomerPaymentAttemptView,
@@ -57,15 +58,14 @@ import type {
   IotReadingHistory,
   ProjectHandover,
   QuotationView,
-  ServicePackageView,
   ListPage,
+  OnSiteSurveyAmendmentRequest,
   OnSiteSurveyAttachmentRequest,
   OnSiteSurveyAttachmentUrlView,
   OnSiteSurveyRequest,
   OnSiteDecision,
   OnSiteSurveyView,
   OpenAppointment,
-  PreSurveyEstimate,
   PreferredWindow,
   PresignedUploadRequest,
   Product,
@@ -245,6 +245,9 @@ export const installationService = {
       `/customers/me/installation-projects/${encode(id)}/evidence/${encode(evidenceId)}/url?disposition=inline`,
     ),
   getHandover: (id: string) => apiGet<ProjectHandover>(`/customers/me/installation-projects/${encode(id)}/handover`),
+  /** Nghiệm thu lượt đang chờ: đồng ý thì bàn giao (khoản 70% đến hạn trong 72 giờ), hoặc yêu cầu sửa lại kèm lý do */
+  decideAcceptance: (id: string, body: CustomerAcceptanceRequest) =>
+    apiPost<CustomerProject>(`/customers/me/installation-projects/${encode(id)}/acceptance`, body),
   getEnergy: (id: string) =>
     apiGet<EnergyMonitoring>(`/customers/me/installation-projects/${encode(id)}/energy-monitoring`),
 }
@@ -287,9 +290,6 @@ const survey = (appointmentId: string) => `/technicians/me/appointments/${encode
 export const onsiteSurveyService = {
   /** null khi chưa bắt đầu hay lưu lần nào */
   get: (appointmentId: string) => apiGet<OnSiteSurveyView | null>(survey(appointmentId)),
-  /** Ước tính khách chọn lúc đánh giá, để đối chiếu; null khi khách không chọn phương án nào */
-  preSurveyEstimate: (appointmentId: string) =>
-    apiGet<PreSurveyEstimate | null>(`${survey(appointmentId)}/pre-survey-estimate`),
   /** Ghi giờ bắt đầu tại công trình; sớm hơn số phút quản trị cho phép thì 409 ONSITE_SURVEY_TOO_EARLY */
   start: (appointmentId: string) => apiPost<OnSiteSurveyView>(`${survey(appointmentId)}/start`),
   /** Ghi đè số đo, vật cản, bảng vật tư. `revision` null khi chưa có biên bản */
@@ -298,6 +298,9 @@ export const onsiteSurveyService = {
   complete: (appointmentId: string, revision: number) =>
     apiPost<OnSiteSurveyView>(`${survey(appointmentId)}/complete`, { revision }),
   /** Gắn tệp ONSITE_SURVEY_EVIDENCE đã xác minh */
+  /** Bổ sung biên bản đã hoàn thành (lý do bắt buộc; ô null giữ nguyên). Hợp đồng đã lập thì 409 ONSITE_SURVEY_COMMERCIALLY_LOCKED */
+  amend: (appointmentId: string, body: OnSiteSurveyAmendmentRequest) =>
+    apiPost<OnSiteSurveyView>(`${survey(appointmentId)}/amendments`, body),
   addAttachment: (appointmentId: string, body: OnSiteSurveyAttachmentRequest) =>
     apiPost<OnSiteSurveyView>(`${survey(appointmentId)}/attachments`, body),
   removeAttachment: (appointmentId: string, attachmentId: string) =>
@@ -334,13 +337,6 @@ export const techQuotationService = {
   /** AGREED lập (hoặc trả lại) hợp đồng 30/70; DECLINED / REVISION_NEEDED cần ghi chú */
   decide: (quotationId: string, decision: OnSiteDecision, revision: number, note: string | null) =>
     apiPost<QuotationView>(`${quotation(quotationId)}/on-site-decision`, { decision, revision, note }),
-  /** Gói tính theo tấm pin đang bán của một loại */
-  servicePackages: (kind: string) => apiGet<ServicePackageView[]>(`/technician/service-packages?kind=${encode(kind)}`),
-  /** Chọn / đổi gói của một loại; số tấm pin và giá do backend lấy */
-  setServicePackage: (quotationId: string, kind: string, revision: number, packageId: string) =>
-    apiPut<QuotationView>(`${quotation(quotationId)}/service-packages/${encode(kind)}`, { packageId, revision }),
-  removeServicePackage: (quotationId: string, kind: string, revision: number) =>
-    apiDelete<QuotationView>(`${quotation(quotationId)}/service-packages/${encode(kind)}?revision=${revision}`),
 }
 
 // Thu từng khoản của hợp đồng 30/70 tại công trình (1 = 30%, 2 = 70%). Chỉ kỹ thuật viên đã khảo sát công trình mới gọi được
@@ -522,6 +518,7 @@ export const techInstallationService = {
   /** Lý do bắt buộc, quản lý thấy lý do */
   decline: (id: string, revision: number, reason: string) =>
     apiPost<InstallationProject>(`${installationPath(id)}/decline`, { reason, expectedRevision: revision }),
+  /** SCHEDULED → IN_PROGRESS, không có thân. Backend kiểm hợp đồng (ký đủ, đã đặt cọc), khảo sát Lắp được, đã nhận nhiệm vụ */
   start: (id: string) => apiPost<InstallationProject>(`${installationPath(id)}/start`),
   addPhoto: async (id: string, image: PickedImage) => {
     const fileId = await uploadImage(image, 'INSTALLATION_EVIDENCE')
@@ -721,7 +718,7 @@ export const serviceRequestService = {
 }
 
 /**
- * Gói bảo vệ thiên tai mua riêng của khách (luồng 4). Chỉ gọi bằng phiên khách; kỹ thuật viên dùng /technician/service-packages.
+ * Gói bảo vệ thiên tai mua riêng của khách (luồng 4). Chỉ gọi bằng phiên khách.
  * Mua chỉ tạo đơn chờ trả: gói chỉ có hiệu lực khi backend báo lần thanh toán PAID
  */
 export const packageService = {

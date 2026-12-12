@@ -2,9 +2,9 @@ import * as Location from 'expo-location'
 import { useState } from 'react'
 import { Linking, StyleSheet, Text, View } from 'react-native'
 import { Button, Divider } from '@/components/ui'
-import { ChoiceList, FormField, Note, NumberBox, OptionRow, Suggestions, TextBox } from '@/components/form'
+import { FieldAnchor, FormField, Note, NumberBox, OptionRow, Suggestions, TextBox } from '@/components/form'
 import type { TechnicianJob } from '@/lib/api/types'
-import { directionLabel, formatCoordinates } from '@/lib/onsiteSurvey/display'
+import { directionLabel, feasibilityLabel, formatCoordinates } from '@/lib/onsiteSurvey/display'
 import {
   cabinetNoteBudget,
   composeCabinetNotes,
@@ -14,6 +14,7 @@ import {
 import {
   needsFeasibilityReasons,
   newObstacleRow,
+  surveyFeasibility,
   obstacleErrorKey,
   type ObstacleRow,
   type OnSiteSurveyErrors,
@@ -21,12 +22,11 @@ import {
 } from '@/lib/onsiteSurvey/form'
 import { readDecimal } from '@/lib/onsiteSurvey/number'
 import {
+  ASSESSMENT_CRITERIA,
   CABINET_LOCATION_SUGGESTIONS,
   CABINET_PHASES,
   CABINET_SPARE_SPACES,
   DIRECTIONS,
-  FEASIBILITY_CHOICES,
-  FEASIBILITY_REQUIREMENTS,
   INVERTER_LOCATIONS,
   MAIN_BREAKER_SUGGESTIONS,
   ONSITE_OBSTACLE_KINDS,
@@ -331,21 +331,6 @@ export function ElectricSection({ value, errors, onChange, disabled }: SectionPr
 /** Lựa chọn "Khác" của vị trí inverter; không bao giờ được ghi xuống backend */
 const OTHER_LOCATION = '__other__'
 
-/** Ba yêu cầu xét trước khi chọn khả năng lắp đặt, như mô tả của lựa chọn "Lắp được" trên web; chữ nhỏ cho gọn */
-function FeasibilityRequirements() {
-  const theme = useAppTheme()
-  return (
-    <View style={[styles.requirements, { borderLeftColor: theme.border }]}>
-      <Text style={[styles.requirement, { color: theme.textMuted }]}>Xét ba yêu cầu:</Text>
-      {FEASIBILITY_REQUIREMENTS.map((r) => (
-        <Text key={r.key} style={[styles.requirement, { color: theme.textMuted }]}>
-          <Text style={[styles.requirementLabel, { color: theme.text }]}>{r.label}:</Text> {r.text}
-        </Text>
-      ))}
-    </View>
-  )
-}
-
 export function PlanSection({ value, errors, onChange, disabled }: SectionProps) {
   const editable = !disabled
   const inverter = value.proposedInverterLocation
@@ -365,73 +350,45 @@ export function PlanSection({ value, errors, onChange, disabled }: SectionProps)
     onChange({ proposedInverterLocation: picked })
   }
 
+  const conclusion = surveyFeasibility(value)
+  const needsReasons = needsFeasibilityReasons(value)
+
   return (
     <>
-      <FeasibilityRequirements />
-      <FormField name="structuralSuitability" label="Kết cấu mái" required error={errors.structuralSuitability}>
-        <OptionRow
-          options={SUITABILITY_CHOICES}
-          value={value.structuralSuitability}
-          disabled={disabled}
-          onChange={(structuralSuitability) => onChange({ structuralSuitability })}
-        />
-        <TextBox
-          label="Nhận xét kết cấu mái"
-          multiline
-          value={value.structuralAssessmentNotes}
-          editable={editable}
-          maxLength={LIMITS.longNoteLength}
-          placeholder="Xà gồ, khung đỡ, chỗ cần gia cố…"
-          onChangeText={(structuralAssessmentNotes) => onChange({ structuralAssessmentNotes })}
-        />
-      </FormField>
-      <FormField name="electricalSuitability" label="Đấu nối điện" required error={errors.electricalSuitability}>
-        <OptionRow
-          options={SUITABILITY_CHOICES}
-          value={value.electricalSuitability}
-          disabled={disabled}
-          onChange={(electricalSuitability) => onChange({ electricalSuitability })}
-        />
-      </FormField>
-      <FormField name="safetyRequirements" label="Yêu cầu an toàn" error={errors.safetyRequirements}>
-        <TextBox
-          label="Yêu cầu an toàn"
-          multiline
-          value={value.safetyRequirements}
-          editable={editable}
-          maxLength={LIMITS.longNoteLength}
-          placeholder="Lối đi, ngắt khẩn cấp, việc cần làm trước khi lắp…"
-          onChangeText={(safetyRequirements) => onChange({ safetyRequirements })}
-        />
-      </FormField>
-      <FormField
-        name="installationFeasibility"
-        label="Khả năng lắp đặt"
-        required
-        error={errors.installationFeasibility}
-      >
-        <ChoiceList
-          options={FEASIBILITY_CHOICES}
-          value={value.installationFeasibility}
-          disabled={disabled}
-          onChange={(installationFeasibility) => onChange({ installationFeasibility })}
-        />
-      </FormField>
-      {needsFeasibilityReasons(value.installationFeasibility) || value.feasibilityReasons ? (
+      {ASSESSMENT_CRITERIA.map(({ field, label }) => (
+        <FormField key={field} name={field} label={label} required error={errors[field]}>
+          <OptionRow
+            options={SUITABILITY_CHOICES}
+            value={value[field] ?? ''}
+            disabled={disabled}
+            onChange={(picked) => onChange({ [field]: picked })}
+          />
+        </FormField>
+      ))}
+      {/* Kết luận do backend tự suy ra từ ba tiêu chí; ở đây chỉ xem trước */}
+      <FieldAnchor name="installationFeasibility">
+        {conclusion ? (
+          <Note tone={conclusion === 'FEASIBLE' ? 'success' : 'danger'}>Kết luận: {feasibilityLabel(conclusion)}</Note>
+        ) : (
+          <Note>Chọn đủ ba tiêu chí để có kết luận.</Note>
+        )}
+        {errors.installationFeasibility ? <Note tone="danger">{errors.installationFeasibility}</Note> : null}
+      </FieldAnchor>
+      {needsReasons || value.feasibilityReasons ? (
         <FormField
           name="feasibilityReasons"
-          label="Lý do"
-          required={needsFeasibilityReasons(value.installationFeasibility)}
+          label="Lý do không đạt"
+          required={needsReasons}
           error={errors.feasibilityReasons}
         >
           <TextBox
-            label="Lý do"
+            label="Lý do không đạt"
             multiline
             value={value.feasibilityReasons}
             editable={editable}
             maxLength={LIMITS.longNoteLength}
             invalid={Boolean(errors.feasibilityReasons)}
-            placeholder="Yêu cầu nào chưa đạt, việc cần làm"
+            placeholder="Tiêu chí nào không đạt, việc cần xử lý"
             onChangeText={(feasibilityReasons) => onChange({ feasibilityReasons })}
           />
         </FormField>
@@ -453,10 +410,23 @@ export function PlanSection({ value, errors, onChange, disabled }: SectionProps)
             value={inverter}
             editable={editable}
             maxLength={LIMITS.inverterLocationLength}
+            invalid={Boolean(errors.proposedInverterLocation)}
             placeholder="Ghi vị trí đặt inverter"
             onChangeText={(proposedInverterLocation) => onChange({ proposedInverterLocation })}
           />
         ) : null}
+      </FormField>
+      <FormField name="safetyRequirements" label="Lưu ý an toàn thi công" error={errors.safetyRequirements}>
+        <TextBox
+          label="Lưu ý an toàn thi công"
+          multiline
+          value={value.safetyRequirements}
+          editable={editable}
+          maxLength={LIMITS.longNoteLength}
+          invalid={Boolean(errors.safetyRequirements)}
+          placeholder="Lối lên mái, dây an toàn, che chắn…"
+          onChangeText={(safetyRequirements) => onChange({ safetyRequirements })}
+        />
       </FormField>
       {showPanelLayout || errors.proposedPanelLayoutNotes ? (
         <FormField name="proposedPanelLayoutNotes" label="Bố trí tấm pin" error={errors.proposedPanelLayoutNotes}>
@@ -667,7 +637,4 @@ const styles = StyleSheet.create({
   half: { flex: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   coordinates: { fontSize: 15, lineHeight: 22, fontVariant: ['tabular-nums'] },
-  requirements: { gap: 4, paddingLeft: 10, borderLeftWidth: 2 },
-  requirement: { fontSize: 13, lineHeight: 18 },
-  requirementLabel: { fontWeight: '700' },
 })

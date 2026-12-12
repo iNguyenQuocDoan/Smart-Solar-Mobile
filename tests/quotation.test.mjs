@@ -19,8 +19,6 @@ import {
   customerTotal,
   decisionNoteError,
   declineNote,
-  missingCartTypes,
-  packageEditing,
   priceProblemLineIds,
   quotationStage,
   workingQuotation,
@@ -148,8 +146,7 @@ test('lấy từ bảng vật tư: bỏ sản phẩm đã có, gộp trùng, b�
   assert.deepEqual(bomCartPlan(null, [], catalog).items, [])
 })
 
-test('loại hàng còn thiếu và dòng không định giá được lúc chốt', () => {
-  assert.deepEqual(missingCartTypes(quote({ lines: [line()] })), ['INVERTER', 'INSTALLATION_LABOR'])
+test('dòng không định giá được lúc chốt', () => {
   assert.deepEqual(priceProblemLineIds({ items: [{ lineId: 'l1' }, { productId: 'x' }] }), ['l1'])
   assert.deepEqual(priceProblemLineIds(null), [])
 })
@@ -165,14 +162,7 @@ test('ghi quyết định: đồng ý cần canAccept, không đồng ý / muố
   assert.equal(declineNote(null), null)
 })
 
-test('gói đi kèm: chọn được khi có số tấm pin nguyên; tổng cho khách là grandTotal', () => {
-  const draft = quote({ lines: [line()], panelQuantity: 10 })
-  assert.deepEqual(packageEditing(draft), { editable: true, canSelect: true, problem: null, serverMissing: false })
-  const fractional = quote({ lines: [line({ quantity: 2.5 })], panelQuantity: null })
-  assert.equal(packageEditing(fractional).problem, 'fractional')
-  assert.equal(packageEditing(quote()).problem, 'none')
-  assert.equal(packageEditing(quote({ servicePackages: undefined })).serverMissing, true)
-  assert.equal(packageEditing(quote({ status: 'ISSUED' })).editable, false)
+test('tổng cho khách là grandTotal', () => {
   assert.equal(customerTotal(quote({ totalAmount: 100, grandTotal: 150 })), 150)
   assert.equal(customerTotal(quote({ totalAmount: 100, grandTotal: null })), 100)
 })

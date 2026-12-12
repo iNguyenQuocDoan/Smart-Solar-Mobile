@@ -29,13 +29,11 @@ import type { UploadSource } from '@/lib/onsiteSurvey/uploadQueue'
 
 export const techJobKeys = {
   survey: (appointmentId: string) => ['onsite-survey', appointmentId] as const,
-  estimate: (appointmentId: string) => ['onsite-survey', appointmentId, 'pre-survey-estimate'] as const,
   attachmentUrl: (appointmentId: string, attachmentId: string) =>
     ['onsite-survey', appointmentId, 'attachment-url', attachmentId] as const,
   catalog: ['products', 'catalog'] as const,
   quotations: (surveyRequestId: string) => ['technician-quotations', surveyRequestId] as const,
   allQuotations: ['technician-quotations'] as const,
-  servicePackages: (kind: string) => ['technician-service-packages', kind] as const,
   installment: (contractId: string, sequence: number) => ['technician-installment', contractId, sequence] as const,
   contract: (contractId: string) => ['technician-contract', contractId] as const,
   packagePayments: (projectId: string) => ['technician-package-payments', projectId] as const,
@@ -51,16 +49,6 @@ export function useOnsiteSurvey(appointmentId: string, { enabled = true }: { ena
     queryKey: techJobKeys.survey(appointmentId),
     queryFn: () => onsiteSurveyService.get(appointmentId),
     enabled: enabled && Boolean(appointmentId),
-  })
-}
-
-/** Ước tính trước khảo sát của khách, không đổi trong lúc khảo sát */
-export function usePreSurveyEstimate(appointmentId: string) {
-  return useQuery({
-    queryKey: techJobKeys.estimate(appointmentId),
-    queryFn: () => onsiteSurveyService.preSurveyEstimate(appointmentId),
-    enabled: Boolean(appointmentId),
-    staleTime: 5 * 60_000,
   })
 }
 
@@ -107,6 +95,15 @@ export function useCompleteSurvey(appointmentId: string) {
   return useSurveyMutation<number>(appointmentId, (revision) => onsiteSurveyService.complete(appointmentId, revision), {
     refreshJob: true,
   })
+}
+
+/** Bổ sung biên bản đã hoàn thành: tạo phiên bản mới, backend kết luận lại khả năng lắp đặt */
+export function useAmendSurvey(appointmentId: string) {
+  return useSurveyMutation<{ revision: number; reason: string; changes: OnSiteSurveyRequest }>(
+    appointmentId,
+    (body) => onsiteSurveyService.amend(appointmentId, body),
+    { refreshJob: true },
+  )
 }
 
 export function useRemoveSurveyFile(appointmentId: string) {
@@ -220,27 +217,6 @@ export function useOnSiteDecision() {
   return useCartWrite(
     ({ quotationId, revision, decision, note }: LineVars & { decision: OnSiteDecision; note: string | null }) =>
       techQuotationService.decide(quotationId, decision, revision, note),
-  )
-}
-
-/** Gói tính theo tấm pin đang bán của một loại; chỉ tải khi mở danh sách chọn gói */
-export function useServicePackages(kind: string, { enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({
-    queryKey: techJobKeys.servicePackages(kind),
-    queryFn: () => techQuotationService.servicePackages(kind),
-    enabled,
-  })
-}
-
-export function useSetCartPackage() {
-  return useCartWrite(({ quotationId, revision, kind, packageId }: LineVars & { kind: string; packageId: string }) =>
-    techQuotationService.setServicePackage(quotationId, kind, revision, packageId),
-  )
-}
-
-export function useRemoveCartPackage() {
-  return useCartWrite(({ quotationId, revision, kind }: LineVars & { kind: string }) =>
-    techQuotationService.removeServicePackage(quotationId, kind, revision),
   )
 }
 

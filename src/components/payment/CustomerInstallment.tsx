@@ -8,7 +8,14 @@ import { useCustomerInstallment, useCustomerInstallmentWrite } from '@/hooks/con
 import { customerContractService } from '@/lib/api/services'
 import type { InstallmentPaymentView } from '@/lib/api/types'
 import { formatMoment, formatMoney } from '@/lib/format'
-import { installmentName, installmentStateMeta, paidText, paymentErrorMessage } from '@/lib/payment/display'
+import {
+  RECONCILIATION_TEXT,
+  installmentName,
+  installmentStateMeta,
+  isReconciling,
+  paidText,
+  paymentErrorMessage,
+} from '@/lib/payment/display'
 import {
   canCancelInstallment,
   cashReceiptUnderReview,
@@ -105,7 +112,7 @@ function InstallmentBody({
             onPress={() =>
               Alert.alert(
                 'Trả tiền mặt?',
-                `${name} ${amount}. Kỹ thuật viên sẽ xác nhận khi nhận tiền; khoản này chỉ được ghi đã trả sau lúc đó.`,
+                `${name} ${amount}. Kỹ thuật viên sẽ xác nhận thanh toán sau khi nhận tiền mặt.`,
                 [
                   { text: 'Đóng', style: 'cancel' },
                   { text: 'Chọn tiền mặt', onPress: () => void run(() => start.mutateAsync('CASH')) },
@@ -144,9 +151,9 @@ function InstallmentBody({
           </Note>
         </View>
       ) : view.paymentState === 'AWAITING_CASH_CONFIRMATION' ? (
-        <Note>
-          Bạn chọn trả tiền mặt {amount}. Kỹ thuật viên sẽ xác nhận khi nhận tiền; trạng thái tự cập nhật lúc đó.
-        </Note>
+        <Note>Bạn chọn trả tiền mặt {amount}. Kỹ thuật viên sẽ xác nhận thanh toán sau khi nhận tiền mặt.</Note>
+      ) : attempt && isReconciling(attempt.status) ? (
+        <Note tone="warning">{RECONCILIATION_TEXT}</Note>
       ) : (
         <Note>Khoản này chưa trả được lúc này.</Note>
       )}

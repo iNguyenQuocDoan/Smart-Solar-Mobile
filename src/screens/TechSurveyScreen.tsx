@@ -21,7 +21,7 @@ import { BomSection } from '@/components/survey/BomSection'
 import { PhotosSection, ROOF_PHOTO_ANCHOR, SectionPhotos } from '@/components/survey/PhotosSection'
 import { SectionSheet, StepHeader } from '@/components/survey/SectionStepper'
 import { StartSurvey } from '@/components/survey/StartSurvey'
-import { SurveyEstimate } from '@/components/survey/SurveyEstimate'
+import { AmendAssessment } from '@/components/survey/AmendAssessment'
 import { SurveySummary } from '@/components/survey/SurveySummary'
 import {
   ElectricSection,
@@ -123,17 +123,20 @@ export function TechSurveyScreen() {
   return (
     <SafeAreaView style={[styles.fill, { backgroundColor: theme.canvas }]} edges={['top']}>
       {header}
-      <ScrollView contentContainerStyle={[styles.pad, styles.scrollEnd]}>
-        {view?.status === 'COMPLETED' || job.data.status === 'COMPLETED' ? (
-          view ? (
-            <CompletedSurvey job={job.data} survey={view} />
+      {/* Biên bản đã hoàn thành có ô nhập (xác nhận điều kiện, bổ sung): tránh bàn phím che */}
+      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={[styles.pad, styles.scrollEnd]} keyboardShouldPersistTaps="handled">
+          {view?.status === 'COMPLETED' || job.data.status === 'COMPLETED' ? (
+            view ? (
+              <CompletedSurvey job={job.data} survey={view} />
+            ) : (
+              <Note>Lịch này đã xong nhưng không có biên bản khảo sát.</Note>
+            )
           ) : (
-            <Note>Lịch này đã xong nhưng không có biên bản khảo sát.</Note>
-          )
-        ) : (
-          <StartSurvey job={job.data} />
-        )}
-      </ScrollView>
+            <StartSurvey job={job.data} />
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   )
 }
@@ -143,8 +146,8 @@ function CompletedSurvey({ survey }: { job: TechnicianJob; survey: OnSiteSurveyV
   return (
     <View style={styles.stack}>
       <Note tone="success">Đã hoàn thành lúc {formatMoment(survey.completedAt)}.</Note>
-      <SurveyEstimate appointmentId={survey.appointmentId} survey={survey.data} />
       <SurveySummary survey={survey} products={catalog.data?.items ?? undefined} />
+      <AmendAssessment survey={survey} />
       <PhotosSection appointmentId={survey.appointmentId} attachments={survey.attachments} />
     </View>
   )
@@ -474,12 +477,7 @@ function SurveyEditor({
           </>
         )
       case 'plan':
-        return (
-          <>
-            <SurveyEstimate appointmentId={appointmentId} survey={survey.data} />
-            <PlanSection {...props} />
-          </>
-        )
+        return <PlanSection {...props} />
       case 'bom':
         return (
           <BomSection

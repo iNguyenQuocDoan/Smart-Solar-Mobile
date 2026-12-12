@@ -88,6 +88,8 @@ export type SurveyConclusionView = {
   safetyRequirements: string | null
   feasibilityReasons: string | null
   source: string | null
+  /** Đánh giá PCCC của kỹ thuật viên (không phải giấy phép) */
+  fireSafetySuitability?: string | null
 }
 
 export type ApprovedConfigurationView = {

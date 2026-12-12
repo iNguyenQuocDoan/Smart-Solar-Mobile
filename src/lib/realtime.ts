@@ -81,6 +81,8 @@ const TECHNICIAN_ROOTS = new Set([
   'technician-quotations',
   'technician-package-payments',
   'technician-repair-request',
+  // Biên bản khảo sát: điều kiện đã xác nhận, phiên bản mới sau bổ sung
+  'onsite-survey',
 ])
 const NOTIFICATION_ROOT = 'customer-notifications'
 

@@ -106,7 +106,7 @@ const messages: Record<string, string> = {
   QUOTATION_CANNOT_REVISE: 'Không lập bản sửa được vì khách vừa đồng ý hoặc báo giá vừa thay đổi. Đã tải lại.',
   QUOTATION_SURVEY_CHANGED:
     'Biên bản khảo sát được bổ sung sau khi lập báo giá này nên báo giá không dùng tiếp được. Đã tải lại.',
-  QUOTATION_SURVEY_NOT_FEASIBLE: 'Kỹ thuật viên kết luận công trình không lắp được nên không lập báo giá.',
+  QUOTATION_SURVEY_NOT_FEASIBLE: 'Khảo sát chưa đủ điều kiện lắp đặt nên không lập báo giá được.',
   QUOTATION_REQUEST_CLOSED: 'Yêu cầu khảo sát đã đóng hoặc khách đã rút nên không làm tiếp báo giá được.',
   QUOTATION_PRICE_MISSING: 'Sản phẩm này chưa có giá trong danh mục nên chưa báo giá được. Nhờ quản trị cập nhật giá.',
   QUOTATION_SURVEY_NOT_FOUND:
@@ -183,10 +183,11 @@ const messages: Record<string, string> = {
   INSTALLATION_STALE_REVISION: 'Công trình vừa được cập nhật ở nơi khác. Đã tải lại, kiểm tra rồi thử lại.',
   INSTALLATION_REASON_REQUIRED: 'Ghi lý do.',
   INSTALLATION_ASSIGNMENT_NOT_PENDING: 'Phân công này không còn chờ bạn trả lời.',
-  INSTALLATION_ASSIGNMENT_NOT_ACCEPTED: 'Nhận việc trước rồi mới thi công được.',
+  INSTALLATION_ASSIGNMENT_NOT_ACCEPTED: 'Chưa xác nhận nhiệm vụ.',
   INSTALLATION_TOO_EARLY_TO_START: 'Chưa tới ngày thi công nên chưa bắt đầu được.',
   INSTALLATION_SCHEDULE_EXPIRED: 'Đã hết khung giờ thi công. Báo quản lý xếp lại lịch trước khi bắt đầu.',
-  INSTALLATION_CHECKLIST_INCOMPLETE: 'Quản lý chưa hoàn tất các hạng mục bắt buộc trước thi công.',
+  INSTALLATION_CONTRACT_NOT_PAID: 'Hợp đồng chưa hoàn tất ký kết hoặc thanh toán đặt cọc.',
+  INSTALLATION_SURVEY_NOT_VALID: 'Khảo sát chưa đủ điều kiện lắp đặt.',
   INSTALLATION_EVIDENCE_REQUIRED: 'Cần ít nhất một ảnh thi công của lượt này trước khi gửi báo cáo hoàn thành.',
   INSTALLATION_EVIDENCE_NOT_FOUND: 'Ảnh này không còn trong công trình. Kéo xuống để tải lại.',
   INSTALLATION_EVIDENCE_OBJECT_MISSING: 'Tệp ảnh không còn trên kho. Chụp hoặc tải lại ảnh này.',
@@ -245,7 +246,9 @@ const messages: Record<string, string> = {
   AFTER_SALES_COVERED_COMPONENT_CHARGED: 'Báo giá đang tính tiền phần bảo hành đã chịu. Bỏ phần đó rồi gửi lại.',
   AFTER_SALES_REPLACEMENT_FUNDING_UNRESOLVED:
     'Chưa xác định thiết bị thay thế do bảo hành chịu hay khách trả. Chờ quản lý quyết định.',
-  AFTER_SALES_FINANCIAL_RESOLUTION_PENDING: 'Còn khoản hoàn tiền chưa xử lý xong nên chưa kết thúc yêu cầu được.',
+  AFTER_SALES_FINANCIAL_RESOLUTION_PENDING: 'Còn khoản thanh toán đang được đối soát nên chưa kết thúc yêu cầu được.',
+  AFTER_SALES_PAID_CANCELLATION_UNSUPPORTED:
+    'Việc đã thanh toán không huỷ được trên ứng dụng. Smart Solar không xử lý hoàn tiền trong ứng dụng; liên hệ Smart Solar.',
   AFTER_SALES_EVALUATION_FACTS_MISSING: 'Còn thông tin cần quản lý xác nhận trước khi quyết định bảo hành.',
   AFTER_SALES_COVERAGE_NOT_SUPPORTED: 'Kết quả đánh giá bảo hành không cho phép cách tính chi phí này.',
   AFTER_SALES_REPAIR_TIME_INSUFFICIENT:
@@ -267,7 +270,7 @@ const messages: Record<string, string> = {
   ONSITE_SURVEY_REQUEST_CLOSED: 'Yêu cầu khảo sát đã đóng nên không sửa biên bản được nữa.',
   CONTRACT_TECHNICAL_APPROVAL_REQUIRED: 'Hợp đồng cần được hoàn tất (đúng bản hiện tại) trước khi làm bước này.',
   CONTRACT_WARRANTY_POLICY_MISSING:
-    'Có thiết bị hoặc phần thi công chưa có chính sách bảo hành đang áp dụng. Quản trị kích hoạt chính sách trên web rồi bấm Hoàn tất để ký lại.',
+    'Có thiết bị hoặc phần thi công chưa có chính sách bảo hành đang áp dụng. Quản trị kích hoạt chính sách trên web rồi bấm Gửi cho khách để khách ký lại.',
   CONTRACT_SURVEY_NOT_FEASIBLE:
     'Biên bản khảo sát thiếu đánh giá kỹ thuật hoặc kết luận không lắp được nên chưa hoàn tất hợp đồng để ký được.',
   CONTRACT_SURVEY_CHANGED: 'Biên bản khảo sát đã đổi sau khi lập hợp đồng. Đã tải lại, kiểm tra rồi thử lại.',
@@ -283,7 +286,6 @@ const messages: Record<string, string> = {
   CONTRACT_SIGNATURE_NOT_FOUND: 'Không tìm thấy chữ ký này.',
   CONTRACT_FINAL_DOCUMENT_NOT_FOUND: 'Chưa có bản PDF của hợp đồng này.',
   CONTRACT_FINAL_DOCUMENT_NOT_READY: 'Bản PDF chưa tạo xong. Chữ ký vẫn có hiệu lực, thử mở lại sau.',
-  INSTALLATION_READINESS_NOT_APPROVED: 'Quản lý chưa duyệt điều kiện kỹ thuật nên chưa bắt đầu thi công được.',
 }
 
 const statusMessages: Record<number, string> = {
@@ -412,4 +414,15 @@ export function unwrapResponse<T>(status: number, body: unknown, retryAfterHeade
 
 export function sessionExpiredError() {
   return new ApiError(SESSION_EXPIRED_MESSAGE, 401)
+}
+
+/**
+ * Tải lại tự động một lần khi lỗi mạng / máy chủ. Lỗi 4xx (gồm 410 ENDPOINT_RETIRED của đường dẫn đã gỡ) gọi lại vẫn ra kết quả cũ
+ * nên không lặp; 408, 429 là lỗi tạm thời
+ */
+export function shouldRetryQuery(failureCount: number, error: unknown) {
+  if (failureCount >= 1) return false
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500)
+    return error.status === 408 || error.status === 429
+  return true
 }

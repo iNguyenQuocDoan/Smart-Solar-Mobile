@@ -1,23 +1,19 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { useRef, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
-import { FormField, Note, TextBox } from '@/components/form'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Note } from '@/components/form'
 import { BottomSheet } from '@/components/quotation/BottomSheet'
 import { Callout } from '@/components/quotation/QuotationContent'
 import { Button, KeyValue } from '@/components/ui'
 import type { CashConfirmRequest, CashReceiptView } from '@/lib/api/types'
 import { formatMoment, formatMoney } from '@/lib/format'
 import { confirmErrorText } from '@/lib/payment/display'
-import {
-  CASH_NOTE_MAX,
-  CASH_REFERENCE_MAX,
-  cashConfirmBody,
-  cashFormErrors,
-  confirmFailure,
-  type CashErrors,
-} from '@/lib/payment/rules'
+import { cashConfirmBody, confirmFailure, type CashErrors } from '@/lib/payment/rules'
+import { useAppTheme } from '@/theme/theme'
 
 // Business V4: kỹ thuật viên được giao xác nhận đã nhận đủ tiền mặt bằng một lệnh, khoản thành đã trả ngay. Số tiền là số phải thu
-// backend trả, chỉ đọc; mã tham chiếu và ghi chú không bắt buộc. Không chụp phiếu thu, không chờ kinh doanh. Dùng chung cho khoản
+// backend trả, chỉ đọc; phải tích đã nhận đủ mới bấm được. Không gửi mã tham chiếu, ghi chú (backend tự ghi mã). Không chụp phiếu thu,
+// không chờ kinh doanh. Dùng chung cho khoản
 // 30% / 70% của hợp đồng, báo giá sửa chữa và đơn gói. Bấm hai lần chỉ gửi một lệnh; mất mạng giữa chừng thì đọc lại khoản trước khi
 // cho bấm lại (gửi lại đúng lệnh đã thành công thì backend trả lại đúng khoản đã trả, không ghi hai lần)
 
@@ -47,8 +43,8 @@ export function CashConfirmSheet({
   onClose: () => void
   onConfirmed: (message: string) => void
 }) {
-  const [reference, setReference] = useState('')
-  const [note, setNote] = useState('')
+  const theme = useAppTheme()
+  const [received, setReceived] = useState(false)
   const [errors, setErrors] = useState<CashErrors>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -57,16 +53,13 @@ export function CashConfirmSheet({
   const legacy = target.legacyReceipt
 
   async function send() {
-    if (inFlight.current || Date.now() < waitUntil) return
-    const form = { reference, note }
-    const found = cashFormErrors(form)
-    setErrors(found)
+    if (inFlight.current || Date.now() < waitUntil || !received) return
+    setErrors({})
     setError(null)
-    if (Object.keys(found).length > 0) return
     inFlight.current = true
     setBusy(true)
     try {
-      await confirm(cashConfirmBody(target.paymentAttemptId, target.amount, form))
+      await confirm(cashConfirmBody(target.paymentAttemptId, target.amount, { reference: '', note: '' }))
       onConfirmed(`Đã xác nhận nhận ${formatMoney(target.amount)} tiền mặt. Khoản đã được ghi đã trả.`)
     } catch (e) {
       const failure = confirmFailure(e)
@@ -103,6 +96,7 @@ export function CashConfirmSheet({
               label="Xác nhận đã nhận tiền mặt"
               icon="checkmark-circle-outline"
               loading={busy}
+              disabled={busy || !received}
               onPress={() => void send()}
             />
           </View>
@@ -120,43 +114,23 @@ export function CashConfirmSheet({
           {`Phiếu thu ${legacy.receiptNumber}, ${formatMoney(legacy.amount)}, gửi lúc ${formatMoment(legacy.submittedAt)}. Xác nhận thì phiếu này được đóng.`}
         </Callout>
       ) : null}
-      <Note tone="warning">
-        Chỉ bấm xác nhận khi đã nhận đủ {formatMoney(target.amount)}. Xác nhận xong không sửa được.
-      </Note>
-      {errors.amount ? <Note tone="danger">{errors.amount}</Note> : null}
-      <FormField
-        label="Mã tham chiếu (không bắt buộc)"
-        hint="Số phiếu thu giấy nếu có. Bỏ trống thì hệ thống tự ghi mã."
-        error={errors.paymentReference}
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: received, disabled: busy }}
+        disabled={busy}
+        onPress={() => setReceived(!received)}
+        style={styles.consent}
       >
-        <TextBox
-          label="Mã tham chiếu"
-          value={reference}
-          autoCapitalize="characters"
-          autoCorrect={false}
-          maxLength={CASH_REFERENCE_MAX}
-          editable={!busy}
-          invalid={Boolean(errors.paymentReference)}
-          onChangeText={(text) => {
-            setReference(text)
-            setErrors((e) => ({ ...e, paymentReference: undefined }))
-          }}
+        <Ionicons
+          name={received ? 'checkbox' : 'square-outline'}
+          size={24}
+          color={received ? theme.brandText : theme.textMuted}
         />
-      </FormField>
-      <FormField label="Ghi chú (không bắt buộc)" error={errors.note}>
-        <TextBox
-          label="Ghi chú"
-          value={note}
-          multiline
-          maxLength={CASH_NOTE_MAX}
-          editable={!busy}
-          invalid={Boolean(errors.note)}
-          onChangeText={(text) => {
-            setNote(text)
-            setErrors((e) => ({ ...e, note: undefined }))
-          }}
-        />
-      </FormField>
+        <Text style={[styles.consentText, { color: theme.text }]}>
+          Tôi đã nhận đủ {formatMoney(target.amount)} tiền mặt. Xác nhận xong không sửa được.
+        </Text>
+      </Pressable>
+      {errors.amount ? <Note tone="danger">{errors.amount}</Note> : null}
       {error ? <Note tone="danger">{error}</Note> : null}
     </BottomSheet>
   )
@@ -165,4 +139,6 @@ export function CashConfirmSheet({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   facts: { gap: 4 },
+  consent: { flexDirection: 'row', gap: 10, minHeight: 44, alignItems: 'flex-start' },
+  consentText: { flex: 1, fontSize: 15, lineHeight: 22 },
 })

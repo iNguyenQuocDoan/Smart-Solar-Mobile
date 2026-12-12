@@ -16,59 +16,43 @@ export const ROOF_CONDITIONS = [
 ] as const
 
 /**
- * Ba yêu cầu kỹ thuật viên xét tại công trình trước khi kết luận khả năng lắp đặt (FEASIBILITY_REQUIREMENTS của web, chữ rút
- * gọn cho màn hình điện thoại, giữ nguyên ý)
+ * Ba tiêu chí kỹ thuật viên đánh giá tại công trình, theo thứ tự trên form. Mỗi tiêu chí chỉ Đạt / Không đạt; backend tự suy ra
+ * kết luận (OnSiteSurveyVocabulary.DeriveFeasibility)
  */
-export const FEASIBILITY_REQUIREMENTS = [
-  {
-    key: 'STRUCTURAL',
-    label: 'Kết cấu mái',
-    text: 'Mái, xà gồ, khung đỡ chịu được tải tấm pin và giá đỡ; không dột, không mục, không cần gia cố.',
-  },
-  {
-    key: 'FIRE_SAFETY',
-    label: 'An toàn PCCC',
-    text: 'Có lối đi trên mái; inverter, tủ điện ở nơi khô ráo, thông thoáng, xa vật dễ cháy; có chỗ lắp thiết bị ngắt khẩn cấp.',
-  },
-  {
-    key: 'GRID',
-    label: 'Đấu nối điện',
-    text: 'Tủ điện, dây dẫn, aptomat đủ tải và đấu nối được với hệ thống sẽ lắp.',
-  },
+export const ASSESSMENT_CRITERIA = [
+  { field: 'fireSafetySuitability', label: 'An toàn phòng cháy chữa cháy' },
+  { field: 'structuralSuitability', label: 'Kết cấu mái' },
+  { field: 'electricalSuitability', label: 'Kết nối điện' },
 ] as const
 
-/**
- * Nhãn kết luận từng phần: kết cấu mái, đấu nối điện (OnSiteSurveyVocabulary.Suitability). Giữ đủ ba giá trị để biên bản cũ
- * đã chọn "có điều kiện" vẫn hiện đúng chữ; form chỉ cho chọn SUITABILITY_CHOICES
- */
+/** Nhãn của từng tiêu chí; giữ "có điều kiện" để biên bản cũ hiện đúng chữ (chỉ đọc) */
 export const SUITABILITIES = [
   { value: 'SUITABLE', label: 'Đạt' },
   { value: 'SUITABLE_WITH_CONDITIONS', label: 'Đạt, có điều kiện' },
   { value: 'NOT_SUITABLE', label: 'Không đạt' },
 ] as const
 
-/** Lựa chọn trên form: chỉ Đạt / Không đạt */
+/** Lựa chọn trên form (OnSiteSurveyVocabulary.Assessment): chỉ Đạt / Không đạt, không chọn sẵn */
 export const SUITABILITY_CHOICES = [
   { value: 'SUITABLE', label: 'Đạt' },
   { value: 'NOT_SUITABLE', label: 'Không đạt' },
 ] as const
 
-/** Nhãn khả năng lắp đặt, giữ đủ ba giá trị cho biên bản cũ; form chỉ cho chọn FEASIBILITY_CHOICES */
+/** Nhãn kết luận; "có điều kiện" chỉ còn ở biên bản cũ và không được coi là lắp được */
 export const INSTALLATION_FEASIBILITIES = [
   { value: 'FEASIBLE', label: 'Lắp được' },
-  { value: 'FEASIBLE_WITH_CONDITIONS', label: 'Lắp được, có điều kiện' },
+  { value: 'FEASIBLE_WITH_CONDITIONS', label: 'Lắp được, có điều kiện (biên bản cũ)' },
   { value: 'NOT_FEASIBLE', label: 'Không lắp được' },
 ] as const
 
-/** Lựa chọn trên form: chỉ Lắp được / Không lắp được */
-export const FEASIBILITY_CHOICES = [
-  { value: 'FEASIBLE', label: 'Lắp được', hint: 'Đạt đủ ba yêu cầu, lắp được.' },
-  {
-    value: 'NOT_FEASIBLE',
-    label: 'Không lắp được',
-    hint: 'Có yêu cầu không đạt. Ghi rõ yêu cầu nào, vì sao ở ô Lý do.',
-  },
-] as const
+/**
+ * Kết luận suy ra từ ba tiêu chí, như backend: có một Không đạt là NOT_FEASIBLE; cả ba Đạt là FEASIBLE; còn lại (chưa chọn đủ,
+ * hoặc giá trị cũ "có điều kiện") là null. Chỉ để xem trước; backend là nơi quyết định
+ */
+export function deriveFeasibility(values: readonly (string | null | undefined)[]): 'FEASIBLE' | 'NOT_FEASIBLE' | null {
+  if (values.includes('NOT_SUITABLE')) return 'NOT_FEASIBLE'
+  return values.length > 0 && values.every((v) => v === 'SUITABLE') ? 'FEASIBLE' : null
+}
 
 /** Loại ảnh / tài liệu. Backend bắt ít nhất một ảnh loại ROOF trước khi hoàn thành */
 export const ONSITE_ATTACHMENT_CATEGORIES = [

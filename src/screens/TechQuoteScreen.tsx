@@ -32,7 +32,6 @@ import { agreementWithdrawal, DEPOSIT_SEQUENCE } from '@/lib/payment/rules'
 import { ApiError } from '@/lib/api/errors'
 import type { OnSiteDecision, QuotationView } from '@/lib/api/types'
 import {
-  blockedKindsOf,
   DECISION_TEXT,
   formatQuotationMoney as money,
   issueErrorMessage,
@@ -42,6 +41,7 @@ import {
 } from '@/lib/quotation/display'
 import {
   canCreateCart,
+  surveyBlocksQuotation,
   canRecordAgreed,
   cartIssueBlockers,
   customerTotal,
@@ -73,7 +73,6 @@ export function TechQuoteScreen() {
   const writing = useCartWriting()
   const [error, setError] = useState<string | null>(null)
   const [flaggedLineIds, setFlaggedLineIds] = useState<string[]>([])
-  const [flaggedKinds, setFlaggedKinds] = useState<string[]>([])
   const [presenting, setPresenting] = useState(false)
   const [deciding, setDeciding] = useState<OnSiteDecision | null>(null)
 
@@ -125,10 +124,8 @@ export function TechQuoteScreen() {
     try {
       await issue.mutateAsync({ quotationId: q.quotationId, revision: q.revision })
       setFlaggedLineIds([])
-      setFlaggedKinds([])
     } catch (e) {
       if (e instanceof ApiError) setFlaggedLineIds(priceProblemLineIds(e.details))
-      setFlaggedKinds(blockedKindsOf(e))
       setError(issueErrorMessage(e, q))
     }
   }
@@ -149,7 +146,7 @@ export function TechQuoteScreen() {
     else if (view.contractId)
       Alert.alert(
         'Đã ghi khách đồng ý',
-        'Hợp đồng 30/70 đã được lập theo báo giá này. Bước tiếp theo: kiểm tra, bổ sung rồi bấm Hoàn tất để ký; khách và Smart Solar ký xong mới thu khoản 30%.',
+        'Hợp đồng 30/70 đã được lập theo báo giá này. Bước tiếp theo: kiểm tra, bổ sung rồi bấm Gửi cho khách; khách và Smart Solar ký xong mới thu khoản 30%.',
         [
           { text: 'Để sau', style: 'cancel' },
           { text: 'Hoàn tất hợp đồng', onPress: openReview },
@@ -215,9 +212,9 @@ export function TechQuoteScreen() {
             />
           }
         />
-      ) : feasibility === 'NOT_FEASIBLE' && !working ? (
-        <Callout tone="warning" title="Biên bản kết luận không lắp được">
-          Không lập báo giá lắp đặt cho công trình này. Kết luận sai thì bổ sung biên bản khảo sát trước.
+      ) : surveyBlocksQuotation(feasibility) && !working ? (
+        <Callout tone="warning" title="Khảo sát chưa đủ điều kiện lắp đặt">
+          Chỉ biên bản kết luận Lắp được mới lập báo giá. Đánh giá sai thì bổ sung biên bản khảo sát trước.
         </Callout>
       ) : draft ? (
         <CartEditor
@@ -230,7 +227,6 @@ export function TechQuoteScreen() {
             error: catalog.error ? catalog.error.message : null,
           }}
           flaggedLineIds={flaggedLineIds}
-          flaggedKinds={flaggedKinds}
           onError={setError}
         />
       ) : issued ? (

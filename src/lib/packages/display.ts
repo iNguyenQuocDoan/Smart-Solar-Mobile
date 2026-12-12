@@ -220,8 +220,9 @@ const PAYMENT_STATUSES: Record<string, { label: string; tone: Tone }> = {
   CANCELLED: { label: 'Link đã huỷ', tone: 'neutral' },
   EXPIRED: { label: 'Link đã hết hạn', tone: 'neutral' },
   FAILED: { label: 'Không tạo được link', tone: 'neutral' },
-  REVIEW_REQUIRED: { label: 'Chờ Smart Solar đối soát', tone: 'warning' },
-  REFUND_REQUIRED: { label: 'Chờ Smart Solar hoàn tiền', tone: 'warning' },
+  // REFUND_REQUIRED chỉ còn ở dữ liệu cũ: hiện như REVIEW_REQUIRED, không hứa hoàn tiền
+  REVIEW_REQUIRED: { label: 'Đã nhận tiền, đang đối soát', tone: 'warning' },
+  REFUND_REQUIRED: { label: 'Đã nhận tiền, đang đối soát', tone: 'warning' },
 }
 
 /** Lần trả tiền mặt: chỉ thành đã trả khi kỹ thuật viên của công trình xác nhận đã nhận tiền */
@@ -259,7 +260,7 @@ export function paymentOutcome(
     case 'REFUND_REQUIRED':
       return {
         tone: 'warning',
-        text: 'Khoản tiền này cần nhân viên Smart Solar kiểm tra thủ công (số tiền không khớp hoặc trả sau hạn).',
+        text: 'SmartSolar đã nhận khoản tiền, đang được đối soát.',
       }
     default:
       return null
@@ -284,7 +285,7 @@ const PACKAGE_ERRORS: Record<string, string> = {
     'Trạng thái hiện tại không cho phép thao tác này: hợp đồng chưa thanh toán đủ, hoặc kỳ gia hạn không còn hiệu lực.',
   AFTER_SALES_PROJECT_NOT_FOUND: 'Không tìm thấy hợp đồng này trong tài khoản của bạn.',
   AFTER_SALES_PAID_CANCELLATION_UNSUPPORTED:
-    'Gói đã thanh toán không huỷ được trên hệ thống, vì hệ thống không xử lý hoàn tiền. Liên hệ Smart Solar.',
+    'Gói đã thanh toán không huỷ được trên ứng dụng. Liên hệ Smart Solar nếu cần hỗ trợ.',
   AFTER_SALES_REASON_REQUIRED: 'Ghi lý do huỷ.',
   PAYMENT_CHECKOUT_IN_PROGRESS:
     'Đang có một lần thanh toán chưa xong cho gói cùng loại. Thanh toán hoặc huỷ đơn đó ở Gói của tôi trước.',

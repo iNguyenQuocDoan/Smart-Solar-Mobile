@@ -15,7 +15,7 @@ import { repairQuotationService } from '@/lib/api/services'
 import type { AfterSalesVisit, CashConfirmRequest, Product, ServiceItem } from '@/lib/api/types'
 import { remediesText } from '@/lib/contract/warranty'
 import { formatMoney } from '@/lib/format'
-import { attemptStatusLabel, paymentErrorMessage } from '@/lib/payment/display'
+import { RECONCILIATION_TEXT, attemptStatusLabel, isReconciling, paymentErrorMessage } from '@/lib/payment/display'
 import { canConfirmCash, cashReceiptUnderReview, legacyOpenReceipt } from '@/lib/payment/rules'
 import {
   COMPONENT_KINDS,
@@ -199,7 +199,9 @@ function QuotationBlock({
       ) : null}
       {view.paymentState === 'SETTLING' ? <Note>Đã nhận tiền, đang ghi vào báo giá.</Note> : null}
       {view.paymentState === 'NOT_PAYABLE' && view.quotationStatus === 'ACCEPTED' && view.current ? (
-        <Note tone="warning">{attemptStatusLabel(view.current.status)}. Báo kinh doanh xử lý.</Note>
+        <Note tone="warning">
+          {isReconciling(view.current.status) ? RECONCILIATION_TEXT : `${attemptStatusLabel(view.current.status)}.`}
+        </Note>
       ) : null}
       {view.paymentState === 'AWAITING_PAYMENT' ? (
         <View style={styles.actions}>

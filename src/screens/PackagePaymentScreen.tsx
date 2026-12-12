@@ -91,8 +91,8 @@ export function PackagePaymentScreen() {
       <Panel>
         {payable && cash ? (
           <Note>
-            Trả tiền mặt cho kỹ thuật viên của công trình. Kỹ thuật viên sẽ xác nhận khi nhận tiền; trạng thái tự cập
-            nhật lúc đó và gói chưa có hiệu lực trước lúc đó.
+            Trả tiền mặt cho kỹ thuật viên của công trình. Kỹ thuật viên sẽ xác nhận thanh toán sau khi nhận tiền mặt;
+            trạng thái tự cập nhật lúc đó và gói chưa có hiệu lực trước lúc đó.
           </Note>
         ) : payable && isCheckoutUrl(attempt.checkoutUrl) ? (
           <Note>

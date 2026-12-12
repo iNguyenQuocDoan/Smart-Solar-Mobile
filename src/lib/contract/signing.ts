@@ -50,7 +50,7 @@ export const paymentTermText = (term: { status: string; dueAt: string | null }) 
 /** Lý do chưa ký được (`blockers` của gói ký) như khách đọc */
 const BLOCKERS: Record<string, string> = {
   CONTRACT_NOT_FINALIZED: 'Kỹ thuật viên đang hoàn tất hợp đồng. Bạn sẽ nhận thông báo khi hợp đồng sẵn sàng để ký.',
-  SURVEY_NOT_FEASIBLE: 'Biên bản khảo sát chưa đủ đánh giá kỹ thuật. Kỹ thuật viên sẽ bổ sung.',
+  SURVEY_NOT_FEASIBLE: 'Khảo sát chưa đủ điều kiện lắp đặt. Kỹ thuật viên sẽ bổ sung biên bản.',
   WARRANTY_POLICY_MISSING: 'Một số hạng mục chưa có chính sách bảo hành. Smart Solar đang bổ sung.',
   COMPANY_IDENTITY_NOT_CONFIGURED: 'Smart Solar chưa khai đủ thông tin bên bán. Liên hệ Smart Solar.',
   SIGNING_RESET_PENDING: 'Smart Solar đề nghị ký lại. Trả lời đề nghị bên dưới trước.',
@@ -120,9 +120,8 @@ const TECH_STATES: Record<string, { label: string; tone: Tone }> = {
 export const techSigningState = (state: string) => TECH_STATES[state] ?? { label: state, tone: 'neutral' as Tone }
 
 const TECH_BLOCKERS: Record<string, string> = {
-  CONTRACT_NOT_FINALIZED: 'Hợp đồng chưa hoàn tất. Kiểm tra rồi bấm Hoàn tất để ký.',
-  SURVEY_NOT_FEASIBLE:
-    'Biên bản khảo sát thiếu đánh giá kỹ thuật hoặc kết luận không lắp được. Bổ sung biên bản trước.',
+  CONTRACT_NOT_FINALIZED: 'Hợp đồng chưa hoàn tất. Kiểm tra rồi bấm Gửi cho khách.',
+  SURVEY_NOT_FEASIBLE: 'Khảo sát chưa đủ điều kiện lắp đặt. Bổ sung biên bản trước.',
   WARRANTY_POLICY_MISSING: 'Có hạng mục chưa có chính sách bảo hành. Quản trị kích hoạt chính sách trên web.',
   COMPANY_IDENTITY_NOT_CONFIGURED: 'Smart Solar chưa khai đủ thông tin bên bán. Báo quản trị hệ thống.',
   SIGNING_RESET_PENDING: 'Smart Solar đề nghị ký lại, chờ khách trả lời trong app.',

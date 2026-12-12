@@ -6,6 +6,7 @@ import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { useRealtime } from '@/hooks/realtime'
+import { shouldRetryQuery } from '@/lib/api/errors'
 import { markOwnAction } from '@/hooks/tabAlert'
 import { isMobileRole } from '@/lib/auth/roles'
 import { bindUploadQueryClient, surveyUploads } from '@/lib/onsiteSurvey/surveyUpload'
@@ -70,7 +71,7 @@ export default function RootLayout() {
   const [queryClient] = useState(
     () =>
       new QueryClient({
-        defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
+        defaultOptions: { queries: { staleTime: 30_000, retry: shouldRetryQuery } },
         // Thay đổi kéo theo thao tác của chính người dùng không báo đỏ trên tab
         mutationCache: new MutationCache({ onSettled: () => markOwnAction() }),
       }),

@@ -24,8 +24,7 @@ export const suitabilityLabel = (value: string | null | undefined) => labelOf(SU
 export const attachmentCategoryLabel = (value: string | null | undefined) =>
   labelOf(ONSITE_ATTACHMENT_CATEGORIES, value)
 export const obstacleKindLabel = (value: string | null | undefined) => labelOf(ONSITE_OBSTACLE_KINDS, value)
-
-/** Màu của kết luận: không lắp được là việc kinh doanh phải xử lý, có điều kiện là lưu ý */
+/** Màu của kết luận. "Có điều kiện" chỉ còn ở biên bản cũ và không còn được coi là lắp được */
 export function feasibilityTone(value: string | null | undefined): Tone {
   if (value === 'NOT_FEASIBLE') return 'danger'
   if (value === 'FEASIBLE_WITH_CONDITIONS') return 'warning'
@@ -54,7 +53,10 @@ const AMENDMENT_FIELD_LABELS: Record<string, string> = {
   structuralSuitability: 'Kết cấu mái',
   structuralAssessmentNotes: 'Nhận xét kết cấu',
   electricalSuitability: 'Kết luận đấu nối điện',
-  safetyRequirements: 'Yêu cầu an toàn',
+  fireSafetySuitability: 'An toàn PCCC',
+  // Chỉ còn trong lịch sử bổ sung của biên bản cũ
+  requiredPermits: 'Giấy tờ pháp lý',
+  safetyRequirements: 'Lưu ý an toàn thi công',
   installationFeasibility: 'Khả năng lắp đặt',
   feasibilityReasons: 'Lý do',
   proposedInverterLocation: 'Vị trí đặt inverter',
@@ -78,11 +80,13 @@ export const amendmentFieldLabel = (field: string) => AMENDMENT_FIELD_LABELS[fie
 const precise = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 6 })
 
 /** Giá trị cũ / mới của một ô trong lịch sử bổ sung; trống là "(trống)" */
-export function amendmentValueText(field: string, value: string | number | boolean | null) {
+export function amendmentValueText(field: string, value: string | number | boolean | readonly string[] | null) {
+  if (Array.isArray(value)) return value.join(', ') || '(trống)'
   if (value === null || value === '') return '(trống)'
   if (field === 'roofCondition') return roofConditionLabel(String(value))
   if (field === 'installationFeasibility') return feasibilityLabel(String(value))
-  if (field === 'structuralSuitability' || field === 'electricalSuitability') return suitabilityLabel(String(value))
+  if (field === 'structuralSuitability' || field === 'electricalSuitability' || field === 'fireSafetySuitability')
+    return suitabilityLabel(String(value))
   if (typeof value === 'number') {
     const unit = AMENDMENT_UNITS[field]
     const text = precise.format(value)

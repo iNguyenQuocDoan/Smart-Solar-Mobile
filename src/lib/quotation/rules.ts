@@ -34,11 +34,18 @@ export const isIssuedView = (q: Pick<QuotationView, 'status'>) =>
   q.status !== 'DRAFT' && q.status !== 'CANCELLED' && q.status !== 'SUPERSEDED'
 
 /**
+ * Chỉ biên bản FEASIBLE mới lập báo giá được (backend: QUOTATION_SURVEY_NOT_FEASIBLE). NOT_FEASIBLE, chưa hoàn thành (null) và
+ * kết luận "có điều kiện" của biên bản cũ đều chặn. `undefined` là chưa tải biên bản: để backend quyết
+ */
+export const surveyBlocksQuotation = (feasibility: string | null | undefined) =>
+  feasibility !== undefined && feasibility !== 'FEASIBLE'
+
+/**
  * Tạo giỏ mới: khảo sát kết luận lắp được, chưa có giỏ nháp, và chưa có bản nào đang chờ / đã đồng ý / khách muốn sửa / khách
  * không đồng ý (những bản đó trả lời bằng bản sửa). Bản nháp cũ của kinh doanh không chặn: backend đóng nó khi tạo giỏ
  */
 export function canCreateCart(list: Cart[], feasibility: string | null | undefined) {
-  if (feasibility === 'NOT_FEASIBLE') return false
+  if (surveyBlocksQuotation(feasibility)) return false
   return !list.some(
     (q) => isTechnicianDraft(q) || ['ISSUED', 'ACCEPTED', 'REVISION_REQUESTED', 'REJECTED'].includes(q.status),
   )
@@ -49,7 +56,7 @@ export function canCreateCart(list: Cart[], feasibility: string | null | undefin
  * nháp hoặc đã có bản mới làm từ bản này (backend: QUOTATION_DRAFT_EXISTS, QUOTATION_CANNOT_REVISE)
  */
 export function canReviseCart(q: Cart, list: Cart[], feasibility?: string | null) {
-  if (feasibility === 'NOT_FEASIBLE') return false
+  if (surveyBlocksQuotation(feasibility)) return false
   if (!['ISSUED', 'REVISION_REQUESTED', 'REJECTED'].includes(q.status)) return false
   if (list.some((other) => other.status === 'DRAFT')) return false
   return !list.some((other) => other.previousQuotationId === q.quotationId)
@@ -62,7 +69,7 @@ export function cartIssueBlockers(
 ): string[] {
   if (!isTechnicianDraft(q)) return []
   const reasons: string[] = []
-  if (feasibility === 'NOT_FEASIBLE') reasons.push('Biên bản khảo sát kết luận không lắp được.')
+  if (surveyBlocksQuotation(feasibility)) reasons.push('Khảo sát chưa đủ điều kiện lắp đặt.')
   if (q.lines.length === 0) reasons.push('Thêm ít nhất một sản phẩm.')
   return reasons
 }
@@ -90,15 +97,6 @@ export function addedQuantity(
 ) {
   const same = lines.find((l) => l.productId === productId)
   return same ? same.quantity + quantity : quantity
-}
-
-/** Loại hàng nên có trong một báo giá lắp đặt; backend không bắt buộc nên chỉ nhắc */
-export const CART_EXPECTED_TYPES = ['SOLAR_PANEL', 'INVERTER', 'INSTALLATION_LABOR'] as const
-
-/** Loại hàng còn thiếu trong giỏ. Backend ghi mã loại sản phẩm vào `description` của dòng giỏ */
-export function missingCartTypes(q: Pick<QuotationView, 'lines'>) {
-  const present = new Set(q.lines.map((l) => (l.description ?? '').trim().toUpperCase()))
-  return CART_EXPECTED_TYPES.filter((type) => !present.has(type))
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -197,21 +195,6 @@ export const hasServicePackages = (q: Packages) => quotationPackages(q).length >
 
 export const packageOfKind = (q: Packages, kind: string) => quotationPackages(q).find((p) => p.kind === kind) ?? null
 
-/**
- * Loại gói kỹ thuật viên được chọn / đổi trên báo giá: chỉ gói bảo vệ thiên tai (luồng 4). Ứng dụng không bán gói bảo trì;
- * backend và web vẫn giữ loại này
- */
-export const SELLABLE_BUNDLED_KINDS = ['DISASTER_PROTECTION'] as const
-
-export const isSellableBundledKind = (kind: string) => (SELLABLE_BUNDLED_KINDS as readonly string[]).includes(kind)
-
-/**
- * Dòng gói hiện trên giỏ: loại bán được, cộng gói bảo trì đã gắn từ trước (hiện để không giấu tiền khỏi tổng, chỉ bỏ được, không
- * chọn / đổi được)
- */
-export const editorKinds = (q: Packages): BundledKind[] =>
-  BUNDLED_KINDS.filter((kind) => isSellableBundledKind(kind) || packageOfKind(q, kind) !== null)
-
 /** Gói theo thứ tự loại (bảo trì trước) */
 export function packagesInKindOrder<T extends { kind: string }>(list: T[]) {
   const rank = (kind: string) => {
@@ -248,43 +231,6 @@ export function quotationAmounts(q: Totals) {
 /** Tổng giá trị báo giá trình bày cho khách */
 export const customerTotal = (q: Pick<QuotationView, 'totalAmount' | 'grandTotal'>) => q.grandTotal ?? q.totalAmount
 
-/** Số tấm pin để gắn gói: số nguyên dương do backend tính, không thì null */
-export function validPanelQuantity(q: Pick<QuotationView, 'panelQuantity'>) {
-  const n = q.panelQuantity
-  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : null
-}
-
-/** Vì sao chưa gắn được gói: `none` không có dòng tấm pin, `fractional` tổng tấm pin lẻ. Backend vẫn quyết định */
-export function panelQuantityProblem(q: Pick<QuotationView, 'panelQuantity' | 'lines'>): 'none' | 'fractional' | null {
-  if (validPanelQuantity(q) !== null) return null
-  const panels = q.lines.filter((l) => l.productId && (l.description ?? '').trim().toUpperCase() === 'SOLAR_PANEL')
-  const sum = Math.round(panels.reduce((s, l) => s + l.quantity, 0) * 1000) / 1000
-  return panels.length > 0 && sum > 0 && !Number.isInteger(sum) ? 'fractional' : 'none'
-}
-
-/**
- * Gói đi kèm sửa được chỉ trên giỏ nháp của kỹ thuật viên, khi máy chủ có gói đi kèm. Chọn / đổi gói cần số tấm pin hợp lệ; bỏ gói
- * thì luôn được (để gỡ gói trước khi bỏ tấm pin cuối cùng). `serverMissing`: giỏ nháp nhưng máy chủ chưa có gói đi kèm
- */
-export function packageEditing(
-  q: Pick<QuotationView, 'status' | 'origin' | 'servicePackages' | 'panelQuantity' | 'lines'>,
-) {
-  const draft = isTechnicianDraft(q)
-  const editable = draft && supportsServicePackages(q)
-  const problem = editable ? panelQuantityProblem(q) : null
-  return { editable, canSelect: editable && problem === null, problem, serverMissing: draft && !editable }
-}
-
-/** Gói chọn được: đang bán, tính theo tấm pin và đúng loại (danh mục của kỹ thuật viên đã lọc, kiểm thêm cho chắc) */
-export const isSelectablePackage = (p: { kind: string; isActive: boolean; pricingUnit?: string }, kind: string) =>
-  p.kind === kind && p.isActive && (p.pricingUnit ?? 'PER_PANEL') === 'PER_PANEL'
-
-/** Nút của một gói trong danh sách chọn: gói đang gắn thì không chọn lại, loại đã có gói thì là đổi gói */
-export function pickAction(current: Pick<QuotationServicePackageView, 'packageId'> | null, packageId: string) {
-  if (!current) return 'select' as const
-  return current.packageId === packageId ? ('current' as const) : ('replace' as const)
-}
-
 export type IssuePackageProblem = { kind: string; packageId: string | null; code: string | null }
 
 /** Gói chặn việc chốt báo giá (`details.packages[{ kind, packageId, code }]`): ngừng bán, đổi đơn vị tính, không còn trong danh mục */
@@ -316,6 +262,6 @@ export function quotationStage(list: QuotationView[], feasibility: string | null
   if (q && q.status === 'REJECTED') return { kind: 'rejected' }
   if (q && q.status === 'ACCEPTED')
     return { kind: 'accepted', acceptedAt: q.acceptedAt, hasContract: Boolean(q.contractId) }
-  if (feasibility === 'NOT_FEASIBLE') return { kind: 'not-feasible' }
+  if (surveyBlocksQuotation(feasibility)) return { kind: 'not-feasible' }
   return { kind: 'none', canCreate: canCreateCart(list, feasibility) }
 }

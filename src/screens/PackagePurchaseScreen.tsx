@@ -257,7 +257,7 @@ function Purchase({
           />
           <Note>
             {method === 'CASH'
-              ? 'Bạn trả tiền mặt cho kỹ thuật viên của công trình. Kỹ thuật viên sẽ xác nhận khi nhận tiền; gói chỉ được ghi nhận sau lúc đó.'
+              ? 'Bạn trả tiền mặt cho kỹ thuật viên của công trình. Kỹ thuật viên sẽ xác nhận thanh toán sau khi nhận tiền mặt; gói chỉ được ghi nhận sau lúc đó.'
               : 'Hệ thống tạo link PayOS riêng cho đơn này, trả trước toàn bộ. Gói chỉ được ghi nhận khi PayOS xác nhận đã nhận tiền.'}
           </Note>
           <Note>Số phải trả là số trên đơn thanh toán hệ thống tạo.</Note>

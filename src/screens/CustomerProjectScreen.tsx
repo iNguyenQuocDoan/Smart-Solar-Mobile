@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { StyleSheet, Text, View } from 'react-native'
 import { WarrantySchedule } from '@/components/contract/WarrantySchedule'
+import { CustomerAcceptance } from '@/components/installation/CustomerAcceptance'
 import { PhotoGrid } from '@/components/Photos'
 import { ProjectAssetRows } from '@/components/ProjectAssets'
 import { EnergyRows } from '@/components/ProjectEnergy'
@@ -20,6 +21,7 @@ import { useContractWarranty } from '@/hooks/contracts'
 import { useHandover, useMyProject, useWarranty } from '@/hooks/queries'
 import { installationService } from '@/lib/api/services'
 import type { CustomerProject, ProjectAcceptance } from '@/lib/api/types'
+import { canDecideAcceptance } from '@/lib/customerAcceptance'
 import { dateOf, formatAppointment, formatDate, formatMoment } from '@/lib/format'
 import {
   acceptanceDecision,
@@ -31,8 +33,8 @@ import {
 } from '@/lib/installation'
 import { useAppTheme } from '@/theme/theme'
 
-// Trang một công trình của khách, chỉ xem: tình hình, lịch, thiết bị đã lắp (hạn bảo hành theo biên bản bàn giao), ảnh thi
-// công và các lần nghiệm thu. Sản lượng dự kiến, thiết bị đo như ở Tổng quan. Nghiệm thu vẫn làm trên web như cổng khách hàng; ở đây chỉ nói bước tiếp theo
+// Trang một công trình của khách: tình hình, lịch, thiết bị đã lắp (hạn bảo hành theo biên bản bàn giao), ảnh thi công và các lần
+// nghiệm thu. Kỹ thuật viên báo hoàn thành thì khách nghiệm thu hoặc yêu cầu sửa lại ngay tại đây. Sản lượng dự kiến, thiết bị đo như ở Tổng quan
 
 function Progress({ project }: { project: CustomerProject }) {
   const status = projectStatus(project.status)
@@ -175,6 +177,7 @@ export function CustomerProjectScreen() {
         <>
           <PageHeader title={projectTitle(p.projectId)} />
           <Progress project={p} />
+          {canDecideAcceptance(p) ? <CustomerAcceptance project={p} reload={() => void query.refetch()} /> : null}
           {p.assets.length > 0 ? (
             <Panel>
               <SectionTitle detail={`${assetUnits(p.assets)} thiết bị`}>Thiết bị đã lắp</SectionTitle>

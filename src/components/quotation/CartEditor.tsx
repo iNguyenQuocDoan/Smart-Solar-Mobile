@@ -1,15 +1,14 @@
 import { useMemo, useState } from 'react'
 import { Alert, StyleSheet, View } from 'react-native'
 import { Note } from '@/components/form'
-import { BundledPackagesEditor } from '@/components/quotation/BundledPackages'
 import { CartLineSheet, type CartLineTarget } from '@/components/quotation/CartLineSheet'
-import { Callout, PricingSummary, QuotationLines } from '@/components/quotation/QuotationContent'
+import { PricingSummary, QuotationLines } from '@/components/quotation/QuotationContent'
 import { ProductPicker } from '@/components/survey/ProductPicker'
 import { Button, StateView } from '@/components/ui'
 import { useAddCartLine, useCartWriting, useRemoveCartLine } from '@/hooks/techJob'
 import type { OnSiteSurveyBillOfMaterials, Product, QuotationLineView, QuotationView } from '@/lib/api/types'
-import { expectedTypeLabel, quotationErrorMessage } from '@/lib/quotation/display'
-import { bomCartPlan, CART_MAX_LINES, cartIssueBlockers, isCartSellable, missingCartTypes } from '@/lib/quotation/rules'
+import { quotationErrorMessage } from '@/lib/quotation/display'
+import { bomCartPlan, CART_MAX_LINES, cartIssueBlockers, isCartSellable } from '@/lib/quotation/rules'
 
 // Giỏ báo giá nháp của kỹ thuật viên: chọn sản phẩm danh mục và số lượng, backend tính giá, thuế, tổng. Lấy nhanh từ bảng vật tư
 // của biên bản khảo sát, đổi số lượng, bỏ dòng, chọn gói đi kèm. Nút chốt nằm ở thanh đáy của màn. Như CartEditor trong
@@ -21,16 +20,14 @@ export function CartEditor({
   billOfMaterials,
   catalog,
   flaggedLineIds,
-  flaggedKinds,
   onError,
 }: {
   quotation: QuotationView
   feasibility: string | null | undefined
   billOfMaterials: OnSiteSurveyBillOfMaterials | null | undefined
   catalog: { products: Product[] | undefined; loading: boolean; error: string | null }
-  /** Dòng / loại gói backend báo không định giá được lúc chốt */
+  /** Dòng backend báo không định giá được lúc chốt */
   flaggedLineIds: string[]
-  flaggedKinds: string[]
   onError: (message: string | null) => void
 }) {
   const add = useAddCartLine()
@@ -43,7 +40,6 @@ export function CartEditor({
   const busy = writing || filling
   const full = q.lines.length >= CART_MAX_LINES
   const blockers = cartIssueBlockers(q, feasibility)
-  const missing = missingCartTypes(q)
   const plan = catalog.products ? bomCartPlan(billOfMaterials, q.lines, catalog.products) : null
   // Chỉ sản phẩm đang bán, có giá VND mới vào được giỏ (backend: QUOTATION_PRODUCT_UNAVAILABLE, QUOTATION_PRICE_MISSING)
   const sellable = useMemo(
@@ -166,14 +162,6 @@ export function CartEditor({
         />
       </View>
       {full ? <Note>Báo giá đã đủ {CART_MAX_LINES} dòng.</Note> : null}
-
-      {q.lines.length > 0 && missing.length > 0 ? (
-        <Callout tone="warning" title="Chưa có đủ hạng mục thường gặp">
-          {`Chưa có: ${missing.map(expectedTypeLabel).join(', ')}. Vẫn chốt được nếu công trình không cần.`}
-        </Callout>
-      ) : null}
-
-      <BundledPackagesEditor quotation={q} flaggedKinds={flaggedKinds} onError={onError} />
 
       {q.lines.length > 0 ? <PricingSummary quotation={q} /> : null}
       {blockers.length > 0 ? <Note>{blockers.join(' ')}</Note> : null}

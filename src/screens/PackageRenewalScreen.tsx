@@ -176,7 +176,7 @@ function Renewal({ s, onBack }: { s: PackageSubscriptionView; onBack: () => void
             />
             <Note>
               {method === 'CASH'
-                ? 'Bạn trả tiền mặt cho kỹ thuật viên của công trình. Kỹ thuật viên sẽ xác nhận khi nhận tiền; kỳ mới chỉ được ghi nhận sau lúc đó.'
+                ? 'Bạn trả tiền mặt cho kỹ thuật viên của công trình. Kỹ thuật viên sẽ xác nhận thanh toán sau khi nhận tiền mặt; kỳ mới chỉ được ghi nhận sau lúc đó.'
                 : 'Trả trước toàn bộ qua PayOS. Kỳ mới chỉ được ghi nhận khi PayOS xác nhận đã nhận tiền.'}
             </Note>
           </View>

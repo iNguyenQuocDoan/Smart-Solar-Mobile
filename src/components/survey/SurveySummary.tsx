@@ -41,12 +41,18 @@ export function SurveySummary({ survey, products }: { survey: OnSiteSurveyView; 
       <KeyValue label="Tủ điện" value={t(d.electricalCabinetNotes)} />
       <KeyValue label="Đấu nối điện" value={t(d.electricalConnectionNotes)} />
       <SectionTitle>Phương án</SectionTitle>
+      <KeyValue label="An toàn phòng cháy chữa cháy" value={suitabilityLabel(d.fireSafetySuitability)} />
       <KeyValue label="Kết cấu mái" value={suitabilityLabel(d.structuralSuitability)} />
       {d.structuralAssessmentNotes ? <KeyValue label="Nhận xét" value={d.structuralAssessmentNotes} /> : null}
-      <KeyValue label="Đấu nối điện" value={suitabilityLabel(d.electricalSuitability)} />
-      <KeyValue label="An toàn" value={t(d.safetyRequirements)} />
-      <KeyValue label="Khả năng lắp" value={feasibilityLabel(d.installationFeasibility)} />
+      <KeyValue label="Kết nối điện" value={suitabilityLabel(d.electricalSuitability)} />
+      <KeyValue label="Kết luận" value={feasibilityLabel(d.installationFeasibility)} />
+      {d.installationFeasibility === 'FEASIBLE_WITH_CONDITIONS' ? (
+        <Text style={[styles.meta, { color: theme.warning }]}>
+          Biên bản cũ kết luận có điều kiện, không còn được coi là lắp được.
+        </Text>
+      ) : null}
       {d.feasibilityReasons ? <KeyValue label="Lý do" value={d.feasibilityReasons} /> : null}
+      {d.safetyRequirements ? <KeyValue label="An toàn thi công" value={d.safetyRequirements} /> : null}
       <KeyValue label="Vị trí inverter" value={t(d.proposedInverterLocation)} />
       <KeyValue label="Bố trí tấm pin" value={t(d.proposedPanelLayoutNotes)} />
       <SectionTitle>Vật tư</SectionTitle>

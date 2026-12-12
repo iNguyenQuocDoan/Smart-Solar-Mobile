@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  canStartInstallation,
+  startBlockedCode,
+  startBlockedText,
+  startErrorText,
   catalogIdentity,
   completionChecklist,
   cardCanRegister,
@@ -70,13 +74,12 @@ test('bước Lắp đặt: trả lời phân công, bắt đầu, đang làm, c
   assert.equal(answer.action, 'Trả lời phân công')
   assert.equal(answer.primary, true)
   const ready = installationStepText({ ...scheduled, canStart: true })
-  assert.match(ready.detail, /Bắt đầu lắp đặt/)
+  assert.match(ready.detail, /^Lắp đặt từ Thứ Sáu, 20\/11\/2026/)
+  assert.match(ready.detail, /bấm "Bắt đầu lắp đặt"/)
   assert.deepEqual([ready.action, ready.primary, ready.done], ['Mở công trình', true, false])
-  const early = installationStepText({ ...scheduled, startBlockedReason: 'INSTALLATION_TOO_EARLY_TO_START' })
-  assert.match(early.detail, /^Lắp đặt từ Thứ Sáu, 20\/11\/2026/)
-  assert.equal(early.primary, false)
-  const expired = installationStepText({ ...scheduled, startBlockedReason: 'INSTALLATION_SCHEDULE_EXPIRED' })
-  assert.match(expired.detail, /hết khung giờ/)
+  const unpaid = installationStepText({ ...scheduled, startBlockedReason: 'INSTALLATION_CONTRACT_NOT_PAID' })
+  assert.equal(unpaid.detail, 'Hợp đồng chưa hoàn tất ký kết hoặc thanh toán đặt cọc.')
+  assert.equal(unpaid.primary, false)
   assert.match(installationStepText(base).detail, /^Đang lắp đặt từ 20\/11 08:10/)
   const waiting = installationStepText({
     ...base,
@@ -314,4 +317,37 @@ test('thẻ thiết bị: đủ số hợp đồng thì ẩn nút ghi, kể cả
   assert.equal(cardCanRegister(card({ contracted: 5, registered: 2 }), 0), false)
   assert.equal(cardCanRegister(card({ contracted: 5, registered: 2 }), 3), true)
   assert.equal(cardCanRegister(card({ registrable: false }), null), false)
+})
+
+test('bắt đầu thi công: chỉ theo canStart của backend, lý do chặn theo mã', () => {
+  const scheduled = {
+    ...base,
+    status: 'SCHEDULED',
+    startedAt: null,
+    startConditions: { contractReady: true, surveyFeasible: true, blockedReason: null },
+  }
+  assert.equal(canStartInstallation({ ...scheduled, canStart: true }), true)
+  assert.equal(startBlockedCode({ ...scheduled, canStart: true }), null)
+  // Chưa nhận việc hoặc đã bắt đầu thì không bấm được dù backend báo canStart
+  assert.equal(canStartInstallation({ ...scheduled, canStart: true, myAssignmentStatus: 'PENDING' }), false)
+  assert.equal(canStartInstallation({ ...base, canStart: true }), false)
+  const messages = {
+    INSTALLATION_CONTRACT_NOT_PAID: 'Hợp đồng chưa hoàn tất ký kết hoặc thanh toán đặt cọc.',
+    INSTALLATION_SURVEY_NOT_VALID: 'Khảo sát chưa đủ điều kiện lắp đặt.',
+    INSTALLATION_ASSIGNMENT_NOT_ACCEPTED: 'Chưa xác nhận nhiệm vụ.',
+    INSTALLATION_INVALID_STATE: 'Dự án chưa ở trạng thái cho phép bắt đầu.',
+  }
+  for (const [code, text] of Object.entries(messages)) {
+    const blocked = { ...scheduled, startBlockedReason: code }
+    assert.equal(canStartInstallation(blocked), false, code)
+    assert.equal(startBlockedText(startBlockedCode(blocked)), text)
+    assert.equal(startErrorText(code), text)
+  }
+  // startBlockedReason trống thì đọc startConditions.blockedReason
+  const fromConditions = {
+    ...scheduled,
+    startConditions: { contractReady: true, surveyFeasible: false, blockedReason: 'INSTALLATION_SURVEY_NOT_VALID' },
+  }
+  assert.equal(startBlockedCode(fromConditions), 'INSTALLATION_SURVEY_NOT_VALID')
+  assert.equal(startErrorText('VALIDATION_FAILED'), null)
 })

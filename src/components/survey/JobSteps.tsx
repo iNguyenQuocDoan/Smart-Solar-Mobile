@@ -161,7 +161,7 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
         state={!hasContract ? 'todo' : finalized ? 'done' : 'current'}
         detail={
           !agreed || !contractId
-            ? 'Khách đồng ý báo giá thì hợp đồng được lập. Kiểm tra, bổ sung rồi bấm Hoàn tất để ký.'
+            ? 'Khách đồng ý báo giá thì hợp đồng được lập. Kiểm tra, bổ sung rồi bấm Gửi cho khách.'
             : legacyPaper
               ? 'Hợp đồng cũ (đặt cọc trước), ký bản giấy.'
               : review.isPending
@@ -173,7 +173,7 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
       >
         {hasContract && review.data && !legacyPaper ? (
           <Button
-            label={review.data.allowedActions.canSubmit && !finalized ? 'Hoàn tất để ký' : 'Xem hợp đồng'}
+            label={review.data.allowedActions.canSubmit && !finalized ? 'Gửi cho khách' : 'Xem hợp đồng'}
             icon="checkmark-done-outline"
             variant={review.data.allowedActions.canSubmit && !finalized ? 'primary' : 'secondary'}
             onPress={() => open('/tech/job/[id]/review')}

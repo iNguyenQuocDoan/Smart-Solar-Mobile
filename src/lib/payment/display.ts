@@ -34,9 +34,16 @@ const ATTEMPT_STATUSES: Record<string, string> = {
   CANCELLED: 'Đã huỷ',
   EXPIRED: 'Hết hạn',
   FAILED: 'Không tạo được link',
-  REVIEW_REQUIRED: 'Cần kiểm tra: số tiền không khớp',
-  REFUND_REQUIRED: 'Cần hoàn tiền: trả hai lần',
+  // Tiền đã nhận nhưng chưa áp dụng (sai số tiền, trả hai lần). Không có hoàn tiền trong ứng dụng; REFUND_REQUIRED chỉ còn ở dữ
+  // liệu cũ và hiện như REVIEW_REQUIRED
+  REVIEW_REQUIRED: 'Đã nhận tiền, đang đối soát',
+  REFUND_REQUIRED: 'Đã nhận tiền, đang đối soát',
 }
+
+/** Lần thanh toán đã nhận tiền nhưng chưa áp dụng: chỉ báo đang đối soát, không hứa hoàn tiền */
+export const isReconciling = (status: string | null | undefined) =>
+  status === 'REVIEW_REQUIRED' || status === 'REFUND_REQUIRED'
+export const RECONCILIATION_TEXT = 'SmartSolar đã nhận khoản tiền, đang được đối soát.'
 export const attemptStatusLabel = (status: string) => ATTEMPT_STATUSES[status] ?? status
 export const attemptMethodLabel = (method: string) => (method === 'CASH' ? 'Tiền mặt' : 'Mã QR PayOS')
 

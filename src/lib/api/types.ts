@@ -410,9 +410,20 @@ export type CustomerProject = {
   completedAt: string | null
   handoverAt: string | null
   cancelledAt: string | null
+  /** Lượt báo hoàn thành hiện tại; backend cũ không gửi */
+  currentRound?: number
+  /** Gửi làm `expectedRevision` khi nghiệm thu; backend cũ không gửi */
+  revision?: number
   assets: ProjectAsset[]
   evidence?: ProjectEvidence[]
   acceptances?: ProjectAcceptance[]
+}
+
+/** POST …/installation-projects/{id}/acceptance. Yêu cầu sửa lại thì `reason` bắt buộc (≤ 2000 ký tự) */
+export type CustomerAcceptanceRequest = {
+  decision: 'ACCEPT' | 'REQUEST_REWORK'
+  reason: string | null
+  expectedRevision: number | null
 }
 
 /** Biên bản bàn giao, có hạn bảo hành từng thiết bị (chỉ công trình đã bàn giao) */
@@ -543,6 +554,7 @@ export type OnSiteSurveyRequest = {
   roofCondition?: string | null
   electricalCabinetNotes?: string | null
   electricalConnectionNotes?: string | null
+  /** Không gửi: backend tự kết luận từ ba tiêu chí (gửi khác kết quả đó thì 400) */
   installationFeasibility?: string | null
   structuralSuitability?: string | null
   structuralAssessmentNotes?: string | null
@@ -556,6 +568,8 @@ export type OnSiteSurveyRequest = {
   notes?: string | null
   obstacles?: OnSiteSurveyObstacleRequest[] | null
   billOfMaterials?: BillOfMaterialsRequest
+  /** SUITABLE | NOT_SUITABLE: đánh giá PCCC của kỹ thuật viên, không phải giấy phép */
+  fireSafetySuitability?: string | null
 }
 
 export type OnSiteSurveyAttachmentRequest = { fileId: string; category: string; caption?: string | null }
@@ -593,9 +607,9 @@ export type OnSiteSurveyData = {
   roofCondition: string | null
   electricalCabinetNotes: string | null
   electricalConnectionNotes: string | null
-  /** FEASIBLE | FEASIBLE_WITH_CONDITIONS | NOT_FEASIBLE */
+  /** FEASIBLE | NOT_FEASIBLE, backend tự suy ra. FEASIBLE_WITH_CONDITIONS chỉ còn ở biên bản cũ và không được coi là lắp được */
   installationFeasibility: string | null
-  /** SUITABLE | SUITABLE_WITH_CONDITIONS | NOT_SUITABLE; biên bản trước V3 không có năm ô này */
+  /** SUITABLE | NOT_SUITABLE (SUITABLE_WITH_CONDITIONS ở biên bản cũ); biên bản trước V3 không có các ô này */
   structuralSuitability?: string | null
   structuralAssessmentNotes?: string | null
   electricalSuitability?: string | null
@@ -608,6 +622,7 @@ export type OnSiteSurveyData = {
   notes: string | null
   obstacles: OnSiteSurveyObstacleView[] | null
   billOfMaterials: OnSiteSurveyBillOfMaterials | null
+  fireSafetySuitability?: string | null
 }
 
 export type OnSiteSurveyAttachmentView = {
@@ -651,7 +666,7 @@ export type OnSiteSurveyView = {
   updatedAt: string
 }
 
-/** GET …/onsite-survey/pre-survey-estimate: bản ước tính khách đã chọn lúc đánh giá, chỉ đọc, không phải số đo thực tế */
+/** Sản lượng ước tính khách chọn lúc đánh giá (`estimatedProduction` của hợp đồng); mô phỏng, không phải số đo thực tế */
 export type PreSurveyEstimate = {
   source: string
   selectedAt: string
@@ -805,6 +820,15 @@ export type ContractedEquipment = {
 }
 
 /** Công trình lắp đặt theo góc nhìn kỹ thuật viên phụ trách; mọi thao tác trả lại bản mới */
+/** Điều kiện bắt đầu thi công (StartConditionsView). `blockedReason` là mã lỗi nút bắt đầu sẽ trả, null là bắt đầu được */
+export type StartConditions = {
+  /** Hợp đồng đã ký đủ và đã thanh toán đặt cọc */
+  contractReady: boolean
+  /** Khảo sát kết luận Lắp được */
+  surveyFeasible: boolean
+  blockedReason: string | null
+}
+
 export type InstallationProject = {
   projectId: string
   /** SCHEDULED | IN_PROGRESS | PENDING_CUSTOMER_ACCEPTANCE | REWORK_REQUIRED | COMPLETED | CANCELLED ... */
@@ -832,6 +856,8 @@ export type InstallationProject = {
   revision: number
   canStart: boolean
   startBlockedReason: string | null
+  /** Hai điều kiện bắt đầu thi công; backend cũ không gửi */
+  startConditions?: StartConditions | null
   evidence: { evidenceId: string; fileId: string; round: number; caption: string | null; addedAt: string }[]
   /** Một dòng là một thiết bị có serial (`quantity` 1) hoặc một lô đếm số (`serialNumber` null) */
   assets: (ProjectAsset & { assetId: string; productId: string | null; registeredAt?: string | null })[]
@@ -964,7 +990,7 @@ export type QuotationView = {
   grandTotal?: number | null
 }
 
-/** GET /technician/service-packages?kind=: gói tính theo tấm pin đang bán của một loại, để gắn vào báo giá */
+/** Một gói dịch vụ trong danh mục (gói bảo vệ thiên tai, gói bảo trì) */
 export type ServicePackageView = {
   packageId: string
   kind: string

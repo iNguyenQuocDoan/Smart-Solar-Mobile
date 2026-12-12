@@ -7,6 +7,8 @@ import {
   reviewFinalized,
   reviewStepText,
   supplementBody,
+  SUPPLEMENT_PRESETS,
+  supplementDefault,
   supplementError,
 } from '../src/lib/contract/review.ts'
 import {
@@ -53,7 +55,7 @@ test('hoàn tất hợp đồng (V4): đã hoàn tất khi bản hoàn tất cò
   const returned = reviewStepText({ status: 'RETURNED', approvalCurrent: false, reason: 'Thiếu CCCD' })
   assert.equal(returned.done, false)
   assert.match(returned.detail, /Quản lý từ chối: Thiếu CCCD/)
-  assert.match(reviewStepText({ status: 'DRAFT', approvalCurrent: false, reason: null }).detail, /Hoàn tất để ký/)
+  assert.match(reviewStepText({ status: 'DRAFT', approvalCurrent: false, reason: null }).detail, /Gửi cho khách/)
   assert.equal(reviewStepText({ status: 'PENDING_REVIEW', approvalCurrent: true, reason: null }).done, true)
 })
 
@@ -63,12 +65,18 @@ test('lỗi hoàn tất: mục khảo sát và dòng bảo hành còn thiếu, b
       code: 'CONTRACT_SURVEY_NOT_FEASIBLE',
       details: { missingAssessment: ['structuralSuitability'] },
     }),
-    /còn thiếu: structuralSuitability/,
+    /còn thiếu đánh giá: structuralSuitability/,
   )
   assert.match(
     finalizeErrorText({ code: 'CONTRACT_WARRANTY_POLICY_MISSING', details: { missingPolicyLines: ['Inverter X'] } }),
     /chính sách bảo hành: Inverter X/,
   )
+  assert.equal(
+    finalizeErrorText({ code: 'CONTRACT_SURVEY_NOT_FEASIBLE' }),
+    'Khảo sát chưa đủ điều kiện lắp đặt nên không hoàn tất được hợp đồng.',
+  )
+  // Mã đã gỡ ở backend không còn câu riêng
+  assert.equal(finalizeErrorText({ code: 'CONTRACT_SURVEY_CONDITIONS_NOT_CONFIRMED' }), null)
   assert.match(finalizeErrorText({ code: 'CONTRACT_STALE_REVISION' }), /tải lại/)
   assert.match(finalizeErrorText({ code: 'CONTRACT_INVALID_STATE' }), /Khách đã ký/)
   assert.equal(finalizeErrorText({ code: 'VALIDATION_FAILED' }), null)
@@ -153,7 +161,7 @@ test('tiến độ bước ký của kỹ thuật viên theo gói ký (chỉ đ�
   assert.match(techSignStepText(pkg({ state: 'NOT_READY', blockers: ['SIGNING_RESET_PENDING'] })).detail, /ký lại/)
   assert.match(
     techSignStepText(pkg({ state: 'NOT_READY', blockers: ['CONTRACT_NOT_FINALIZED'] })).detail,
-    /Hoàn tất để ký/,
+    /Gửi cho khách/,
   )
 })
 
@@ -259,4 +267,12 @@ test('danh sách hợp đồng của khách: chờ bạn ký, chờ đặt cọc
   )
   assert.equal(contractRowStatus({ status: 'AWAITING_SIGNATURE', paymentPlan: null }).todo, true)
   assert.equal(contractRowStatus({ status: 'PAID', paymentPlan: null }).todo, false)
+})
+
+test('bổ sung hợp đồng: không còn gợi ý lối vào công trình, người đại diện điền sẵn họ tên khách', () => {
+  assert.deepEqual([...SUPPLEMENT_PRESETS], ['identityDocument', 'representative'])
+  assert.equal(supplementDefault('representative', { customerName: '  Nguyễn Văn A ' }), 'Nguyễn Văn A')
+  assert.equal(supplementDefault('representative', { customerName: null }), '')
+  assert.equal(supplementDefault('representative', null), '')
+  assert.equal(supplementDefault('identityDocument', { customerName: 'Nguyễn Văn A' }), '')
 })

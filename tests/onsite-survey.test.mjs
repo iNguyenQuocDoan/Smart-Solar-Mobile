@@ -15,7 +15,8 @@ import {
   emptyCabinetParts,
   parseCabinetNotes,
 } from '../src/lib/onsiteSurvey/electricalCabinet.ts'
-import { directionLabel } from '../src/lib/onsiteSurvey/display.ts'
+import { directionLabel, feasibilityLabel } from '../src/lib/onsiteSurvey/display.ts'
+import { deriveFeasibility } from '../src/lib/onsiteSurvey/vocabulary.ts'
 import {
   adjacentSection,
   clearTouchedErrors,
@@ -26,8 +27,10 @@ import {
   newObstacleRow,
   obstacleErrorKey,
   sectionOfField,
+  needsFeasibilityReasons,
   sectionStatus,
   serverOnSiteSurveyErrors,
+  surveyFeasibility,
   toRequest,
   validateOnSiteSurvey,
 } from '../src/lib/onsiteSurvey/form.ts'
@@ -83,7 +86,7 @@ const fullForm = () => ({
   roofCondition: 'GOOD',
   structuralSuitability: 'SUITABLE',
   electricalSuitability: 'SUITABLE',
-  installationFeasibility: 'FEASIBLE',
+  fireSafetySuitability: 'SUITABLE',
   electricalCabinetNotes: 'Vị trí: Nhà xe, gara',
 })
 
@@ -129,7 +132,12 @@ test('lưu nháp chỉ kiểm khoảng giá trị; hoàn thành đòi đủ ô b
   const empty = formFromView(view())
   assert.deepEqual(validateOnSiteSurvey(empty, { forCompletion: false }), {})
   const missing = validateOnSiteSurvey(empty, { forCompletion: true })
+  // 8 ô mái, tủ điện, 3 tiêu chí; an toàn thi công, vị trí inverter không bắt buộc
   assert.equal(Object.keys(missing).length, 12)
+  assert.equal(missing.fireSafetySuitability, 'Chọn Đạt hoặc Không đạt.')
+  assert.equal(missing.safetyRequirements, undefined)
+  assert.equal(missing.proposedInverterLocation, undefined)
+  assert.equal(missing.installationFeasibility, undefined)
   assert.equal(missing.roofType, 'Ghi loại mái.')
   assert.deepEqual(validateOnSiteSurvey(fullForm(), { forCompletion: true }), {})
 })
@@ -147,20 +155,44 @@ test('khoảng giá trị như backend', () => {
   assert.ok(validateOnSiteSurvey(obstacle, { forCompletion: false })[obstacleErrorKey(0, 'heightM')])
 })
 
-test('kết luận V3: ô mới luôn gửi lại, lý do bắt buộc khi có điều kiện, không đạt thì không "Lắp được"', () => {
+test('kết luận do backend suy ra: không gửi installationFeasibility, Không đạt thì bắt buộc lý do', () => {
   const form = formFromView(view({ structuralSuitability: 'SUITABLE', safetyRequirements: 'Ngắt khẩn cấp' }))
   assert.equal(toRequest(form, 1).structuralSuitability, 'SUITABLE')
   assert.equal(toRequest(form, 1).safetyRequirements, 'Ngắt khẩn cấp')
+  assert.equal('installationFeasibility' in toRequest(fullForm(), 1), false)
+  assert.equal('requiredPermits' in toRequest(fullForm(), 1), false)
+  assert.equal(toRequest(fullForm(), 1).fireSafetySuitability, 'SUITABLE')
   const { feasibilityReasons, ...oldDraft } = fullForm()
   assert.equal(feasibilityReasons, '')
   assert.equal(toRequest(oldDraft, 1).feasibilityReasons, null)
-  const conditional = { ...fullForm(), installationFeasibility: 'FEASIBLE_WITH_CONDITIONS' }
-  assert.deepEqual(validateOnSiteSurvey(conditional, { forCompletion: false }), {})
-  const errors = validateOnSiteSurvey(conditional, { forCompletion: true })
-  assert.deepEqual(Object.keys(errors), ['feasibilityReasons'])
+
+  assert.equal(surveyFeasibility(fullForm()), 'FEASIBLE')
+  assert.equal(needsFeasibilityReasons(fullForm()), false)
+  for (const field of ['fireSafetySuitability', 'structuralSuitability', 'electricalSuitability']) {
+    const failed = { ...fullForm(), [field]: 'NOT_SUITABLE' }
+    assert.equal(surveyFeasibility(failed), 'NOT_FEASIBLE')
+    assert.deepEqual(validateOnSiteSurvey(failed, { forCompletion: false }), {})
+    assert.deepEqual(Object.keys(validateOnSiteSurvey(failed, { forCompletion: true })), ['feasibilityReasons'])
+    assert.deepEqual(
+      validateOnSiteSurvey({ ...failed, feasibilityReasons: 'Tủ điện quá tải' }, { forCompletion: true }),
+      {},
+    )
+  }
+  assert.equal(surveyFeasibility({ ...fullForm(), electricalSuitability: '' }), null)
   assert.equal(sectionOfField('feasibilityReasons'), 'plan')
-  const unsuitable = { ...fullForm(), electricalSuitability: 'NOT_SUITABLE' }
-  assert.ok(validateOnSiteSurvey(unsuitable, { forCompletion: false }).installationFeasibility)
+  assert.equal(sectionOfField('fireSafetySuitability'), 'plan')
+})
+
+test('biên bản cũ "Đạt, có điều kiện" phải chọn lại; kết luận cũ có điều kiện không còn là lắp được', () => {
+  const old = { ...fullForm(), fireSafetySuitability: 'SUITABLE_WITH_CONDITIONS' }
+  assert.equal(validateOnSiteSurvey(old, { forCompletion: false }).fireSafetySuitability, 'Chọn Đạt hoặc Không đạt.')
+  assert.equal(surveyFeasibility(old), null)
+  assert.equal(deriveFeasibility(['SUITABLE', 'SUITABLE', 'SUITABLE']), 'FEASIBLE')
+  assert.equal(deriveFeasibility(['SUITABLE', 'NOT_SUITABLE', '']), 'NOT_FEASIBLE')
+  assert.equal(deriveFeasibility([]), null)
+  assert.equal(feasibilityLabel('FEASIBLE'), 'Lắp được')
+  assert.equal(feasibilityLabel('NOT_FEASIBLE'), 'Không lắp được')
+  assert.notEqual(feasibilityLabel('FEASIBLE_WITH_CONDITIONS'), 'Lắp được')
 })
 
 test('lỗi theo ô từ server dùng câu tiếng Việt của FE', () => {

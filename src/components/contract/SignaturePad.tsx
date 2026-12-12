@@ -9,7 +9,7 @@ import { useAppTheme } from '@/theme/theme'
 
 const INK = '#111111'
 const PAPER = '#ffffff'
-const HEIGHT = 180
+const HEIGHT = 240
 
 export type SignaturePadHandle = { toPng: () => Promise<string> }
 

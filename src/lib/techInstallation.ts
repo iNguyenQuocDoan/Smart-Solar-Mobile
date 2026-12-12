@@ -37,13 +37,20 @@ export const ASSET_TYPES = [
   { value: 'OTHER', label: 'Thiết bị khác' },
 ] as const
 
+/** Lý do chưa bắt đầu được (StartConditionsView.BlockedReason / startBlockedReason / mã lỗi của POST …/start) */
 const START_BLOCKED: Record<string, string> = {
-  INSTALLATION_ASSIGNMENT_NOT_ACCEPTED: 'Nhận việc trước rồi mới bắt đầu lắp đặt được.',
-  INSTALLATION_TOO_EARLY_TO_START: 'Chưa tới ngày lắp đặt.',
-  INSTALLATION_SCHEDULE_EXPIRED: 'Đã hết khung giờ lắp đặt. Báo quản lý xếp lại lịch trước khi bắt đầu.',
-  INSTALLATION_CHECKLIST_INCOMPLETE: 'Quản lý chưa hoàn tất các hạng mục trước thi công.',
-  INSTALLATION_READINESS_NOT_APPROVED: 'Quản lý chưa duyệt điều kiện kỹ thuật để thi công.',
+  INSTALLATION_CONTRACT_NOT_PAID: 'Hợp đồng chưa hoàn tất ký kết hoặc thanh toán đặt cọc.',
+  INSTALLATION_SURVEY_NOT_VALID: 'Khảo sát chưa đủ điều kiện lắp đặt.',
+  INSTALLATION_ASSIGNMENT_NOT_ACCEPTED: 'Chưa xác nhận nhiệm vụ.',
+  INSTALLATION_INVALID_STATE: 'Dự án chưa ở trạng thái cho phép bắt đầu.',
 }
+
+/** Lý do chặn hiện tại theo backend: ưu tiên `startBlockedReason` (gồm cả phân công / trạng thái) */
+export const startBlockedCode = (v: Pick<View, 'canStart' | 'startBlockedReason' | 'startConditions'>) =>
+  v.canStart ? null : (v.startBlockedReason ?? v.startConditions?.blockedReason ?? 'INSTALLATION_INVALID_STATE')
+
+/** Nút "Bắt đầu lắp đặt" bấm được: backend báo `canStart` cho phân công đang chờ lắp đặt của mình */
+export const canStartInstallation = (v: View) => awaitsStart(v) && v.canStart
 
 /** Chờ mình trả lời. Công trình đang làm mà quản lý đổi sang mình thì trạng thái công trình vẫn là IN_PROGRESS */
 export const awaitsAnswer = (v: Pick<View, 'myAssignmentStatus'>) => v.myAssignmentStatus === 'PENDING'
@@ -82,6 +89,9 @@ export const roundPhotoCount = (v: View) => v.evidence.filter((e) => e.round ===
 export const startBlockedText = (code: string | null | undefined) =>
   code ? (START_BLOCKED[code] ?? 'Chưa bắt đầu lắp đặt được.') : null
 
+/** Câu báo khi POST …/start bị từ chối; null với lỗi không thuộc điều kiện bắt đầu */
+export const startErrorText = (code: string | null | undefined) => (code ? (START_BLOCKED[code] ?? null) : null)
+
 /** Báo cáo cần ít nhất một tấm pin và một inverter (trừ khi công trình không bắt buộc) */
 export const missingAssetTypes = (v: Pick<View, 'assets' | 'requiresPanelAndInverterAssets'>) =>
   v.requiresPanelAndInverterAssets === false
@@ -103,10 +113,10 @@ export function nextStep(v: View, now: number): { text: string; tone: Tone } {
     return assignmentEnded(v, now)
       ? { text: 'Quá khung giờ được giao, báo quản lý xếp lại hoặc từ chối.', tone: 'warning' }
       : { text: '', tone: 'danger' }
-  if (v.status === 'SCHEDULED')
-    return v.canStart
-      ? { text: '', tone: 'danger' }
-      : { text: startBlockedText(v.startBlockedReason) ?? 'Chưa bắt đầu được.', tone: 'info' }
+  if (v.status === 'SCHEDULED') {
+    const code = startBlockedCode(v)
+    return code === null ? { text: '', tone: 'danger' } : { text: startBlockedText(code)!, tone: 'info' }
+  }
   const ready = roundPhotoCount(v) > 0 && missingAssetTypes(v).length === 0
   if (canWork(v) && ready && awaitsSubstitutionApproval(v))
     return { text: 'Thiết bị chưa khớp hợp đồng: ghi đủ hoặc chờ quản lý duyệt.', tone: 'info' }
@@ -141,10 +151,9 @@ export function installationStepText(v: View): InstallationStep {
     }
   switch (v.status) {
     case 'SCHEDULED':
-      if (v.canStart) return open('Tới công trình thì bấm "Bắt đầu lắp đặt".', true)
-      if (v.startBlockedReason === 'INSTALLATION_TOO_EARLY_TO_START')
-        return open(`Lắp đặt từ ${formatDay(dateOf(v.startsAt))}. Tới ngày thì bấm "Bắt đầu lắp đặt".`, false)
-      return open(startBlockedText(v.startBlockedReason) ?? 'Chưa bắt đầu được.', false)
+      if (canStartInstallation(v))
+        return open(`Lắp đặt từ ${formatDay(dateOf(v.startsAt))}. Tới công trình thì bấm "Bắt đầu lắp đặt".`, true)
+      return open(startBlockedText(startBlockedCode(v)) ?? 'Chưa bắt đầu được.', false)
     case 'IN_PROGRESS':
       return open(
         `Đang lắp đặt từ ${formatMoment(v.startedAt)}. Thêm ảnh, ghi thiết bị rồi gửi báo cáo hoàn thành.`,

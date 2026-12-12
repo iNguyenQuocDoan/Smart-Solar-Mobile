@@ -36,7 +36,6 @@ import {
   selectionUnits,
   splitSubscriptions,
 } from '../src/lib/packages/rules.ts'
-import { editorKinds, isSellableBundledKind } from '../src/lib/quotation/rules.ts'
 
 const D = 'DISASTER_PROTECTION'
 
@@ -345,12 +344,4 @@ test('gói thiên tai: lỗi mua: chọn lại tấm khi trùng; không rõ kế
     }),
     'JA Solar JAM72, lô 10 tấm, không ghi serial, vị trí B',
   )
-})
-
-test('gói thiên tai: kỹ thuật viên: chỉ chọn gói bảo vệ thiên tai; gói bảo trì đã gắn chỉ hiện để bỏ', () => {
-  assert.equal(isSellableBundledKind('DISASTER_PROTECTION'), true)
-  assert.equal(isSellableBundledKind('MAINTENANCE'), false)
-  assert.deepEqual(editorKinds({ servicePackages: [] }), ['DISASTER_PROTECTION'])
-  assert.deepEqual(editorKinds({ servicePackages: null }), ['DISASTER_PROTECTION'])
-  assert.deepEqual(editorKinds({ servicePackages: [{ kind: 'MAINTENANCE' }] }), ['MAINTENANCE', 'DISASTER_PROTECTION'])
 })

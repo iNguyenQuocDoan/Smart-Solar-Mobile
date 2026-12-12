@@ -1,7 +1,7 @@
 import type { OnSiteSurveyRequest, OnSiteSurveyView } from '@/lib/api/types'
 import { BOM_ERROR_KEY, bomErrors, bomRequest, rowsFromItems, type BomRow } from './billOfMaterials.ts'
 import { parseDecimal, toInputText } from './number.ts'
-import { ONSITE_SURVEY_LIMITS as LIMITS } from './vocabulary.ts'
+import { deriveFeasibility, ONSITE_SURVEY_LIMITS as LIMITS } from './vocabulary.ts'
 
 // Form biên bản khảo sát tại công trình. Luật kiểm tra bám OnSiteSurveyHandlers.Validate của backend:
 // lưu nháp chỉ kiểm tra khoảng giá trị, hoàn thành thì thêm các ô bắt buộc.
@@ -21,8 +21,9 @@ export type OnSiteSurveyForm = {
   structuralSuitability: string
   structuralAssessmentNotes: string
   electricalSuitability: string
+  /** Đánh giá PCCC của kỹ thuật viên, không phải giấy phép PCCC */
+  fireSafetySuitability: string
   safetyRequirements: string
-  installationFeasibility: string
   feasibilityReasons: string
   electricalCabinetNotes: string
   electricalConnectionNotes: string
@@ -85,8 +86,8 @@ export function formFromView(view: OnSiteSurveyView | null | undefined): OnSiteS
     structuralSuitability: text(d?.structuralSuitability),
     structuralAssessmentNotes: text(d?.structuralAssessmentNotes),
     electricalSuitability: text(d?.electricalSuitability),
+    fireSafetySuitability: text(d?.fireSafetySuitability),
     safetyRequirements: text(d?.safetyRequirements),
-    installationFeasibility: text(d?.installationFeasibility),
     feasibilityReasons: text(d?.feasibilityReasons),
     electricalCabinetNotes: text(d?.electricalCabinetNotes),
     electricalConnectionNotes: text(d?.electricalConnectionNotes),
@@ -133,8 +134,9 @@ export function toRequest(form: OnSiteSurveyForm, revision: number | null): OnSi
     structuralSuitability: textOrNull(form.structuralSuitability),
     structuralAssessmentNotes: textOrNull(form.structuralAssessmentNotes),
     electricalSuitability: textOrNull(form.electricalSuitability),
+    fireSafetySuitability: textOrNull(form.fireSafetySuitability),
     safetyRequirements: textOrNull(form.safetyRequirements),
-    installationFeasibility: textOrNull(form.installationFeasibility),
+    // Không gửi installationFeasibility: backend tự kết luận từ ba tiêu chí
     feasibilityReasons: textOrNull(form.feasibilityReasons),
     electricalCabinetNotes: textOrNull(form.electricalCabinetNotes),
     electricalConnectionNotes: textOrNull(form.electricalConnectionNotes),
@@ -186,11 +188,11 @@ export function validateOnSiteSurvey(
   checkRange('tiltDegree', (n) => n >= 0 && n <= 90, 'Từ 0 đến 90 độ. Mái bằng là 0.')
   checkRange('azimuthDegree', (n) => n >= 0 && n < 360, 'Từ 0 đến dưới 360 độ (0 là Bắc, 90 là Đông).')
 
-  if (
-    form.installationFeasibility === 'FEASIBLE' &&
-    [form.structuralSuitability, form.electricalSuitability].includes('NOT_SUITABLE')
-  )
-    errors.installationFeasibility = 'Kết cấu hoặc đấu nối điện không đạt thì không kết luận "Lắp được" được.'
+  // Biên bản cũ có thể còn "Đạt, có điều kiện": backend không nhận nữa, phải chọn lại
+  for (const field of CRITERIA_FIELDS) {
+    const v = form[field] ?? ''
+    if (v && v !== 'SUITABLE' && v !== 'NOT_SUITABLE') errors[field] = 'Chọn Đạt hoặc Không đạt.'
+  }
 
   form.obstacles.forEach((o, i) => {
     const height = parseDecimal(o.heightM)
@@ -203,22 +205,25 @@ export function validateOnSiteSurvey(
 
   if (forCompletion) {
     for (const [field, message] of REQUIRED_FIELDS) {
-      if (!errors[field] && String(form[field]).trim() === '') errors[field] = message
+      if (!errors[field] && String(form[field] ?? '').trim() === '') errors[field] = message
     }
-    if (needsFeasibilityReasons(form.installationFeasibility) && !form.feasibilityReasons.trim())
-      errors.feasibilityReasons = 'Ghi lý do, việc cần xử lý.'
+    if (needsFeasibilityReasons(form) && !(form.feasibilityReasons ?? '').trim())
+      errors.feasibilityReasons = 'Ghi lý do không đạt, việc cần xử lý.'
   }
   return errors
 }
 
-/** Không lắp được hoặc lắp được có điều kiện thì bắt buộc ghi lý do */
-export const needsFeasibilityReasons = (feasibility: string) =>
-  feasibility === 'NOT_FEASIBLE' || feasibility === 'FEASIBLE_WITH_CONDITIONS'
+const CRITERIA_FIELDS = ['fireSafetySuitability', 'structuralSuitability', 'electricalSuitability'] as const
 
-/**
- * Ô bắt buộc khi hoàn thành, theo thứ tự trên form. Backend chỉ đòi hai kết luận kết cấu / điện lúc gửi duyệt kỹ thuật hợp đồng,
- * nhưng lúc đó biên bản đã khoá nên hỏi ngay ở đây
- */
+/** Kết luận backend sẽ tự đưa ra từ ba tiêu chí: null khi chưa chọn đủ */
+export const surveyFeasibility = (form: Pick<OnSiteSurveyForm, (typeof CRITERIA_FIELDS)[number]>) =>
+  deriveFeasibility(CRITERIA_FIELDS.map((f) => form[f] ?? ''))
+
+/** Có tiêu chí Không đạt thì bắt buộc ghi lý do */
+export const needsFeasibilityReasons = (form: Pick<OnSiteSurveyForm, (typeof CRITERIA_FIELDS)[number]>) =>
+  CRITERIA_FIELDS.some((f) => form[f] === 'NOT_SUITABLE')
+
+/** Ô chữ / lựa chọn bắt buộc khi hoàn thành (ONSITE_SURVEY_INCOMPLETE của backend), theo thứ tự trên form */
 export const REQUIRED_FIELDS: [keyof OnSiteSurveyForm, string][] = [
   ['roofType', 'Ghi loại mái.'],
   ['roofMaterial', 'Ghi vật liệu mái.'],
@@ -228,10 +233,10 @@ export const REQUIRED_FIELDS: [keyof OnSiteSurveyForm, string][] = [
   ['tiltDegree', 'Nhập độ dốc mái.'],
   ['azimuthDegree', 'Nhập hướng mái.'],
   ['roofCondition', 'Chọn tình trạng mái.'],
-  ['structuralSuitability', 'Chọn kết luận về kết cấu mái.'],
-  ['electricalSuitability', 'Chọn kết luận về đấu nối điện.'],
-  ['installationFeasibility', 'Chọn khả năng lắp đặt.'],
   ['electricalCabinetNotes', 'Ghi vị trí và tình trạng tủ điện.'],
+  ['fireSafetySuitability', 'Chọn Đạt hoặc Không đạt.'],
+  ['structuralSuitability', 'Chọn Đạt hoặc Không đạt.'],
+  ['electricalSuitability', 'Chọn Đạt hoặc Không đạt.'],
 ]
 
 /** Lỗi theo ô từ backend (VALIDATION_FAILED / ONSITE_SURVEY_INCOMPLETE): dùng câu tiếng Việt của FE cho đúng ô đó */
@@ -278,6 +283,7 @@ const SECTION_OF_FIELD: Record<string, SurveySection> = {
   structuralSuitability: 'plan',
   structuralAssessmentNotes: 'plan',
   electricalSuitability: 'plan',
+  fireSafetySuitability: 'plan',
   safetyRequirements: 'plan',
   technicalAssessment: 'plan',
   installationFeasibility: 'plan',
@@ -298,9 +304,24 @@ export function sectionOfField(key: string): SurveySection {
 
 /** Thứ tự các ô trên màn, để "còn thiếu" nhảy tới ô đầu tiên. `obstacles` đứng cho mọi ô `obstacle-…` */
 const FIELD_ORDER = [
-  ...REQUIRED_FIELDS.map(([field]) => field as string),
-  'feasibilityReasons',
+  'roofType',
+  'roofMaterial',
+  'roofLengthM',
+  'roofWidthM',
+  'usableAreaM2',
+  'tiltDegree',
+  'azimuthDegree',
+  'roofCondition',
+  'electricalCabinetNotes',
   'electricalConnectionNotes',
+  // Phần Phương án: ba tiêu chí, lý do không đạt rồi các ô không bắt buộc
+  'fireSafetySuitability',
+  'structuralSuitability',
+  'electricalSuitability',
+  'installationFeasibility',
+  'feasibilityReasons',
+  'structuralAssessmentNotes',
+  'safetyRequirements',
   'proposedInverterLocation',
   'proposedPanelLayoutNotes',
   'obstacles',
