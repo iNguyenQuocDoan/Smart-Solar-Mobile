@@ -25,8 +25,8 @@ import {
   CABINET_PHASES,
   CABINET_SPARE_SPACES,
   DIRECTIONS,
+  FEASIBILITY_CHOICES,
   FEASIBILITY_REQUIREMENTS,
-  INSTALLATION_FEASIBILITIES,
   INVERTER_LOCATIONS,
   MAIN_BREAKER_SUGGESTIONS,
   ONSITE_OBSTACLE_KINDS,
@@ -34,7 +34,7 @@ import {
   ROOF_CONDITIONS,
   ROOF_MATERIAL_SUGGESTIONS,
   ROOF_TYPE_SUGGESTIONS,
-  SUITABILITIES,
+  SUITABILITY_CHOICES,
 } from '@/lib/onsiteSurvey/vocabulary'
 import { useAppTheme } from '@/theme/theme'
 
@@ -370,7 +370,7 @@ export function PlanSection({ value, errors, onChange, disabled }: SectionProps)
       <FeasibilityRequirements />
       <FormField name="structuralSuitability" label="Kết cấu mái" required error={errors.structuralSuitability}>
         <OptionRow
-          options={SUITABILITIES}
+          options={SUITABILITY_CHOICES}
           value={value.structuralSuitability}
           disabled={disabled}
           onChange={(structuralSuitability) => onChange({ structuralSuitability })}
@@ -387,7 +387,7 @@ export function PlanSection({ value, errors, onChange, disabled }: SectionProps)
       </FormField>
       <FormField name="electricalSuitability" label="Đấu nối điện" required error={errors.electricalSuitability}>
         <OptionRow
-          options={SUITABILITIES}
+          options={SUITABILITY_CHOICES}
           value={value.electricalSuitability}
           disabled={disabled}
           onChange={(electricalSuitability) => onChange({ electricalSuitability })}
@@ -411,7 +411,7 @@ export function PlanSection({ value, errors, onChange, disabled }: SectionProps)
         error={errors.installationFeasibility}
       >
         <ChoiceList
-          options={INSTALLATION_FEASIBILITIES}
+          options={FEASIBILITY_CHOICES}
           value={value.installationFeasibility}
           disabled={disabled}
           onChange={(installationFeasibility) => onChange({ installationFeasibility })}

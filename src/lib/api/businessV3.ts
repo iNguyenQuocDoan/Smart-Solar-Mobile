@@ -168,6 +168,35 @@ export type InAppSignatureView = {
   status: string
   withdrawnAt: string | null
   withdrawalReason: string | null
+  /** CUSTOMER_DEVICE (app của khách) | TECHNICIAN_DEVICE_ONSITE (khách ký trên máy kỹ thuật viên tại công trình) */
+  captureChannel?: string
+}
+
+/** Phiên ký tại chỗ như kỹ thuật viên thấy: không bao giờ có mã hay quyền ký */
+export type OnSiteSessionView = {
+  sessionId: string
+  contractId: string
+  /** PENDING_VERIFICATION | VERIFIED | COMPLETED | LOCKED | EXPIRED | CANCELLED */
+  status: string
+  customerName: string
+  /** IN_APP, và EMAIL khi gửi được */
+  deliveryChannels: string[]
+  maskedEmail: string | null
+  codeExpiresAt: string
+  resendAvailableAt: string
+  remainingAttempts: number
+  signingSession: number
+  approvedRevision: number
+  documentHash: string
+  authorizationExpiresAt: string | null
+}
+
+/** Trả một lần sau mã đúng: quyền ký dùng một lần, ngắn hạn. Chỉ giữ trong bộ nhớ */
+export type OnSiteAuthorizationView = {
+  sessionId: string
+  signingAuthorization: string
+  expiresAt: string
+  customerName: string
 }
 
 export type FinalDocumentView = {
@@ -243,6 +272,8 @@ export type SigningPackageView = {
   finalDocument: FinalDocumentView | null
   signingContent: SigningContentView | null
   signingContentFrozen: boolean
+  /** Lần gần nhất kỹ thuật viên / Smart Solar gửi khách ký trong app của khách */
+  customerSignatureRequestedAt?: string | null
 }
 
 /** MANUFACTURER | WARRANTY_EXTENSION | INSTALLATION_WORKMANSHIP | REPAIR_WORKMANSHIP | DISASTER_PROTECTION */

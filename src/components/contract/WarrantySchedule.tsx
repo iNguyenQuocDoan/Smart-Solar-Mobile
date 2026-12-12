@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import { StatusText } from '@/components/ui'
+import { BottomSheet } from '@/components/quotation/BottomSheet'
+import { Button, StatusText } from '@/components/ui'
 import type { ContractWarrantyItemView, ContractWarrantyScheduleView } from '@/lib/api/businessV3'
 import {
   durationText,
@@ -12,7 +14,8 @@ import {
 import { useAppTheme } from '@/theme/theme'
 
 // Cam kết bảo hành chụp vào hợp đồng, từng thiết bị và phần thi công. Thiếu chính sách, hợp đồng chưa ghi và đã ghi đủ là ba tình
-// trạng khác nhau, không suy ra quyền lợi từ cái nào
+// trạng khác nhau, không suy ra quyền lợi từ cái nào. Điều khoản dài (phạm vi, điều kiện, lỗi được bảo hành…) nằm sau nút Xem chi tiết
+// để danh sách gọn
 
 export function WarrantySchedule({ schedule }: { schedule: ContractWarrantyScheduleView }) {
   const state = scheduleState(schedule)
@@ -28,8 +31,11 @@ export function WarrantySchedule({ schedule }: { schedule: ContractWarrantySched
 
 function WarrantyItem({ item }: { item: ContractWarrantyItemView }) {
   const theme = useAppTheme()
+  const [open, setOpen] = useState(false)
   const missing = isPolicyMissing(item)
   const identity = [item.manufacturer, item.model].filter(Boolean).join(' ')
+  const title = `${item.name}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`
+  const summary = `${warrantyTypeLabel(item.category)}${missing ? '' : `, ${providerText(item)}, ${durationText(item)}`}`
   const details = [
     ['Phạm vi', remediesText(item.remedyScope)],
     ['Điều kiện', item.conditions],
@@ -41,21 +47,43 @@ function WarrantyItem({ item }: { item: ContractWarrantyItemView }) {
   ].filter(([, text]) => text)
   return (
     <View style={[styles.item, { borderTopColor: theme.border }]}>
-      <Text style={[styles.name, { color: theme.text }]}>
-        {item.name}
-        {item.quantity > 1 ? ` × ${item.quantity}` : ''}
-      </Text>
+      <Text style={[styles.name, { color: theme.text }]}>{title}</Text>
       {identity ? <Text style={[styles.meta, { color: theme.textMuted }]}>{identity}</Text> : null}
-      <Text style={[styles.body, { color: theme.text }]}>
-        {warrantyTypeLabel(item.category)}
-        {missing ? '' : `, ${providerText(item)}, ${durationText(item)}`}
-      </Text>
+      <Text style={[styles.body, { color: theme.text }]}>{summary}</Text>
       {missing ? <StatusText tone="danger">Chưa có chính sách bảo hành</StatusText> : null}
-      {details.map(([label, text]) => (
-        <Text key={label} style={[styles.meta, { color: theme.textMuted }]}>
-          {label}: {text}
-        </Text>
-      ))}
+      {details.length > 0 ? (
+        <>
+          <Button
+            label="Xem chi tiết"
+            icon="document-text-outline"
+            variant="quiet"
+            compact
+            hint={`Điều khoản bảo hành của ${item.name}`}
+            onPress={() => setOpen(true)}
+          />
+          <BottomSheet
+            visible={open}
+            title={title}
+            onClose={() => setOpen(false)}
+            footer={
+              <View style={styles.flex}>
+                <Button label="Đóng" variant="secondary" onPress={() => setOpen(false)} />
+              </View>
+            }
+          >
+            <View style={styles.group}>
+              {identity ? <Text style={[styles.meta, { color: theme.textMuted }]}>{identity}</Text> : null}
+              <Text style={[styles.body, { color: theme.text }]}>{summary}</Text>
+            </View>
+            {details.map(([label, text]) => (
+              <View key={label} style={styles.group}>
+                <Text style={[styles.label, { color: theme.textMuted }]}>{label}</Text>
+                <Text style={[styles.body, { color: theme.text }]}>{text}</Text>
+              </View>
+            ))}
+          </BottomSheet>
+        </>
+      ) : null}
     </View>
   )
 }
@@ -66,4 +94,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 15, lineHeight: 21, fontWeight: '600' },
   body: { fontSize: 14, lineHeight: 20 },
   meta: { fontSize: 13, lineHeight: 18 },
+  label: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  group: { gap: 2 },
+  flex: { flex: 1 },
 })

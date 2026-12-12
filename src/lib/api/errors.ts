@@ -278,6 +278,16 @@ const messages: Record<string, string> = {
   CONTRACT_SIGNATURE_NOT_FOUND: 'Không tìm thấy chữ ký này.',
   CONTRACT_FINAL_DOCUMENT_NOT_FOUND: 'Chưa có bản PDF của hợp đồng này.',
   CONTRACT_FINAL_DOCUMENT_NOT_READY: 'Bản PDF chưa tạo xong. Chữ ký vẫn có hiệu lực, thử mở lại sau.',
+  // Khách ký tại công trình trên máy kỹ thuật viên, xác minh bằng mã gửi vào tài khoản của khách; gửi khách ký sau
+  CONTRACT_ONSITE_SIGNING_SESSION_NOT_FOUND: 'Không tìm thấy phiên ký tại chỗ. Gửi mã mới cho khách.',
+  CONTRACT_ONSITE_SIGNING_CODE_INVALID: 'Mã chưa đúng. Hỏi khách mã mới nhất trong thông báo của khách.',
+  CONTRACT_ONSITE_SIGNING_CODE_EXPIRED: 'Mã đã hết hạn. Gửi mã mới cho khách.',
+  CONTRACT_ONSITE_SIGNING_LOCKED: 'Nhập sai quá nhiều lần. Gửi mã mới cho khách.',
+  CONTRACT_ONSITE_SIGNING_AUTHORIZATION_INVALID:
+    'Phiên xác minh đã hết hạn hoặc đã dùng. Gửi mã mới để khách xác minh lại.',
+  CONTRACT_ONSITE_SIGNING_SESSION_CLOSED: 'Phiên ký này đã đóng. Gửi mã mới cho khách.',
+  CONTRACT_ONSITE_SIGNING_RATE_LIMITED: 'Vừa gửi mã cho khách. Chờ một lát rồi gửi lại.',
+  CONTRACT_SIGNATURE_REQUEST_TOO_SOON: 'Vừa gửi khách ký. Chờ vài phút rồi gửi lại.',
   INSTALLATION_READINESS_NOT_APPROVED: 'Quản lý chưa duyệt điều kiện kỹ thuật nên chưa bắt đầu thi công được.',
 }
 

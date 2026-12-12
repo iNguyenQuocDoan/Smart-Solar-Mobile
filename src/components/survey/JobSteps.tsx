@@ -16,7 +16,7 @@ import {
 } from '@/hooks/techJob'
 import type { TechnicianJob } from '@/lib/api/types'
 import { reviewCleared, reviewStepText } from '@/lib/contract/review'
-import { inAppSigningText } from '@/lib/contract/signing'
+import { techSignStepText, usesPaperFlow } from '@/lib/contract/signing'
 import { formatMoment } from '@/lib/format'
 import { depositStepText } from '@/lib/payment/display'
 import { DEPOSIT_SEQUENCE, isVerifiedInstallmentPaid } from '@/lib/payment/rules'
@@ -27,8 +27,9 @@ import { liveSchedule, scheduleStepText } from '@/lib/schedule/rules'
 import { installationStepText } from '@/lib/techInstallation'
 import { useAppTheme } from '@/theme/theme'
 
-// Tiến độ làm việc tại công trình: Khảo sát → Báo giá → Duyệt hợp đồng → Thu 30% → Ký hợp đồng (giấy hoặc trong app của khách) →
-// Hẹn ngày thi công → Lắp đặt. Mỗi bước nói việc tiếp theo và mở màn của bước đó. Hẹn ngày làm được ngay khi đã nhận 30%, song song với ký giấy; lịch được xác nhận thì
+// Tiến độ làm việc tại công trình: Khảo sát → Báo giá → Duyệt hợp đồng → Thu 30% → Ký hợp đồng (khách ký tại chỗ trên máy kỹ thuật
+// viên hoặc trong app của khách; bản giấy chỉ cho hợp đồng cũ) → Hẹn ngày thi công → Lắp đặt. Mỗi bước nói việc tiếp theo và mở màn
+// của bước đó. Hẹn ngày làm được ngay khi đã nhận 30%, song song với ký hợp đồng; lịch được xác nhận thì
 // backend lập dự án thi công, bắt đầu / ảnh / thiết bị / báo cáo làm ở màn công trình (cùng màn của mục Lắp đặt)
 
 const WORKING_STATUSES = new Set(['ACCEPTED', 'ASSIGNED', 'COMPLETED'])
@@ -69,9 +70,16 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
   const agreed = stage?.kind === 'accepted'
   const depositStep = deposit.data ? depositStepText(deposit.data) : null
   const cleared = depositPaid || reviewCleared(review.data?.review)
-  const inApp = inAppSigningText(signing.data)
+  const paperSet = contract.data?.paymentPlan?.signature ?? null
+  // Hợp đồng mới ký trong app; bản giấy (chụp từng trang) chỉ cho hợp đồng cũ hoặc bản giấy đã làm
+  const paper = usesPaperFlow(signing.data, paperSet !== null && paperSet.status !== 'SUPERSEDED')
   const signed =
-    inApp ?? (contract.data ? signatureStepText(contract.data, contract.data.paymentPlan?.signature ?? null) : null)
+    signing.data && !paper
+      ? techSignStepText(signing.data)
+      : contract.data
+        ? signatureStepText(contract.data, paperSet)
+        : null
+  const awaitingCustomer = !paper && signing.data?.state === 'AWAITING_CUSTOMER_SIGNATURE'
   const openProject = () => router.push({ pathname: '/tech/installation/[id]', params: { id: projectId } } as Href)
   const plan = schedules.data ? scheduleStepText(live) : null
   const install = project.data ? installationStepText(project.data) : null
@@ -189,19 +197,29 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
         state={!depositPaid ? 'todo' : signed?.done ? 'done' : 'current'}
         detail={
           !depositPaid
-            ? 'Sau khi khoản 30% được xác minh: khách ký trong app của khách, hoặc ký bản in rồi bạn chụp từng trang.'
+            ? 'Sau khi khoản 30% được xác minh: khách ký tại chỗ trên máy bạn, hoặc ký trong app của khách.'
             : contract.isPending
               ? 'Đang tải hợp đồng…'
               : contract.error
                 ? contract.error.message
-                : (signed?.detail ?? 'Khách ký trong app, hoặc in hợp đồng cho khách ký rồi chụp từng trang.')
+                : (signed?.detail ?? 'Mở hợp đồng cho khách ký.')
         }
       >
         {depositPaid && contractId ? (
           <Button
-            label={inApp || signed?.done ? 'Xem tiến độ ký' : 'Chụp hợp đồng giấy'}
-            icon={inApp || signed?.done ? 'document-text-outline' : 'camera-outline'}
-            variant={inApp || signed?.done ? 'secondary' : 'primary'}
+            label={
+              signed?.done
+                ? 'Xem hợp đồng đã ký'
+                : paper
+                  ? 'Chụp hợp đồng giấy'
+                  : awaitingCustomer
+                    ? 'Mở hợp đồng cho khách ký'
+                    : 'Xem tiến độ ký'
+            }
+            icon={
+              paper && !signed?.done ? 'camera-outline' : awaitingCustomer ? 'create-outline' : 'document-text-outline'
+            }
+            variant={signed?.done || (!paper && !awaitingCustomer) ? 'secondary' : 'primary'}
             onPress={openContract}
           />
         ) : null}

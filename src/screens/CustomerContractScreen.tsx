@@ -1,31 +1,34 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useState } from 'react'
-import { Alert, Linking, StyleSheet, Text, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Alert, StyleSheet, Text, View } from 'react-native'
 import { ContractContent } from '@/components/contract/ContractContent'
+import { FinalDocumentPanel, OpenFileButton } from '@/components/contract/FinalDocumentPanel'
 import { SignSheet } from '@/components/contract/SignSheet'
 import { FormField, Note, TextBox } from '@/components/form'
 import { BottomSheet } from '@/components/quotation/BottomSheet'
 import { Callout } from '@/components/quotation/QuotationContent'
 import { BackButton, Button, PageHeader, Panel, QueryState, Screen, SectionTitle, StatusText } from '@/components/ui'
 import { useFinalDocument, useSigningPackage, useSigningWrite } from '@/hooks/contracts'
+import { useNotifications } from '@/hooks/queries'
 import type { SigningPackageView } from '@/lib/api/businessV3'
 import { contractSigningService } from '@/lib/api/services'
-import type { SignedFileUrl } from '@/lib/api/types'
 import { contentOfReview, contentOfSigning } from '@/lib/contract/content'
 import {
   blockerText,
   canSign,
   canWithdraw,
-  finalDocumentText,
   paymentTermText,
   REASON_MAX,
+  signedWhere,
   signingState,
 } from '@/lib/contract/signing'
-import { formatMoment, formatMoney } from '@/lib/format'
+import { formatMoment, formatMoney, formatTime } from '@/lib/format'
+import { latestSigningCode } from '@/lib/notifications'
 import { useAppTheme } from '@/theme/theme'
 
 // Một hợp đồng của khách: đọc đủ nội dung, ký tay, theo dõi Smart Solar ký, rút chữ ký khi chưa có chữ ký của Smart Solar, trả lời
-// đề nghị ký lại, mở bản PDF. Ký xong hai bên thì chỉ còn xem. Khoản 30% trả cho kỹ thuật viên tại công trình, không trả ở đây
+// đề nghị ký lại, mở bản PDF. Ký xong hai bên thì chỉ còn xem. Khoản 30% trả cho kỹ thuật viên tại công trình, không trả ở đây.
+// Ký tại công trình trên máy kỹ thuật viên: mã xác nhận hiện ở đầu màn để khách đọc cho kỹ thuật viên
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Đã xảy ra lỗi. Vui lòng thử lại.')
 
@@ -48,6 +51,7 @@ export function CustomerContractScreen() {
       {pkg && !query.error ? (
         <>
           <Progress pkg={pkg} />
+          {pkg.state === 'AWAITING_CUSTOMER_SIGNATURE' ? <OnSiteCode contractId={id} /> : null}
           {pkg.pendingResetRequest ? <ResetRequest pkg={pkg} /> : null}
           {pkg.state === 'SIGNED_IN_APP' ? <FinalDocument contractId={id} /> : null}
           <Signatures pkg={pkg} />
@@ -184,69 +188,42 @@ function ResetRequest({ pkg }: { pkg: SigningPackageView }) {
   )
 }
 
-/** Mở tệp bằng link ngắn hạn xin ngay lúc bấm; link không được giữ lại */
-function OpenFileButton({ label, getUrl }: { label: string; getUrl: () => Promise<SignedFileUrl> }) {
-  const [opening, setOpening] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  async function open() {
-    setError(null)
-    setOpening(true)
-    try {
-      await Linking.openURL((await getUrl()).url)
-    } catch (e) {
-      setError(messageOf(e))
-    } finally {
-      setOpening(false)
-    }
-  }
+/** Mã ký tại công trình kỹ thuật viên vừa gửi (còn hạn): khách đọc mã cho kỹ thuật viên khi đang ở công trình và đồng ý ký */
+function OnSiteCode({ contractId }: { contractId: string }) {
+  const theme = useAppTheme()
+  const notifications = useNotifications()
+  // Đồng hồ để mã hết hạn thì tự ẩn
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 15_000)
+    return () => clearInterval(id)
+  }, [])
+  const latest = latestSigningCode(notifications.data, contractId, now)
+  if (!latest) return null
   return (
-    <>
-      <Button
-        label={label}
-        icon="open-outline"
-        variant="secondary"
-        compact
-        loading={opening}
-        onPress={() => void open()}
-      />
-      {error ? <Note tone="danger">{error}</Note> : null}
-    </>
+    <Callout tone="info" title="Mã ký hợp đồng tại công trình">
+      <Text
+        accessibilityLabel={`Mã ${latest.code.split('').join(' ')}`}
+        style={[styles.code, { color: theme.text }]}
+        selectable
+      >
+        {latest.code}
+      </Text>
+      <Text style={[styles.meta, { color: theme.textMuted }]}>
+        Hết hạn lúc {formatTime(new Date(latest.expiresAt).toISOString())}. Chỉ đọc mã cho kỹ thuật viên khi bạn đang ở
+        công trình, đã đọc hợp đồng và đồng ý ký.
+      </Text>
+    </Callout>
   )
 }
 
 function FinalDocument({ contractId }: { contractId: string }) {
   const doc = useFinalDocument(contractId, true)
-  const text = finalDocumentText(doc.data ?? null)
   return (
-    <Panel>
-      <SectionTitle>Bản PDF có đủ chữ ký</SectionTitle>
-      {doc.error ? (
-        <Note tone="danger">{doc.error.message}</Note>
-      ) : (
-        <StatusText tone={text.tone}>{text.text}</StatusText>
-      )}
-      {doc.data?.status === 'GENERATED' ? (
-        <>
-          <OpenFileButton
-            label="Xem bản PDF"
-            getUrl={() => contractSigningService.finalDocumentUrl(contractId, 'inline')}
-          />
-          <OpenFileButton
-            label="Tải bản PDF"
-            getUrl={() => contractSigningService.finalDocumentUrl(contractId, 'attachment')}
-          />
-        </>
-      ) : (
-        <Button
-          label="Kiểm tra lại"
-          icon="refresh"
-          variant="quiet"
-          compact
-          loading={doc.isFetching}
-          onPress={() => void doc.refetch()}
-        />
-      )}
-    </Panel>
+    <FinalDocumentPanel
+      doc={doc}
+      urlOf={(disposition) => contractSigningService.finalDocumentUrl(contractId, disposition)}
+    />
   )
 }
 
@@ -262,6 +239,9 @@ function Signatures({ pkg }: { pkg: SigningPackageView }) {
             {s.party === 'COMPANY' ? `Smart Solar${s.signatoryTitle ? `, ${s.signatoryTitle}` : ''}` : 'Bạn'} ký lúc{' '}
             {formatMoment(s.signedAt)}
           </Text>
+          {s.party === 'CUSTOMER' ? (
+            <Text style={[styles.meta, { color: theme.textMuted }]}>Ký {signedWhere(s)}</Text>
+          ) : null}
           {s.status === 'VALID' ? null : (
             <Text style={[styles.meta, { color: theme.textMuted }]}>
               Hết hiệu lực lúc {formatMoment(s.withdrawnAt)}
@@ -346,4 +326,5 @@ const styles = StyleSheet.create({
   signature: { gap: 6, alignItems: 'flex-start' },
   body: { fontSize: 15, lineHeight: 22 },
   meta: { fontSize: 13, lineHeight: 18 },
+  code: { fontSize: 32, lineHeight: 40, fontWeight: '700', letterSpacing: 6, fontVariant: ['tabular-nums'] },
 })

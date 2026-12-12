@@ -6,6 +6,8 @@ import type {
   DiagnosisCorrectionRequest,
   DiagnosticFaultView,
   FinalDocumentView,
+  OnSiteAuthorizationView,
+  OnSiteSessionView,
   RepairWarrantyView,
   ServiceQuotationPaymentView,
   SigningPackageView,
@@ -72,6 +74,7 @@ import type {
   RegisterFileRequest,
   ReleaseResult,
   SignedFileUrl,
+  UploadTarget,
   SurveySlots,
   TechnicianAppointment,
   TechnicianJob,
@@ -404,6 +407,33 @@ export const techReviewService = {
   submit: (contractId: string, expectedRevision: number) =>
     apiPost<ContractTechnicalReviewView>(`${technicalReview(contractId)}/submit`, { expectedRevision }),
   signing: (contractId: string) => apiGet<SigningPackageView>(`/contracts/${encode(contractId)}/signing`),
+}
+
+const staffSigning = (contractId: string) => `/contracts/${encode(contractId)}/signing`
+
+/**
+ * Kỹ thuật viên đưa hợp đồng cho khách ký. Gửi khách ký sau: khách nhận thông báo, tự ký bằng tài khoản của khách. Ký tại chỗ:
+ * máy chủ gửi mã 6 số vào tài khoản của khách, khách đọc mã, mã đúng thì có quyền ký dùng một lần (chỉ giữ trong bộ nhớ); chữ ký
+ * được ghi là của khách, không phải của kỹ thuật viên
+ */
+export const techSigningService = {
+  requestCustomer: (contractId: string) => apiPost<SigningPackageView>(`${staffSigning(contractId)}/request-customer`),
+  startOnSite: (contractId: string, documentHash: string, approvedRevision: number) =>
+    apiPost<OnSiteSessionView>(`${staffSigning(contractId)}/onsite`, { documentHash, approvedRevision }),
+  verifyOnSite: (contractId: string, sessionId: string, code: string) =>
+    apiPost<OnSiteAuthorizationView>(`${staffSigning(contractId)}/onsite/${encode(sessionId)}/verify`, { code }),
+  onSiteUploadUrl: (
+    contractId: string,
+    sessionId: string,
+    body: { signingAuthorization: string; fileName: string; contentType: string; sizeBytes: number },
+  ) => apiPost<UploadTarget>(`${staffSigning(contractId)}/onsite/${encode(sessionId)}/signature-upload-url`, body),
+  signOnSite: (contractId: string, sessionId: string, body: unknown) =>
+    apiPost<SigningPackageView>(`${staffSigning(contractId)}/onsite/${encode(sessionId)}/sign`, body),
+  cancelOnSite: (contractId: string, sessionId: string) =>
+    apiPost<OnSiteSessionView>(`${staffSigning(contractId)}/onsite/${encode(sessionId)}/cancel`),
+  finalDocument: (contractId: string) => apiGet<FinalDocumentView>(`${staffSigning(contractId)}/final-document`),
+  finalDocumentUrl: (contractId: string, disposition: 'inline' | 'attachment') =>
+    apiGet<SignedFileUrl>(`${staffSigning(contractId)}/final-document/url?disposition=${disposition}`),
 }
 
 const signing = (contractId: string) => `/customers/me/contracts/${encode(contractId)}/signing`

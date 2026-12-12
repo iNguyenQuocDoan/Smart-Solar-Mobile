@@ -37,24 +37,36 @@ export const FEASIBILITY_REQUIREMENTS = [
   },
 ] as const
 
-/** Kết luận từng phần: kết cấu mái, đấu nối điện (OnSiteSurveyVocabulary.Suitability) */
+/**
+ * Nhãn kết luận từng phần: kết cấu mái, đấu nối điện (OnSiteSurveyVocabulary.Suitability). Giữ đủ ba giá trị để biên bản cũ
+ * đã chọn "có điều kiện" vẫn hiện đúng chữ; form chỉ cho chọn SUITABILITY_CHOICES
+ */
 export const SUITABILITIES = [
   { value: 'SUITABLE', label: 'Đạt' },
   { value: 'SUITABLE_WITH_CONDITIONS', label: 'Đạt, có điều kiện' },
   { value: 'NOT_SUITABLE', label: 'Không đạt' },
 ] as const
 
+/** Lựa chọn trên form: chỉ Đạt / Không đạt */
+export const SUITABILITY_CHOICES = [
+  { value: 'SUITABLE', label: 'Đạt' },
+  { value: 'NOT_SUITABLE', label: 'Không đạt' },
+] as const
+
+/** Nhãn khả năng lắp đặt, giữ đủ ba giá trị cho biên bản cũ; form chỉ cho chọn FEASIBILITY_CHOICES */
 export const INSTALLATION_FEASIBILITIES = [
-  { value: 'FEASIBLE', label: 'Lắp được', hint: 'Đạt đủ ba yêu cầu, lắp bình thường, không cần xử lý thêm.' },
-  {
-    value: 'FEASIBLE_WITH_CONDITIONS',
-    label: 'Lắp được, có điều kiện',
-    hint: 'Có yêu cầu chưa đạt nhưng xử lý được trước khi lắp (gia cố mái, dời vật cản, nâng cấp tủ điện…). Ghi rõ yêu cầu nào, việc cần làm ở ô Lý do.',
-  },
+  { value: 'FEASIBLE', label: 'Lắp được' },
+  { value: 'FEASIBLE_WITH_CONDITIONS', label: 'Lắp được, có điều kiện' },
+  { value: 'NOT_FEASIBLE', label: 'Không lắp được' },
+] as const
+
+/** Lựa chọn trên form: chỉ Lắp được / Không lắp được */
+export const FEASIBILITY_CHOICES = [
+  { value: 'FEASIBLE', label: 'Lắp được', hint: 'Đạt đủ ba yêu cầu, lắp được.' },
   {
     value: 'NOT_FEASIBLE',
     label: 'Không lắp được',
-    hint: 'Có yêu cầu không đạt và không xử lý được. Ghi rõ yêu cầu nào, vì sao ở ô Lý do.',
+    hint: 'Có yêu cầu không đạt. Ghi rõ yêu cầu nào, vì sao ở ô Lý do.',
   },
 ] as const
 

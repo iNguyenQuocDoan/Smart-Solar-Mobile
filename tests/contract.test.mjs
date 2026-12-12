@@ -6,14 +6,23 @@ import {
   base64Bytes,
   canSign,
   canWithdraw,
+  codeInput,
   customerSigned,
+  deliveryText,
   finalDocumentPollMs,
   hasSignature,
-  inAppSigningText,
-  paperClosed,
+  isSigningCode,
+  onSiteSignBody,
+  requestedText,
   sameDocument,
+  secondsUntil,
   signBody,
+  signedWhere,
+  techSignStepText,
   strokePath,
+  techBlockerText,
+  techSigningState,
+  usesPaperFlow,
 } from '../src/lib/contract/signing.ts'
 import { durationText, scheduleState } from '../src/lib/contract/warranty.ts'
 
@@ -30,7 +39,6 @@ const pkg = (over = {}) => ({
   ...over,
 })
 const signature = (over = {}) => ({ party: 'CUSTOMER', status: 'VALID', signingSession: 1, ...over })
-const reset = { requestId: 'r', signingSession: 1, requestedAt: '2026-12-11T00:00:00Z', reason: 'Sai tên' }
 
 test('thu 30% chỉ khi quản lý đã duyệt đúng bản hiện tại, hoặc hợp đồng cũ không có bước duyệt', () => {
   assert.equal(reviewCleared({ status: 'APPROVED', approvalCurrent: true }), true)
@@ -91,12 +99,18 @@ test('rút được khi mình đã ký và Smart Solar chưa ký; chữ ký phi�
   assert.equal(customerSigned(pkg({ signatures: [signature({ status: 'WITHDRAWN' })] })), null)
 })
 
-test('bản giấy đóng khi khách đã ký trong app hoặc đang có đề nghị ký lại', () => {
-  assert.equal(paperClosed(pkg()), false)
-  assert.equal(inAppSigningText(pkg()), null)
-  assert.equal(paperClosed(pkg({ signatures: [signature()] })), true)
-  assert.match(inAppSigningText(pkg({ state: 'NOT_READY', pendingResetRequest: reset })).detail, /ký lại/)
-  assert.equal(inAppSigningText(pkg({ state: 'SIGNED_IN_APP' })).done, true)
+test('tiến độ bước ký của kỹ thuật viên theo gói ký', () => {
+  assert.equal(techSignStepText(pkg({ state: 'SIGNED_IN_APP' })).done, true)
+  assert.equal(
+    techSignStepText(pkg({ state: 'AWAITING_COMPANY_SIGNATURE' })).detail,
+    'Khách đã ký, chờ Smart Solar ký.',
+  )
+  assert.match(techSignStepText(pkg()).detail, /ký tại chỗ/)
+  assert.match(
+    techSignStepText(pkg({ customerSignatureRequestedAt: '2026-12-11T03:00:00Z' })).detail,
+    /^Đã gửi khách ký lúc /,
+  )
+  assert.match(techSignStepText(pkg({ state: 'NOT_READY', blockers: ['SIGNING_RESET_PENDING'] })).detail, /ký lại/)
 })
 
 test('hỏi lại bản PDF có giới hạn', () => {
@@ -128,4 +142,61 @@ test('bảo hành: thiếu chính sách khác hợp đồng chưa ghi', () => {
   assert.equal(scheduleState({ state: 'INCOMPLETE', missingPolicyLines: ['Pin A'] }).tone, 'danger')
   assert.equal(scheduleState({ state: 'NOT_RECORDED', missingPolicyLines: [] }).tone, 'neutral')
   assert.equal(durationText({ durationMonths: 12, startRule: 'HANDOVER' }), '12 tháng, từ khi bàn giao')
+})
+
+test('kỹ thuật viên: hợp đồng mới ký trong app, bản giấy chỉ cho hợp đồng cũ hoặc bản giấy đã có', () => {
+  assert.equal(usesPaperFlow(pkg(), false), false)
+  assert.equal(usesPaperFlow(pkg({ state: 'NOT_READY', blockers: ['DEPOSIT_NOT_VERIFIED'] }), false), false)
+  assert.equal(usesPaperFlow(pkg({ state: 'NOT_READY', blockers: ['LEGACY_CONTRACT_PAPER_FLOW_ONLY'] }), false), true)
+  assert.equal(usesPaperFlow(pkg({ state: 'SIGNED_ON_PAPER', blockers: ['SIGNED_ON_PAPER'] }), false), true)
+  // Bản giấy đang chụp dở hoặc đã chốt: giữ nguyên bằng chứng
+  assert.equal(usesPaperFlow(pkg({ state: 'NOT_READY', blockers: ['PAPER_SIGNATURE_IN_PROGRESS'] }), true), true)
+  assert.equal(usesPaperFlow(undefined, false), false)
+  assert.equal(techSigningState('AWAITING_CUSTOMER_SIGNATURE').label, 'Chờ khách ký')
+  assert.equal(techSigningState('AWAITING_COMPANY_SIGNATURE').label, 'Khách đã ký, chờ Smart Solar ký')
+  assert.equal(techSigningState('SIGNED_IN_APP').tone, 'success')
+  assert.match(techBlockerText('MANAGER_TECHNICAL_APPROVAL_NOT_CURRENT'), /quản lý duyệt/)
+  assert.match(techBlockerText('DEPOSIT_NOT_VERIFIED'), /30%/)
+  assert.equal(techBlockerText('CONTRACT_SIGNED'), 'Hợp đồng chưa ở bước ký.')
+})
+
+test('ký tại chỗ: mã 6 số, đếm ngược gửi lại, nơi nhận mã, lệnh ký gắn đúng bản', () => {
+  assert.equal(codeInput(' 12a3-45 678'), '123456')
+  assert.equal(isSigningCode('123456'), true)
+  assert.equal(isSigningCode('12345'), false)
+  const now = Date.parse('2026-12-11T10:00:00Z')
+  assert.equal(secondsUntil('2026-12-11T17:00:30+07:00', now), 30)
+  assert.equal(secondsUntil('2026-12-11T09:59:00Z', now), 0)
+  assert.equal(secondsUntil(null, now), 0)
+  assert.equal(
+    deliveryText({ customerName: 'Chị An', deliveryChannels: ['IN_APP', 'EMAIL'], maskedEmail: 'a***@x.vn' }),
+    'Đã gửi mã vào thông báo trong app của Chị An và email a***@x.vn. Khách đọc mã cho bạn.',
+  )
+  assert.doesNotMatch(
+    deliveryText({ customerName: 'Chị An', deliveryChannels: ['IN_APP'], maskedEmail: null }),
+    /email/,
+  )
+  const upload = {
+    bucket: 'b',
+    objectKey: 'contract-signatures/u/x.png',
+    fileName: 'chu-ky.png',
+    contentType: 'image/png',
+    sizeBytes: 10,
+  }
+  assert.deepEqual(onSiteSignBody(pkg(), 'auth', upload), {
+    signingAuthorization: 'auth',
+    documentHash: 'abc',
+    approvedRevision: 3,
+    acceptTerms: true,
+    acceptanceStatementVersion: 'V-test',
+    ...upload,
+  })
+  assert.equal(
+    signedWhere({ party: 'CUSTOMER', captureChannel: 'TECHNICIAN_DEVICE_ONSITE' }),
+    'tại công trình, trên máy kỹ thuật viên',
+  )
+  assert.equal(signedWhere({ party: 'CUSTOMER', captureChannel: 'CUSTOMER_DEVICE' }), 'trong app của khách')
+  assert.equal(signedWhere({ party: 'CUSTOMER' }), 'trong app của khách')
+  assert.equal(requestedText(null), null)
+  assert.match(requestedText('2026-12-11T03:00:00Z'), /^Đã gửi khách ký lúc /)
 })

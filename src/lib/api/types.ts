@@ -727,6 +727,8 @@ export type CustomerNotification = {
   message: string
   requestId: string | null
   subscriptionId: string | null
+  /** Hợp đồng của thông báo (mời ký, mã ký tại công trình…) */
+  contractId?: string | null
   createdAt: string
   readAt: string | null
 }

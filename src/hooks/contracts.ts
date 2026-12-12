@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
 import type { SigningPackageView } from '@/lib/api/businessV3'
-import { contractSigningService, techReviewService } from '@/lib/api/services'
+import { contractSigningService, techReviewService, techSigningService } from '@/lib/api/services'
 import { finalDocumentPollMs } from '@/lib/contract/signing'
 import { techJobKeys } from '@/hooks/techJob'
 
@@ -77,12 +77,42 @@ export function useTechnicalReview(contractId: string | null | undefined, { enab
   })
 }
 
-/** Tiến độ ký trong app, chỉ đọc: kỹ thuật viên không ký thay ai */
+const techSigningKey = (contractId: string) => [...techJobKeys.contract(contractId), 'signing'] as const
+
+/**
+ * Gói ký như kỹ thuật viên thấy: nội dung đã duyệt, trạng thái, chữ ký. Đang chờ khách hoặc Smart Solar ký thì hỏi lại mỗi 30 giây
+ * để thấy tiến độ. Kỹ thuật viên không ký thay khách: ký tại chỗ cần mã khách nhận trong tài khoản của khách
+ */
 export function useTechSigning(contractId: string | null | undefined, { enabled = true } = {}) {
   return useQuery({
-    queryKey: [...techJobKeys.contract(contractId ?? ''), 'signing'],
+    queryKey: techSigningKey(contractId ?? ''),
     queryFn: () => techReviewService.signing(contractId!),
     enabled: enabled && Boolean(contractId),
+    staleTime: 0,
+    refetchInterval: (q) =>
+      q.state.data?.state === 'AWAITING_CUSTOMER_SIGNATURE' || q.state.data?.state === 'AWAITING_COMPANY_SIGNATURE'
+        ? 30_000
+        : false,
+  })
+}
+
+export function useTechFinalDocument(contractId: string, signedInApp: boolean) {
+  return useQuery({
+    queryKey: [...techSigningKey(contractId), 'final-document'],
+    queryFn: () => techSigningService.finalDocument(contractId),
+    enabled: signedInApp && Boolean(contractId),
+    retry: false,
+    refetchInterval: (q) => finalDocumentPollMs(q.state.data, q.state.dataUpdateCount),
+  })
+}
+
+/** Gửi khách ký, ký tại chỗ: đặt gói mới vào cache, xong (kể cả lỗi) thì tải lại hợp đồng */
+export function useTechSigningWrite<V>(contractId: string, write: (vars: V) => Promise<SigningPackageView>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
+    onSuccess: (view) => client.setQueryData(techSigningKey(contractId), view),
+    onSettled: () => client.invalidateQueries({ queryKey: techJobKeys.contract(contractId) }),
   })
 }
 
