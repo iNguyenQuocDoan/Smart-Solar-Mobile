@@ -29,7 +29,8 @@ export function SurveyEstimate({ appointmentId, survey }: { appointmentId: strin
         <>
           <KeyValue label="Tấm pin" value={`${data.estimatedPanelCount} tấm ${data.productName ?? ''}`.trim()} />
           <KeyValue label="Công suất" value={n(data.estimatedCapacityKwp, 'kWp')} />
-          <KeyValue label="Sản lượng" value={n(data.estimatedAnnualEnergyKwh, 'kWh/năm')} />
+          <KeyValue label="Ước lượng điện có thể thu được" value={n(data.estimatedAnnualEnergyKwh, 'kWh/năm')} />
+          {data.estimatedAnnualEnergyKwh != null ? <Note>Chỉ là ước lượng, không phải số đo thực tế</Note> : null}
           <KeyValue
             label="Độ dốc"
             value={`Ước tính ${n(data.panelTiltDegree, 'độ')}, đo được ${n(survey.tiltDegree, 'độ')}`}
