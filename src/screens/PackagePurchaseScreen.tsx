@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { ChoiceList, Note, TextBox } from '@/components/form'
+import { OffSiteDisclosurePanel } from '@/components/payment/OffSiteDisclosurePanel'
 import {
   BackButton,
   Button,
@@ -17,8 +18,19 @@ import {
 } from '@/components/ui'
 import { useDisasterPackages, useMyContracts, usePanelCoverage, usePurchasePackage } from '@/hooks/packages'
 import { ApiError } from '@/lib/api/errors'
-import type { CustomerPackageView, PanelAssetView } from '@/lib/api/types'
-import { formatMoney } from '@/lib/format'
+import { packageService } from '@/lib/api/services'
+import type { CustomerPackageView, PackageDisclosureView, PanelAssetView } from '@/lib/api/types'
+import { formatMoment, formatMoney } from '@/lib/format'
+import {
+  DISCLOSURE_CODES,
+  disclosureErrorText,
+  disclosureFields,
+  disclosureFromError,
+  excludedPanelText,
+  needsConsent,
+  offSiteSelected,
+  offSiteStatusLabel,
+} from '@/lib/packages/disclosure'
 import {
   AMBIGUOUS_PURCHASE_TEXT,
   CATALOG_CODES,
@@ -46,6 +58,7 @@ import {
   purchaseContracts,
   selectionErrors,
   selectionUnits,
+  targetAssets,
   type PanelSelection,
   type PaymentMethod,
 } from '@/lib/packages/rules'
@@ -106,6 +119,10 @@ function Purchase({
   const [checked, setChecked] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ambiguous, setAmbiguous] = useState(false)
+  /** Bản công bố tấm đang ở ngoài công trình của đúng lựa chọn này; đổi lựa chọn thì bỏ */
+  const [disclosure, setDisclosure] = useState<PackageDisclosureView | null>(null)
+  const [consent, setConsent] = useState(false)
+  const [disclosing, setDisclosing] = useState(false)
 
   const options = purchaseContracts(contracts.data ?? [], perPanel)
   const contractId = picked || (options.length === 1 ? options[0]!.contractId : '')
@@ -117,13 +134,20 @@ function Purchase({
   const errors = view ? selectionErrors(view, kind, selection) : { rows: {}, total: null }
   const units = selectionUnits(selection)
   const capacity = view ? kindCapacity(view, kind) : null
-  const busy = purchase.isPending
+  const busy = purchase.isPending || disclosing
   const ready = perPanel ? Boolean(view) && !block : Boolean(contract)
+  const consentMissing = perPanel && needsConsent(disclosure) && !consent
+
+  function dropDisclosure() {
+    setDisclosure(null)
+    setConsent(false)
+  }
 
   function resetSelection() {
     setSelection({})
     setLotText({})
     setChecked(false)
+    dropDisclosure()
   }
 
   function pickContract(next: string) {
@@ -136,9 +160,34 @@ function Purchase({
 
   function setUnits(assetId: string, next: number) {
     setSelection((s) => ({ ...s, [assetId]: next }))
+    dropDisclosure()
   }
 
-  function review() {
+  /** Đọc bản công bố của lựa chọn hiện tại; khách luôn phải tích lại ô đồng ý */
+  async function loadDisclosure() {
+    setDisclosing(true)
+    try {
+      const fresh = await packageService.disclosure(
+        contractId,
+        targetAssets(selection).map((t) => t.assetId),
+      )
+      setDisclosure(fresh)
+      setConsent(false)
+      return true
+    } catch (e) {
+      setError(packageErrorMessage(e))
+      const code = e instanceof ApiError ? e.code : null
+      if (code && RESELECT_CODES.has(code)) {
+        resetSelection()
+        void coverage.refetch()
+      }
+      return false
+    } finally {
+      setDisclosing(false)
+    }
+  }
+
+  async function review() {
     setError(null)
     setAmbiguous(false)
     if (!contractId) {
@@ -148,16 +197,21 @@ function Purchase({
     if (perPanel) {
       setChecked(true)
       if (!view || block || hasSelectionErrors(errors)) return
+      dropDisclosure()
+      if (offSiteSelected(view.panels, selection).length > 0 && !(await loadDisclosure())) return
     }
     setStep('review')
   }
 
   async function submit() {
-    if (busy || !contractId || !ready) return
+    if (busy || !contractId || !ready || consentMissing) return
     setError(null)
     setAmbiguous(false)
     const body = perPanel
-      ? panelPurchaseBody({ contractId, kind, packageId: pkg.packageId, selection, paymentMethod: method })
+      ? {
+          ...panelPurchaseBody({ contractId, kind, packageId: pkg.packageId, selection, paymentMethod: method }),
+          ...disclosureFields(disclosure, consent),
+        }
       : legacyPurchaseBody({ contractId, kind, packageId: pkg.packageId, paymentMethod: method })
     try {
       const result = await purchase.mutateAsync(body)
@@ -171,8 +225,18 @@ function Purchase({
         setError(AMBIGUOUS_PURCHASE_TEXT)
         return
       }
-      setError(packageErrorMessage(e))
       const code = e instanceof ApiError ? e.code : null
+      if (code && DISCLOSURE_CODES.has(code)) {
+        // Bản công bố đã đổi (hoặc chưa có): hiện bản mới backend gửi kèm, khách đọc và tích lại
+        setError(disclosureErrorText(code))
+        const fresh = disclosureFromError(e)
+        if (fresh) {
+          setDisclosure(fresh)
+          setConsent(false)
+        } else void loadDisclosure()
+        return
+      }
+      setError(packageErrorMessage(e))
       if (code && RESELECT_CODES.has(code)) {
         resetSelection()
         setStep('select')
@@ -209,7 +273,7 @@ function Purchase({
                 label={method === 'CASH' ? 'Đặt mua, trả tiền mặt' : 'Đặt mua và thanh toán'}
                 icon={method === 'CASH' ? 'cash-outline' : 'card-outline'}
                 loading={busy}
-                disabled={!ready}
+                disabled={!ready || consentMissing}
                 onPress={() => void submit()}
               />
             </View>
@@ -247,6 +311,17 @@ function Purchase({
               ))}
           </Panel>
         ) : null}
+        {perPanel && disclosure ? (
+          <OffSiteDisclosurePanel
+            disclosure={disclosure}
+            consent={consent}
+            disabled={busy}
+            onToggle={() => {
+              setConsent((x) => !x)
+              setError(null)
+            }}
+          />
+        ) : null}
         <Panel>
           <ChoiceGroup
             label="Cách trả"
@@ -277,8 +352,9 @@ function Purchase({
         <Button
           label={perPanel ? `Xem lại đơn (${units} tấm)` : 'Xem lại đơn'}
           icon="arrow-forward"
+          loading={disclosing}
           disabled={!ready}
-          onPress={review}
+          onPress={() => void review()}
         />
       }
     >
@@ -350,6 +426,16 @@ function Purchase({
                 />
               ))}
               {checked && errors.total ? <Note tone="danger">{errors.total}</Note> : null}
+              {view.excludedPanels?.length ? (
+                <View style={styles.excluded}>
+                  <Text style={[styles.meta, { color: theme.textMuted }]}>Không mua gói được:</Text>
+                  {view.excludedPanels.map((p) => (
+                    <Text key={p.assetId} style={[styles.meta, { color: theme.textMuted }]}>
+                      {excludedPanelText(p)}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
             </View>
           )}
         </Panel>
@@ -411,6 +497,7 @@ function PanelRow({
             />
           </View>
         ) : null}
+        {panel.offSite ? <OffSiteNote panel={panel} /> : null}
         {error ? <Note tone="danger">{error}</Note> : null}
       </View>
     )
@@ -440,7 +527,23 @@ function PanelRow({
           <Text style={[styles.meta, { color: theme.textMuted }]}>{status}</Text>
         </View>
       </Pressable>
+      {panel.offSite ? <OffSiteNote panel={panel} /> : null}
       {error ? <Note tone="danger">{error}</Note> : null}
+    </View>
+  )
+}
+
+/** Tấm đang được mang đi sửa: vẫn chọn hoặc bỏ được; câu cảnh báo là của backend */
+function OffSiteNote({ panel }: { panel: PanelAssetView }) {
+  const theme = useAppTheme()
+  const d = panel.offSite!
+  return (
+    <View style={styles.offSite}>
+      <Text style={[styles.meta, { color: theme.textMuted }]}>
+        {offSiteStatusLabel(d.repairStatus)}, đang ở {d.destinationName}
+        {d.expectedReturnAt ? `, dự kiến trả ${formatMoment(d.expectedReturnAt)}` : ''}
+      </Text>
+      <Note tone="warning">{d.message}</Note>
     </View>
   )
 }
@@ -454,4 +557,6 @@ const styles = StyleSheet.create({
   panelRow: { paddingVertical: 10, gap: 4 },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   lotInput: { maxWidth: 220 },
+  offSite: { gap: 6, paddingBottom: 10 },
+  excluded: { gap: 2, paddingTop: 10 },
 })

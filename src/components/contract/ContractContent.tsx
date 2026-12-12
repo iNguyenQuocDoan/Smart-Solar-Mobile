@@ -1,7 +1,13 @@
 import { StyleSheet, Text, View } from 'react-native'
 import { WarrantySchedule } from '@/components/contract/WarrantySchedule'
 import { KeyValue, Panel, SectionTitle } from '@/components/ui'
-import { detailRows, pricingOf, type ContractContentData } from '@/lib/contract/content'
+import {
+  detailRows,
+  paymentKindLabel,
+  paymentTiming,
+  pricingOf,
+  type ContractContentData,
+} from '@/lib/contract/content'
 import { formatMoment, formatMoney } from '@/lib/format'
 import { feasibilityLabel, roofConditionLabel, suitabilityLabel } from '@/lib/onsiteSurvey/display'
 import { formatDurationMonths, formatPercent, formatQuantity } from '@/lib/quotation/display'
@@ -27,7 +33,8 @@ export function ContractContent({ content: c }: { content: ContractContentData }
     <>
       {c.company ? (
         <Panel>
-          <SectionTitle>Bên bán</SectionTitle>
+          <SectionTitle>Thông tin hợp đồng</SectionTitle>
+          <Text style={[styles.label, { color: theme.textMuted }]}>Bên bán</Text>
           <Rows
             rows={[
               ['Tên pháp lý', c.company.legalName],
@@ -40,7 +47,7 @@ export function ContractContent({ content: c }: { content: ContractContentData }
         </Panel>
       ) : null}
       <Panel>
-        <SectionTitle>Bên mua</SectionTitle>
+        <SectionTitle>Thông tin khách hàng</SectionTitle>
         {[...detailRows(c.customer), ...detailRows(c.supplement)].map((row) => (
           <KeyValue key={row.key} label={row.label} value={row.text} />
         ))}
@@ -48,7 +55,7 @@ export function ContractContent({ content: c }: { content: ContractContentData }
 
       {c.configuration ? (
         <Panel>
-          <SectionTitle>Cấu hình lắp đặt</SectionTitle>
+          <SectionTitle>Thiết bị và vật tư</SectionTitle>
           <Rows
             rows={[
               ['Công suất', number(c.configuration.systemCapacityKwp, 'kWp')],
@@ -152,15 +159,15 @@ export function ContractContent({ content: c }: { content: ContractContentData }
       </Panel>
 
       <Panel>
-        <SectionTitle>Thanh toán</SectionTitle>
+        <SectionTitle>Điều khoản thanh toán</SectionTitle>
         {c.payments.map((p) => (
-          <KeyValue
-            key={p.sequence}
-            label={
-              p.kind === 'DEPOSIT' ? 'Trước khi ký' : p.kind === 'BALANCE' ? 'Sau nghiệm thu' : `Khoản ${p.sequence}`
-            }
-            value={formatMoney(p.amount)}
-          />
+          <View key={p.sequence} style={styles.line}>
+            <View style={styles.copy}>
+              <Text style={[styles.name, { color: theme.text }]}>{paymentKindLabel(p)}</Text>
+              <Text style={[styles.meta, { color: theme.textMuted }]}>{paymentTiming(p, c.frozen)}</Text>
+            </View>
+            <Text style={[styles.amount, { color: theme.text }]}>{formatMoney(p.amount)}</Text>
+          </View>
         ))}
       </Panel>
 
@@ -168,7 +175,7 @@ export function ContractContent({ content: c }: { content: ContractContentData }
         <SectionTitle
           detail={c.installationWarrantyMonths ? `Bảo hành lắp đặt ${c.installationWarrantyMonths} tháng` : undefined}
         >
-          Cam kết bảo hành
+          Chính sách bảo hành
         </SectionTitle>
         <WarrantySchedule schedule={c.warranty} />
       </Panel>
@@ -185,6 +192,7 @@ export function ContractContent({ content: c }: { content: ContractContentData }
 
 const styles = StyleSheet.create({
   body: { fontSize: 14, lineHeight: 21 },
+  label: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   meta: { fontSize: 13, lineHeight: 18 },
   line: { flexDirection: 'row', gap: 12 },
   copy: { flex: 1, gap: 2 },

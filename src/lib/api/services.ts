@@ -18,6 +18,7 @@ import type {
   AfterSalesVisit,
   IdentifiedDevice,
   PickupReceipt,
+  ReplacementPurchaseView,
   SerialCheck,
   ServiceRequest,
   ServiceRequestSummary,
@@ -48,6 +49,7 @@ import type {
   CustomerProject,
   PackagePurchaseRequest,
   PackagePurchaseView,
+  PackageDisclosureView,
   PackageSubscriptionView,
   PanelEligibilityView,
   EnergyMonitoring,
@@ -623,6 +625,12 @@ export const visitService = {
   /** Lắp lại thiết bị đã sửa (serial cũ) hoặc thiết bị thay thế đã duyệt (serial mới), kèm 2 ảnh */
   returnItem: (id: string, pickupItemId: string, body: unknown) =>
     apiPost<PickupReceipt>(`${visitPath(id)}/pickup-items/${encode(pickupItemId)}/return`, body),
+  /**
+   * Khách mua thiết bị mới thay cho thiết bị không sửa được: mở yêu cầu khảo sát và lịch khảo sát (đã nhận, của mình) cho luồng lắp đặt.
+   * Không có thân; lần mua đang mở thì trả lại đúng mã cũ (`created` false)
+   */
+  startReplacementPurchase: (id: string, pickupItemId: string) =>
+    apiPost<ReplacementPurchaseView>(`${visitPath(id)}/pickup-items/${encode(pickupItemId)}/replacement-purchase`),
   /** Ghi serial thật của một thiết bị trong lô ghi theo số lượng (lô 100 thành 99 + 1), kèm 2 ảnh */
   identifyDevice: (id: string, body: unknown) =>
     apiPost<IdentifiedDevice>(`${visitPath(id)}/device-identifications`, body),
@@ -728,6 +736,9 @@ export const packageService = {
   /** 404 AFTER_SALES_PROJECT_NOT_FOUND khi hợp đồng không phải của khách */
   panelCoverage: (contractId: string) =>
     apiGet<PanelEligibilityView>(`${servicePath}/contracts/${encode(contractId)}/panel-coverage`),
+  /** Bản công bố tấm đang ở ngoài công trình của lựa chọn (chỉ đọc, không tạo gì); không có tấm nào thì token null */
+  disclosure: (contractId: string, assetIds: string[]) =>
+    apiPost<PackageDisclosureView>(`${servicePath}/contracts/${encode(contractId)}/package-disclosures`, { assetIds }),
   purchase: (body: PackagePurchaseRequest) => apiPost<PackagePurchaseView>(`${servicePath}/purchases`, body),
   /** Backend đối soát với PayOS mỗi lần đọc khi link còn mở */
   payment: (attemptId: string) => apiGet<CustomerPaymentAttemptView>(`${servicePath}/payments/${encode(attemptId)}`),

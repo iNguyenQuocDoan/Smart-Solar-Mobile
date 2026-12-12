@@ -217,7 +217,14 @@ export type SigningContentView = {
   installationTotal: number | null
   servicePackagesTotal: number | null
   pricing: unknown
-  paymentObligations: { sequence: number; kind: string; amount: number }[]
+  /** dueRule / dueText chỉ có ở nội dung khoá từ eaea35b */
+  paymentObligations: {
+    sequence: number
+    kind: string
+    amount: number
+    dueRule?: string | null
+    dueText?: string | null
+  }[]
   installationWarrantyMonths: number | null
   warrantySchedule: ContractWarrantyItemView[]
   terms: string | null

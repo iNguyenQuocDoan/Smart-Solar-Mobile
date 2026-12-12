@@ -197,7 +197,7 @@ function Signatures({ pkg }: { pkg: SigningPackageView }) {
   if (pkg.signatures.length === 0) return null
   return (
     <Panel>
-      <SectionTitle detail="Chữ ký tay trong app, không phải chữ ký số được chứng thực">Chữ ký</SectionTitle>
+      <SectionTitle detail="Chữ ký tay trong app, không phải chữ ký số được chứng thực">Chữ ký các bên</SectionTitle>
       {pkg.signatures.map((s) => (
         <View key={s.signatureId} style={styles.signature}>
           <Text style={[styles.body, { color: theme.text }]}>

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { detailRows, pricingOf } from '../src/lib/contract/content.ts'
+import {
+  LEGACY_PAYMENT_TIMING,
+  detailLabel,
+  detailRows,
+  paymentTiming,
+  pricingOf,
+} from '../src/lib/contract/content.ts'
 import { contractRowStatus, payableSequence, planStage, planStageText } from '../src/lib/contract/plan.ts'
 import {
   finalizeErrorText,
@@ -183,10 +189,16 @@ test('nét ký: không nhận chấm hay vạch ngắn; đọc ảnh base64', ()
 })
 
 test('nội dung hợp đồng giữ mục lạ, chịu được bảng giá thiếu', () => {
-  assert.deepEqual(detailRows({ customerName: 'A', la: 1, trong: null }), [
-    { key: 'customerName', label: 'Khách hàng', text: 'A' },
-    { key: 'la', label: 'la', text: '1' },
-  ])
+  assert.deepEqual(
+    detailRows({ customerName: 'A', la: 1, trong: null, propertySiteId: '3f2504e0-4f89-11d3-9a0c-0305e82c3301' }),
+    [
+      { key: 'customerName', label: 'Tên khách hàng', text: 'A' },
+      { key: 'la', label: 'Thông tin bổ sung khác', text: '1' },
+    ],
+  )
+  assert.equal(detailLabel('Representative_Name'), 'Người đại diện')
+  assert.equal(detailLabel('citizen-id'), 'Số CCCD')
+  assert.equal(detailLabel('identityDocument'), 'Giấy tờ tùy thân')
   assert.deepEqual(pricingOf(null), { lines: [], servicePackages: [] })
 })
 
@@ -270,9 +282,21 @@ test('danh sách hợp đồng của khách: chờ bạn ký, chờ đặt cọc
 })
 
 test('bổ sung hợp đồng: không còn gợi ý lối vào công trình, người đại diện điền sẵn họ tên khách', () => {
-  assert.deepEqual([...SUPPLEMENT_PRESETS], ['identityDocument', 'representative'])
-  assert.equal(supplementDefault('representative', { customerName: '  Nguyễn Văn A ' }), 'Nguyễn Văn A')
-  assert.equal(supplementDefault('representative', { customerName: null }), '')
-  assert.equal(supplementDefault('representative', null), '')
-  assert.equal(supplementDefault('identityDocument', { customerName: 'Nguyễn Văn A' }), '')
+  assert.deepEqual([...SUPPLEMENT_PRESETS], ['identityDocumentNumber', 'representativeName'])
+  assert.equal(supplementDefault('representativeName', { customerName: '  Nguyễn Văn A ' }), 'Nguyễn Văn A')
+  assert.equal(supplementDefault('representativeName', { customerName: null }), '')
+  assert.equal(supplementDefault('representativeName', null), '')
+  assert.equal(supplementDefault('identityDocumentNumber', { customerName: 'Nguyễn Văn A' }), '')
+})
+
+test('điều khoản thanh toán: dùng dueText của backend, nội dung khoá trước thì dẫn về điều khoản đã ký', () => {
+  const deposit = {
+    sequence: 1,
+    kind: 'DEPOSIT',
+    amount: 1,
+    dueText: 'Sau khi khách hàng và đại diện SmartSolar ký hợp đồng',
+  }
+  assert.equal(paymentTiming(deposit, true), 'Sau khi khách hàng và đại diện SmartSolar ký hợp đồng')
+  assert.equal(paymentTiming({ sequence: 2, kind: 'BALANCE', amount: 1 }, true), LEGACY_PAYMENT_TIMING)
+  assert.equal(paymentTiming({ sequence: 2, kind: 'BALANCE', amount: 1, dueText: ' ' }, false).includes('đã ký'), false)
 })

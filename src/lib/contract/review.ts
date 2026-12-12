@@ -119,7 +119,8 @@ export function supplementError(rows: SupplementRow[], customer: unknown): strin
 }
 
 /** Mục gợi ý khi bổ sung hợp đồng */
-export const SUPPLEMENT_PRESETS = ['identityDocument', 'representative'] as const
+/** Khoá backend có nhãn trong PDF (eaea35b), không dùng khoá tự đặt */
+export const SUPPLEMENT_PRESETS = ['identityDocumentNumber', 'representativeName'] as const
 
 /** Họ tên khách trong hợp đồng (`customer.customerName`), để điền sẵn người đại diện; trống khi không có */
 export function customerFullName(customer: unknown) {
@@ -129,7 +130,7 @@ export function customerFullName(customer: unknown) {
 
 /** Giá trị điền sẵn của một mục vừa thêm: người đại diện mặc định là chính khách hàng */
 export const supplementDefault = (key: string, customer: unknown) =>
-  key === 'representative' ? customerFullName(customer) : ''
+  key === 'representativeName' ? customerFullName(customer) : ''
 
 export const supplementBody = (rows: SupplementRow[]) =>
   rows.length ? Object.fromEntries(rows.map((r) => [r.key.trim(), r.value.trim()])) : null

@@ -21,7 +21,9 @@ export type ContractContentData = {
   servicePackagesTotal: number | null
   installationWarrantyMonths: number | null
   pricing: unknown
-  payments: { sequence: number; kind: string; amount: number }[]
+  payments: PaymentObligation[]
+  /** Nội dung đã khoá để ký (signingContent), không phải bản đang soạn */
+  frozen: boolean
   warranty: ContractWarrantyScheduleView
   terms: string | null
   supplement: unknown
@@ -45,6 +47,7 @@ export const contentOfReview = (c: ContractTechnicalReviewView): ContractContent
   company: null,
   configuration: c.approvedConfiguration,
   payments: c.paymentTerms,
+  frozen: false,
   warranty: c.warrantySchedule,
 })
 
@@ -57,34 +60,102 @@ export const contentOfSigning = (
   company: c.company,
   configuration: c.configuration,
   payments: c.paymentObligations,
+  frozen: true,
   warranty: { ...schedule, items: c.warrantySchedule },
 })
 
-const DETAIL_LABELS: Record<string, string> = {
-  customerName: 'Khách hàng',
-  customerPhone: 'Điện thoại',
-  customerEmail: 'Email',
-  propertyName: 'Công trình',
-  streetLine: 'Địa chỉ',
-  district: 'Quận, huyện',
-  province: 'Tỉnh, thành',
-  identityDocument: 'Giấy tờ tuỳ thân',
-  representative: 'Người đại diện',
+// Nhãn tiếng Việt như PDF của backend (ContractPresentation.cs, eaea35b); khớp không phân biệt hoa thường, "_" hay "-"
+const LABELS: Record<string, string> = {
+  customerName: 'Tên khách hàng',
+  customerPhone: 'Số điện thoại khách hàng',
+  customerEmail: 'Email khách hàng',
+  propertyName: 'Tên công trình',
+  province: 'Tỉnh/Thành phố',
+  district: 'Quận/Huyện',
+  ward: 'Phường/Xã',
+  commune: 'Phường/Xã',
+  streetLine: 'Số nhà, đường',
+  address: 'Địa chỉ',
+  representativeName: 'Người đại diện',
+  representativeTitle: 'Chức vụ người đại diện',
+  representativePosition: 'Chức vụ người đại diện',
+  representativePhone: 'Số điện thoại người đại diện',
+  representativeEmail: 'Email người đại diện',
+  authorizationDocument: 'Giấy ủy quyền',
+  authorizationNumber: 'Số giấy ủy quyền',
+  identityDocumentType: 'Loại giấy tờ tùy thân',
+  identityDocumentNumber: 'Số giấy tờ tùy thân',
+  identityNumber: 'Số giấy tờ tùy thân',
+  identityIssuedAt: 'Ngày cấp giấy tờ tùy thân',
+  identityIssuedDate: 'Ngày cấp giấy tờ tùy thân',
+  identityIssuedBy: 'Nơi cấp giấy tờ tùy thân',
+  idNumber: 'Số CCCD',
+  citizenId: 'Số CCCD',
+  citizenIdNumber: 'Số CCCD',
+  passportNumber: 'Số hộ chiếu',
+  dateOfBirth: 'Ngày sinh',
+  birthDate: 'Ngày sinh',
+  permanentAddress: 'Địa chỉ thường trú',
+  taxCode: 'Mã số thuế',
+  companyName: 'Tên doanh nghiệp',
+  businessRegistrationNumber: 'Số đăng ký kinh doanh',
+  contactName: 'Người liên hệ',
+  contactPhone: 'Số điện thoại liên hệ',
+  contactEmail: 'Email liên hệ',
+  email: 'Email',
+  phone: 'Số điện thoại',
   siteAccess: 'Lối vào công trình',
+  siteAccessNotes: 'Ghi chú lối vào công trình',
+  bankAccount: 'Số tài khoản ngân hàng',
+  bankAccountNumber: 'Số tài khoản ngân hàng',
+  bankAccountName: 'Chủ tài khoản ngân hàng',
+  bankName: 'Ngân hàng',
+  invoiceName: 'Tên xuất hóa đơn',
+  invoiceAddress: 'Địa chỉ xuất hóa đơn',
+  invoiceEmail: 'Email nhận hóa đơn',
+  note: 'Ghi chú',
+  notes: 'Ghi chú',
+  // khoá app từng dùng cho hợp đồng soạn trước eaea35b
+  identityDocument: 'Giấy tờ tùy thân',
+  representative: 'Người đại diện',
 }
-export const detailLabel = (key: string) => DETAIL_LABELS[key] ?? key
+const normalize = (key: string) => key.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+const NORMALIZED = new Map(Object.entries(LABELS).map(([key, label]) => [normalize(key), label]))
+export const OTHER_DETAIL_LABEL = 'Thông tin bổ sung khác'
+export const detailLabel = (key: string) => NORMALIZED.get(normalize(key)) ?? OTHER_DETAIL_LABEL
 
-/** Bảng JSON lưu sẵn thành các dòng nhãn / chữ, giữ cả mục app chưa biết tên; bỏ mục trống */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Bảng JSON lưu sẵn thành các dòng nhãn / chữ; mục chưa có nhãn hiện là "Thông tin bổ sung khác"; bỏ mục trống và mã định danh nội bộ */
 export const detailRows = (value: unknown): { key: string; label: string; text: string }[] =>
   value && typeof value === 'object'
     ? Object.entries(value)
-        .filter(([, v]) => v !== null && v !== '')
+        .filter(([, v]) => v !== null && v !== '' && !(typeof v === 'string' && UUID.test(v.trim())))
         .map(([key, v]) => ({
           key,
           label: detailLabel(key),
           text: typeof v === 'object' ? JSON.stringify(v) : String(v),
         }))
     : []
+
+export type PaymentObligation = {
+  sequence: number
+  kind: string
+  amount: number
+  /** Nội dung ký từ eaea35b: AFTER_BOTH_SIGNATURES | WITHIN_HOURS_AFTER_ACCEPTANCE */
+  dueRule?: string | null
+  dueText?: string | null
+}
+
+export const LEGACY_PAYMENT_TIMING = 'Theo các điều khoản thanh toán trong phần điều khoản hợp đồng đã ký'
+const DRAFT_PAYMENT_TIMING = 'Theo các điều khoản thanh toán trong phần điều khoản hợp đồng'
+
+/** Thời điểm phải trả của một khoản: chữ backend ghi trong nội dung ký; nội dung khoá trước eaea35b không có thì dẫn về điều khoản */
+export const paymentTiming = (p: PaymentObligation, frozen: boolean) =>
+  p.dueText?.trim() ? p.dueText.trim() : frozen ? LEGACY_PAYMENT_TIMING : DRAFT_PAYMENT_TIMING
+
+const KIND_LABELS: Record<string, string> = { DEPOSIT: 'Đặt cọc', BALANCE: 'Phần còn lại' }
+export const paymentKindLabel = (p: PaymentObligation) => KIND_LABELS[p.kind] ?? `Khoản ${p.sequence}`
 
 export type PricingLine = {
   lineNumber: number

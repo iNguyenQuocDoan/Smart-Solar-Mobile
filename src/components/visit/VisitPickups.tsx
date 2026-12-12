@@ -1,14 +1,24 @@
-import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useRouter } from 'expo-router'
+import { useRef, useState } from 'react'
 import { Alert, StyleSheet, Text, View } from 'react-native'
 import { PhotoSlot } from '@/components/Photos'
 import { PickupReceipts } from '@/components/PickupReceipts'
 import { Button, ChoiceGroup, Field, Panel, SectionTitle, StatusText } from '@/components/ui'
-import { usePickupWrite } from '@/hooks/queries'
+import { useAuth } from '@/contexts/AuthContext'
+import { keys, usePickupWrite } from '@/hooks/queries'
 import { ApiError } from '@/lib/api/client'
 import { uploadImage } from '@/lib/api/files'
 import type { ServiceItemDiagnosisView } from '@/lib/api/businessV3'
 import { visitService } from '@/lib/api/services'
-import type { AfterSalesVisit, InstalledAsset, PickupItem, PickupReceipt, SerialCheck } from '@/lib/api/types'
+import type {
+  AfterSalesVisit,
+  InstalledAsset,
+  PickupItem,
+  PickupReceipt,
+  ReplacementPurchaseFact,
+  SerialCheck,
+} from '@/lib/api/types'
 import { addDays, formatDate, todayVn } from '@/lib/format'
 import { assetTypeLabel } from '@/lib/installation'
 import {
@@ -34,6 +44,12 @@ import {
   type PickupDeviceDraft,
   type SerialPhotosDraft,
 } from '@/lib/pickup'
+import {
+  canStartReplacementPurchase,
+  isOpenPurchase,
+  ownedByOther,
+  startPurchaseErrorText,
+} from '@/lib/replacementPurchase'
 import { useAppTheme } from '@/theme/theme'
 
 // Tại công trình: mang thiết bị đi sửa (phiếu nhận khách phải xác nhận), rút phiếu, lắp lại thiết bị đã về, kiểm serial và
@@ -108,6 +124,7 @@ export function PickupSection({
       ) : null}
       <PickupReceipts
         receipts={receipts}
+        purchaseAction={(purchase) => <OpenPurchase purchase={purchase} />}
         receiptActions={(r) =>
           r.visitId === visit.visitId && r.status === 'PENDING_ACKNOWLEDGEMENT' ? (
             cancelling === r.receiptId ? (
@@ -123,33 +140,126 @@ export function PickupSection({
             )
           ) : null
         }
-        itemActions={(_, item) =>
-          returnableIds.has(item.pickupItemId) ? (
-            returning === item.pickupItemId ? (
-              <ReturnItem visitId={visit.visitId} item={item} onClose={() => setReturning(null)} />
-            ) : (
-              <View style={styles.form}>
-                <Text style={[styles.meta, { color: theme.textMuted }]}>
-                  Serial cần thấy: {expectedReturnSerial(item)}
-                </Text>
-                {isUnrepairedReturn(item) ? (
+        itemActions={(receipt, item) => (
+          <>
+            {!isOpenPurchase(item.replacementPurchase) && canStartReplacementPurchase(visit, receipt, item) ? (
+              <StartPurchase visitId={visit.visitId} item={item} />
+            ) : null}
+            {returnableIds.has(item.pickupItemId) ? (
+              returning === item.pickupItemId ? (
+                <ReturnItem visitId={visit.visitId} item={item} onClose={() => setReturning(null)} />
+              ) : (
+                <View style={styles.form}>
                   <Text style={[styles.meta, { color: theme.textMuted }]}>
-                    Chỉ trả nguyên trạng khi quản lý đã cho phép (khách không nhận thiết bị thay).
+                    Serial cần thấy: {expectedReturnSerial(item)}
                   </Text>
-                ) : null}
-                <Button
-                  label={isUnrepairedReturn(item) ? 'Trả lại nguyên trạng' : 'Lắp lại thiết bị'}
-                  icon="construct-outline"
-                  variant={isUnrepairedReturn(item) ? 'secondary' : 'primary'}
-                  compact
-                  onPress={() => setReturning(item.pickupItemId)}
-                />
-              </View>
-            )
-          ) : null
-        }
+                  {isUnrepairedReturn(item) ? (
+                    <Text style={[styles.meta, { color: theme.textMuted }]}>
+                      Chỉ trả nguyên trạng khi quản lý đã cho phép (khách không nhận thiết bị thay).
+                    </Text>
+                  ) : null}
+                  <Button
+                    label={isUnrepairedReturn(item) ? 'Trả lại nguyên trạng' : 'Lắp lại thiết bị'}
+                    icon="construct-outline"
+                    variant={isUnrepairedReturn(item) ? 'secondary' : 'primary'}
+                    compact
+                    onPress={() => setReturning(item.pickupItemId)}
+                  />
+                </View>
+              )
+            ) : null}
+          </>
+        )}
       />
     </Panel>
+  )
+}
+
+/** Mở khảo sát của lần mua nếu lịch là của mình; lịch của kỹ thuật viên khác thì chỉ hiện ai đang giữ */
+function OpenPurchase({ purchase }: { purchase: ReplacementPurchaseFact }) {
+  const theme = useAppTheme()
+  const router = useRouter()
+  const userId = useAuth().session?.userId
+  const appointmentId = purchase.appointmentId
+  if (!isOpenPurchase(purchase) || !appointmentId || !hasAppointment(appointmentId)) return null
+  if (ownedByOther(purchase, userId))
+    return (
+      <Text style={[styles.meta, { color: theme.textMuted }]}>
+        Lịch khảo sát mua thay thế do kỹ thuật viên khác phụ trách. Bạn chỉ xem được thông tin.
+      </Text>
+    )
+  if (purchase.appointmentTechnicianUserId !== userId) return null
+  return (
+    <Button
+      label="Mở khảo sát mua thay thế"
+      icon="clipboard-outline"
+      variant="secondary"
+      compact
+      onPress={() => router.push({ pathname: '/tech/job/[id]', params: { id: appointmentId } })}
+    />
+  )
+}
+
+/** Backend trả Guid rỗng khi lần mua đang mở không còn lịch khảo sát */
+const hasAppointment = (id: string | null | undefined) => Boolean(id) && !/^[0-]+$/.test(id!)
+
+/** Khách đồng ý mua thiết bị mới: mở một khảo sát tại chỗ cho chính bạn rồi đi vào luồng khảo sát → báo giá → hợp đồng sẵn có */
+function StartPurchase({ visitId, item }: { visitId: string; item: PickupItem }) {
+  const theme = useAppTheme()
+  const router = useRouter()
+  const client = useQueryClient()
+  const busy = useRef(false)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+
+  async function start() {
+    if (busy.current) return
+    busy.current = true
+    setPending(true)
+    setError('')
+    try {
+      const done = await visitService.startReplacementPurchase(visitId, item.pickupItemId)
+      void client.invalidateQueries({ queryKey: keys.visit(visitId) })
+      void client.invalidateQueries({ queryKey: keys.techJobs })
+      if (!hasAppointment(done.appointmentId))
+        return setError('Lần mua thay thế đã mở nhưng chưa có lịch khảo sát cho bạn. Liên hệ quản lý để xếp lịch.')
+      if (!done.created) Alert.alert('Đã có khảo sát mua thay thế', 'Mở lại khảo sát đã tạo trước đó.')
+      router.push({ pathname: '/tech/job/[id]/survey', params: { id: done.appointmentId } })
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : null
+      setError(startPurchaseErrorText(code) ?? errorText(e))
+      void client.invalidateQueries({ queryKey: keys.visit(visitId) })
+    } finally {
+      busy.current = false
+      setPending(false)
+    }
+  }
+
+  return (
+    <View style={styles.form}>
+      <Text style={[styles.meta, { color: theme.textMuted }]}>
+        Thiết bị không sửa được. Hỏi khách có muốn mua thiết bị mới thay thế không: đồng ý thì khảo sát, báo giá và ký
+        hợp đồng mới ngay tại đây. Không đồng ý thì trả lại thiết bị như bình thường.
+      </Text>
+      <Button
+        label="Khách mua thiết bị thay thế"
+        icon="cart-outline"
+        variant="secondary"
+        compact
+        loading={pending}
+        onPress={() =>
+          Alert.alert(
+            'Khách mua thiết bị thay thế?',
+            `Mở khảo sát tại chỗ cho thiết bị ${item.manufacturer} ${item.model}, serial ${item.originalSerialNumber}. Việc trả thiết bị cũ vẫn làm riêng.`,
+            [
+              { text: 'Thôi', style: 'cancel' },
+              { text: 'Khách đồng ý', onPress: () => void start() },
+            ],
+          )
+        }
+      />
+      {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
+    </View>
   )
 }
 

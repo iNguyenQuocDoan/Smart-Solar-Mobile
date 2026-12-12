@@ -1385,6 +1385,45 @@ export type PickupItem = {
   receivedBackAt?: string | null
   /** AWAITING_REPLACEMENT_DEVICE | FINANCIAL_ELIGIBILITY_UNRESOLVED */
   replacementBlocker?: string | null
+  /** Quản lý đã cho trả thiết bị chưa sửa được */
+  unrepairedReturnAuthorizedAt?: string | null
+  handedBackAt?: string | null
+  returnAcknowledgedAt?: string | null
+  /** REPAIRED_ORIGINAL | REPLACEMENT | UNREPAIRED_ORIGINAL */
+  returnKind?: string | null
+  /** Lần khách mua thiết bị mới thay cho thiết bị này (hợp đồng mới); null khi chưa có. Ô chưa tới bước là null */
+  replacementPurchase?: ReplacementPurchaseFact | null
+}
+
+/** Lần mua thiết bị thay thế: một yêu cầu khảo sát mới chạy luồng lắp đặt (khảo sát → báo giá → hợp đồng B) */
+export type ReplacementPurchaseFact = {
+  surveyRequestId: string
+  pickupItemId: string
+  serviceRequestId: string
+  /** Pending | Scheduled | Completed | Cancelled | Closed (tên enum của backend) */
+  surveyRequestStatus: string
+  appointmentId: string | null
+  appointmentTechnicianUserId: string | null
+  appointmentStatus: string | null
+  quotationId: string | null
+  quotationStatus: string | null
+  contractId: string | null
+  contractNumber: string | null
+  contractStatus: string | null
+  openedAt: string
+}
+
+/** POST …/visits/{visitId}/pickup-items/{pickupItemId}/replacement-purchase; `created` false khi lần mua đang mở được trả lại */
+export type ReplacementPurchaseView = {
+  surveyRequestId: string
+  appointmentId: string
+  created: boolean
+  originServiceRequestId: string
+  originPickupItemId: string
+  originalAssetId: string
+  originalSerialNumber: string
+  originalContractId: string
+  propertySiteId: string
 }
 
 /** Phiếu nhận thiết bị mang đi sửa / bảo hành */
@@ -1499,6 +1538,53 @@ export type PanelAssetView = {
   quantity: number
   positionCode: string | null
   coverage: PanelUnitsView[]
+  /** Tấm đang được mang đi kiểm tra / sửa, chưa có kết luận cuối (eaea35b); null khi ở công trình */
+  offSite?: OffSiteDisclosure | null
+}
+
+/** Một thiết bị đang ở ngoài công trình, đúng chữ backend công bố cho khách trước khi mua gói */
+export type OffSiteDisclosure = {
+  assetId: string
+  productName: string | null
+  manufacturer: string
+  model: string
+  serialNumber: string | null
+  contractNumber: string | null
+  receiptNumber: string
+  collectedAt: string
+  /** MANUFACTURER | ... (như phiếu nhận) */
+  destinationType: string
+  destinationName: string
+  /** AWAITING_PICKUP_ACKNOWLEDGEMENT | UNDER_REPAIR | REPAIRED_AWAITING_RETURN */
+  repairStatus: string
+  /** null | REPAIRED */
+  latestOutcome: string | null
+  /** Chỉ có khi đã ghi, backend không ước tính */
+  expectedReturnAt: string | null
+  resultUnknown: boolean
+  /** Câu cảnh báo tiếng Việt của backend */
+  message: string
+}
+
+/** Tấm pin không mua gói được và lý do: NON_OPERATIONAL | NOT_REPAIRED | REPLACEMENT_APPROVED | PENDING_ACCEPTANCE | REPLACED */
+export type ExcludedPanelView = {
+  assetId: string
+  serialNumber: string | null
+  quantity: number
+  status: string
+  reason: string
+}
+
+/** POST /customers/me/after-sales/contracts/{contractId}/package-disclosures */
+export type PackageDisclosureView = {
+  contractId: string
+  contractNumber: string | null
+  devices: OffSiteDisclosure[]
+  version: string
+  /** SHA-256 của đúng nội dung hiển thị; null khi không có tấm nào ở ngoài công trình */
+  disclosureToken: string | null
+  acknowledgementStatement: string
+  acknowledgementRequired: boolean
 }
 
 /** Sức chứa mua thêm của một loại gói */
@@ -1527,6 +1613,8 @@ export type PanelEligibilityView = {
   kinds: KindCapacityView[]
   /** Gói PER_PANEL đang bán */
   perPanelPackages: CustomerPackageView[]
+  contractedPanelUnits?: number | null
+  excludedPanels?: ExcludedPanelView[] | null
 }
 
 /** Tấm pin được một kỳ PANEL bảo vệ (tấm đã thay vẫn giữ dòng làm lịch sử) */
@@ -1595,6 +1683,9 @@ export type PackagePurchaseRequest = {
   quantity?: number
   targetAssets?: { assetId: string; units: number }[]
   renewsSubscriptionId?: string
+  /** Có tấm đang ở ngoài công trình trong lựa chọn: token của bản công bố khách vừa đọc và đã tích đồng ý */
+  offSiteDisclosureToken?: string
+  offSiteDisclosureAcknowledged?: boolean
 }
 
 /** Lần thanh toán của khách cho gói (PayOS hoặc tiền mặt) */

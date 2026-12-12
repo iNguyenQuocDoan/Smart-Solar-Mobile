@@ -1,21 +1,63 @@
 import type { ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { KeyValue, ListRow, StatusText } from '@/components/ui'
-import type { PickupItem, PickupReceipt } from '@/lib/api/types'
+import type { PickupItem, PickupReceipt, ReplacementPurchaseFact } from '@/lib/api/types'
 import { formatMoment } from '@/lib/format'
 import { destinationLabel, pickupItemState, receiptStatus } from '@/lib/pickup'
+import {
+  purchaseAppointmentStatus,
+  purchaseContractStatus,
+  purchaseQuotationStatus,
+  purchaseSurveyStatus,
+} from '@/lib/replacementPurchase'
 import { useAppTheme } from '@/theme/theme'
 
 // Phiếu nhận thiết bị mang đi sửa, mới nhất trước. Khách và kỹ thuật viên gắn nút của mình vào phiếu và từng thiết bị
+
+/**
+ * Lần khách mua thiết bị mới thay cho thiết bị này: hợp đồng mới (B) riêng, thanh toán và bảo hành riêng. Hợp đồng gốc và thiết bị cũ
+ * không đổi. Ô chưa tới bước thì không hiện
+ */
+export function ReplacementPurchaseInfo({
+  purchase,
+  action,
+}: {
+  purchase: ReplacementPurchaseFact
+  action?: ReactNode
+}) {
+  const theme = useAppTheme()
+  const survey = purchaseSurveyStatus(purchase.surveyRequestStatus)
+  const appointment = purchaseAppointmentStatus(purchase.appointmentStatus)
+  const quotation = purchaseQuotationStatus(purchase.quotationStatus)
+  const contract = purchaseContractStatus(purchase.contractStatus)
+  return (
+    <View style={[styles.purchase, { borderTopColor: theme.border }]}>
+      <Text style={[styles.name, { color: theme.text }]}>Thông tin mua thiết bị thay thế</Text>
+      <Text style={[styles.meta, { color: theme.textMuted }]}>
+        Thiết bị mới thuộc hợp đồng mới, thanh toán và bảo hành riêng. Hợp đồng gốc và thiết bị cũ giữ nguyên.
+      </Text>
+      <KeyValue label="Khảo sát" value={<StatusText tone={survey.tone}>{survey.label}</StatusText>} />
+      {appointment ? <KeyValue label="Lịch khảo sát" value={appointment} /> : null}
+      {quotation ? <KeyValue label="Báo giá" value={quotation} /> : null}
+      {purchase.contractNumber ? <KeyValue label="Hợp đồng mới" value={purchase.contractNumber} /> : null}
+      {contract ? <KeyValue label="Trạng thái hợp đồng mới" value={contract} /> : null}
+      <KeyValue label="Bắt đầu lúc" value={formatMoment(purchase.openedAt)} />
+      {action}
+    </View>
+  )
+}
 
 export function PickupReceipts({
   receipts,
   receiptActions,
   itemActions,
+  purchaseAction,
 }: {
   receipts: PickupReceipt[]
   receiptActions?: (receipt: PickupReceipt) => ReactNode
   itemActions?: (receipt: PickupReceipt, item: PickupItem) => ReactNode
+  /** Nút mở chi tiết của lần mua thay thế mà người xem được phép xem */
+  purchaseAction?: (purchase: ReplacementPurchaseFact) => ReactNode
 }) {
   const theme = useAppTheme()
   const list = [...receipts].reverse()
@@ -72,6 +114,12 @@ export function PickupReceipts({
                       {formatMoment(item.reinstalledAt)}, serial {item.returnedSerialNumber}
                     </Text>
                   ) : null}
+                  {item.replacementPurchase ? (
+                    <ReplacementPurchaseInfo
+                      purchase={item.replacementPurchase}
+                      action={purchaseAction?.(item.replacementPurchase)}
+                    />
+                  ) : null}
                   {itemActions?.(r, item)}
                 </View>
               )
@@ -91,4 +139,5 @@ const styles = StyleSheet.create({
   item: { gap: 2, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, padding: 8 },
   name: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
   meta: { fontSize: 13, lineHeight: 18 },
+  purchase: { gap: 2, marginTop: 6, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth },
 })

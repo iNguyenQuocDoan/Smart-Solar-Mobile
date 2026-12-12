@@ -226,6 +226,12 @@ const messages: Record<string, string> = {
   AFTER_SALES_NOT_HANDED_OVER: 'Công trình chưa bàn giao nên chưa báo lỗi được.',
   EQUIPMENT_PICKUP_RECEIPT_NOT_FOUND: 'Không tìm thấy phiếu nhận thiết bị này.',
   EQUIPMENT_PICKUP_ITEM_NOT_FOUND: 'Không tìm thấy thiết bị này trong phiếu nhận.',
+  AFTER_SALES_REPLACEMENT_PURCHASE_EXISTS:
+    'Thiết bị này đã được mua thay thế theo cách cũ (báo giá thay thế đã trả tiền).',
+  AFTER_SALES_TECHNICIAN_UNAVAILABLE: 'Bạn đang có một lịch khác trùng giờ. Hoàn tất hoặc dời lịch đó rồi thử lại.',
+  SERVICE_PACKAGE_DISCLOSURE_ACKNOWLEDGEMENT_REQUIRED:
+    'Có tấm pin đang được mang đi sửa trong lựa chọn: khách cần đọc và xác nhận thông báo trên ứng dụng của khách.',
+  SERVICE_PACKAGE_DISCLOSURE_CHANGED: 'Tình trạng thiết bị vừa thay đổi. Cần đọc và xác nhận lại thông báo.',
   AFTER_SALES_EQUIPMENT_ALREADY_OFF_SITE: 'Thiết bị này đang nằm trong một phiếu nhận khác.',
   AFTER_SALES_EQUIPMENT_OFF_SITE: 'Còn thiết bị mang đi sửa chưa lắp lại nên chưa làm được bước này.',
   AFTER_SALES_ASSET_NOT_SERIALISED:

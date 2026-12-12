@@ -281,6 +281,7 @@ function ConfirmVisit({ request }: { request: ServiceRequest }) {
 }
 
 function Pickups({ request }: { request: ServiceRequest }) {
+  const router = useRouter()
   const receipts = request.equipmentPickups ?? []
   const [confirming, setConfirming] = useState<string | null>(null)
   if (receipts.length === 0) return null
@@ -303,6 +304,19 @@ function Pickups({ request }: { request: ServiceRequest }) {
         itemActions={(_, item) =>
           item.status === 'RETURNED' || item.status === 'REPLACED' ? (
             <AcknowledgeReturn request={request} item={item} />
+          ) : null
+        }
+        purchaseAction={(purchase) =>
+          purchase.contractId ? (
+            <Button
+              label="Xem hợp đồng mới"
+              icon="document-text-outline"
+              variant="secondary"
+              compact
+              onPress={() =>
+                router.push({ pathname: '/customer/contracts/[id]', params: { id: purchase.contractId! } })
+              }
+            />
           ) : null
         }
       />
