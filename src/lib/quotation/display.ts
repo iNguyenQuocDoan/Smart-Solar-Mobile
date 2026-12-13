@@ -73,10 +73,12 @@ export const lineIdentity = (line: Pick<QuotationLineView, 'brand' | 'model' | '
 // ---------- Gói dịch vụ đi kèm ----------
 
 const BUNDLED_KIND_LABELS: Record<string, string> = {
+  // Gói bảo trì định kỳ đã ngừng bán: nhãn chỉ để đọc báo giá, hợp đồng, kỳ gói cũ
   MAINTENANCE: 'Gói bảo trì',
   DISASTER_PROTECTION: 'Gói bảo vệ thiên tai',
+  WARRANTY_EXTENSION: 'Gia hạn bảo hành',
 }
-export const bundledKindLabel = (kind: string) => BUNDLED_KIND_LABELS[kind] ?? kind
+export const bundledKindLabel = (kind: string) => BUNDLED_KIND_LABELS[kind] ?? 'Không xác định'
 
 const DISASTER_TYPES: Record<string, string> = { STORM: 'Bão', FLOOD: 'Lũ lụt', LIGHTNING: 'Sét' }
 

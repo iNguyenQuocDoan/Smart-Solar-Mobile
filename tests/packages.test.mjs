@@ -121,7 +121,6 @@ const sub = (extra = {}) => ({
   supportReserved: 0,
   supportConsumed: 0,
   supportAvailable: null,
-  remainingVisits: null,
   checkoutExpiresAt: null,
   currentPaymentAttemptId: null,
   paidAt: null,
@@ -204,7 +203,6 @@ test('gói thiên tai: body mua theo tấm pin: includeContract false, quantity 
   })
   assert.deepEqual(body, {
     contractId: 'c1',
-    maintenancePackageId: null,
     disasterPackageId: 'p1',
     includeContract: false,
     paymentMethod: 'ONLINE',
@@ -220,7 +218,6 @@ test('gói thiên tai: body gói cũ không kèm quantity / targetAssets / renew
   const body = legacyPurchaseBody({ contractId: 'c1', kind: D, packageId: 'old', paymentMethod: 'CASH' })
   assert.deepEqual(body, {
     contractId: 'c1',
-    maintenancePackageId: null,
     disasterPackageId: 'old',
     includeContract: false,
     paymentMethod: 'CASH',
@@ -344,4 +341,26 @@ test('gói thiên tai: lỗi mua: chọn lại tấm khi trùng; không rõ kế
     }),
     'JA Solar JAM72, lô 10 tấm, không ghi serial, vị trí B',
   )
+})
+
+test('gói khác đã mua: bảo trì định kỳ chỉ để xem, gia hạn bảo hành đã trả chưa bắt đầu không báo đang hiệu lực', async () => {
+  const { benefitText, termText, subscriptionStatusMeta: meta } = await import('../src/lib/packages/display.ts')
+  const { splitSubscriptions } = await import('../src/lib/packages/rules.ts')
+  const maintenance = sub({ kind: 'MAINTENANCE', status: 'ACTIVE', visitMonths: [6, 12] })
+  assert.equal('remainingVisits' in maintenance, false)
+  assert.match(benefitText(maintenance), /2 lượt bảo trì mỗi kỳ, vào tháng 6, 12\. Gói đã ngừng/)
+  const extension = sub({
+    kind: 'WARRANTY_EXTENSION',
+    status: 'PAID',
+    durationMonths: 24,
+    startsAt: '2036-01-01T00:00:00+07:00',
+    endsAt: '2038-01-01T00:00:00+07:00',
+  })
+  assert.notEqual(meta(extension.status).label, 'Đang hiệu lực')
+  assert.match(termText(extension), /nối tiếp bảo hành của nhà sản xuất/)
+  assert.match(termText({ ...extension, renewsSubscriptionId: 'old' }), /nối tiếp kỳ gia hạn trước/)
+  assert.doesNotMatch(benefitText(extension), /thiên tai|Hỗ trợ/)
+  const { disaster, history } = splitSubscriptions([maintenance, extension, sub()])
+  assert.equal(disaster.length, 1)
+  assert.equal(history.length, 2)
 })

@@ -1043,31 +1043,6 @@ export type InstallmentAllocation = {
   disasterPackages: number
 }
 
-/**
- * Phiếu thu tiền mặt gửi trước Business V4, chỉ còn để xem. SUBMITTED: phiếu cũ chưa đóng (khoản vẫn chờ xác nhận tiền mặt);
- * ACCEPTED / REJECTED: kết quả xét cũ; WITHDRAWN: đóng khi kỹ thuật viên xác nhận đã nhận tiền. Không tạo phiếu mới nữa
- */
-export type CashReceiptView = {
-  cashReceiptId: string
-  paymentAttemptId: string
-  contractId: string | null
-  contractInstallmentId: string | null
-  amount: number
-  receiptNumber: string
-  collectedByUserId: string
-  /** Lúc kỹ thuật viên nhận tiền (UTC) */
-  collectedAt: string
-  evidenceFileId: string
-  note: string | null
-  status: string
-  submittedAt: string
-  reviewedByUserId: string | null
-  reviewedAt: string | null
-  /** Lý do yêu cầu bổ sung (REJECTED), hoặc ghi chú khi xác nhận (ACCEPTED) */
-  reviewReason: string | null
-  revision: number
-}
-
 /** GET / POST …/installments/{sequence}/payment, …/cancel và …/cash/confirm (kỹ thuật viên hoặc khách) */
 export type InstallmentPaymentView = {
   contractId: string
@@ -1093,10 +1068,6 @@ export type InstallmentPaymentView = {
   /** Tổng giá trị hợp đồng (lắp đặt + gói đi kèm) */
   contractTotal?: number
   allocation?: InstallmentAllocation | null
-  /** Phiếu thu của lần thanh toán hiện tại; máy chủ chưa có phiếu thu thì không gửi trường này */
-  currentCashReceipt?: CashReceiptView | null
-  /** Mọi phiếu thu đã gửi cho khoản này */
-  cashReceipts?: CashReceiptView[] | null
 }
 
 // ---------- Hợp đồng giấy đã ký (PaperSignatureHandlers) ----------
@@ -1147,6 +1118,8 @@ export type PlanInstallmentView = {
   paidAt: string | null
   paidAmount: number | null
   paidLate: boolean
+  /** Lúc hệ thống đã báo khách khoản quá hạn (một lần); null là chưa báo. Không phải trạng thái thanh toán */
+  overdueNotifiedAt?: string | null
 }
 
 /**
@@ -1273,11 +1246,8 @@ export type PackagePaymentView = {
   contractId: string
   amount: number
   paymentState: string
-  receiptStatus: string | null
   payment: PaymentAttemptView & CashConfirmationFields
   packages: PackagePaymentLineView[]
-  currentCashReceipt: CashReceiptView | null
-  cashReceipts: CashReceiptView[] | null
 }
 
 // ---------- Bảo hành, sửa chữa (sau bán) ----------
@@ -1644,6 +1614,7 @@ export type PackageSubscriptionView = {
   packageName: string
   price: number
   durationMonths: number
+  /** Chỉ là lịch sử của gói bảo trì định kỳ cũ (đã ngừng bán, không còn lượt hay đặt lịch) */
   visitMonths: number[]
   coveredDisasterTypes: string[]
   coveragePercent: number | null
@@ -1656,7 +1627,6 @@ export type PackageSubscriptionView = {
   supportReserved: number
   supportConsumed: number
   supportAvailable: number | null
-  remainingVisits: number | null
   checkoutExpiresAt: string | null
   /** Lần thanh toán đang gắn với gói, xem bằng GET .../payments/{attemptId} */
   currentPaymentAttemptId: string | null
@@ -1676,7 +1646,6 @@ export type PackageSubscriptionView = {
 /** POST /customers/me/after-sales/purchases. Gói theo tấm pin: `includeContract` luôn false, 100% trả trước */
 export type PackagePurchaseRequest = {
   contractId: string
-  maintenancePackageId: string | null
   disasterPackageId: string | null
   includeContract: boolean
   paymentMethod: 'ONLINE' | 'CASH'

@@ -90,7 +90,7 @@ function Subscription({
   const [error, setError] = useState<string | null>(null)
   const numbers = new Map((contracts.data ?? []).map((c) => [c.contractId, c.contractNumber]))
   const status = subscriptionStatusMeta(s.status)
-  // Ứng dụng chỉ bán gói bảo vệ thiên tai: gói bảo trì cũ không có thao tác nào
+  // Ứng dụng chỉ bán gói bảo vệ thiên tai: gói khác (bảo trì cũ, gia hạn bảo hành) chỉ để xem
   const actionable = s.kind === DISASTER_KIND
   const attempt = actionable ? pendingAttempt(s) : null
   const renewable = actionable && mayRenew(s)

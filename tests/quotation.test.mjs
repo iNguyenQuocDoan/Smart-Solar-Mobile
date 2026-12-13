@@ -210,3 +210,17 @@ test('khách đồng ý: lỗi lập hợp đồng báo đúng lý do, không ph
   const existing = apiErrorFrom(409, { isSuccess: false, error: { code: 'CONTRACT_ALREADY_EXISTS', message: 'x' } })
   assert.match(quotationErrorMessage(existing), /đã có hợp đồng/)
 })
+
+test('giỏ báo giá: chỉ còn chọn gói bảo vệ thiên tai; gói bảo trì chọn từ trước trên bản nháp chỉ bỏ được', async () => {
+  const { BUNDLED_KINDS, retiredPackageOnDraft, packagesInKindOrder } = await import('../src/lib/quotation/rules.ts')
+  assert.deepEqual([...BUNDLED_KINDS], ['DISASTER_PROTECTION'])
+  const maintenance = { kind: 'MAINTENANCE', packageName: 'Bảo trì 2 lần/năm' }
+  const disaster = { kind: 'DISASTER_PROTECTION', packageName: 'Thiên tai' }
+  assert.equal(retiredPackageOnDraft({ status: 'DRAFT', servicePackages: [disaster, maintenance] }), maintenance)
+  assert.equal(retiredPackageOnDraft({ status: 'ISSUED', servicePackages: [maintenance] }), null)
+  assert.equal(retiredPackageOnDraft({ status: 'DRAFT', servicePackages: [disaster] }), null)
+  assert.deepEqual(
+    packagesInKindOrder([disaster, maintenance]).map((p) => p.kind),
+    ['MAINTENANCE', 'DISASTER_PROTECTION'],
+  )
+})

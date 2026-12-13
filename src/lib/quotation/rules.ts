@@ -179,9 +179,12 @@ export const isStaleQuotationError = (code: string | null | undefined) =>
 
 // ---------- Gói dịch vụ đi kèm (tính theo tấm pin) ----------
 
-/** Hai loại gói, mỗi loại tối đa một gói trên một bản báo giá; bảo trì trước, thiên tai sau */
-export const BUNDLED_KINDS = ['MAINTENANCE', 'DISASTER_PROTECTION'] as const
+/** Loại gói giỏ báo giá còn nhận (backend a82c8bb): chỉ bảo vệ thiên tai. Gói bảo trì định kỳ đã ngừng bán */
+export const BUNDLED_KINDS = ['DISASTER_PROTECTION'] as const
 export type BundledKind = (typeof BUNDLED_KINDS)[number]
+
+/** Gói bảo trì định kỳ chọn từ trước trên bản nháp: chỉ hiện và bỏ được (DELETE), không chọn mới */
+export const RETIRED_BUNDLED_KIND = 'MAINTENANCE'
 
 type Packages = Pick<QuotationView, 'servicePackages'>
 
@@ -195,11 +198,16 @@ export const hasServicePackages = (q: Packages) => quotationPackages(q).length >
 
 export const packageOfKind = (q: Packages, kind: string) => quotationPackages(q).find((p) => p.kind === kind) ?? null
 
-/** Gói theo thứ tự loại (bảo trì trước) */
+/** Bản nháp còn giữ gói bảo trì định kỳ chọn từ trước: kỹ thuật viên bỏ đi được */
+export const retiredPackageOnDraft = (q: Packages & Pick<QuotationView, 'status'>) =>
+  q.status === 'DRAFT' ? packageOfKind(q, RETIRED_BUNDLED_KIND) : null
+
+/** Gói theo thứ tự hiện: gói bảo trì cũ (nếu có) trước, rồi các loại còn bán */
 export function packagesInKindOrder<T extends { kind: string }>(list: T[]) {
+  const order: readonly string[] = [RETIRED_BUNDLED_KIND, ...BUNDLED_KINDS]
   const rank = (kind: string) => {
-    const i = (BUNDLED_KINDS as readonly string[]).indexOf(kind)
-    return i === -1 ? BUNDLED_KINDS.length : i
+    const i = order.indexOf(kind)
+    return i === -1 ? order.length : i
   }
   return [...list].sort((a, b) => rank(a.kind) - rank(b.kind))
 }

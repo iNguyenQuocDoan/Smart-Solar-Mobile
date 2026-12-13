@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react'
 import { Linking, StyleSheet, Text, View } from 'react-native'
 import { Note } from '@/components/form'
 import { PaymentQr } from '@/components/payment/PaymentQr'
-import { Button, KeyValue, StatusText } from '@/components/ui'
-import type { CashReceiptView, PaymentAttemptView, SignedFileUrl } from '@/lib/api/types'
+import { Button, KeyValue } from '@/components/ui'
+import type { PaymentAttemptView } from '@/lib/api/types'
 import { formatMoment, formatMoney } from '@/lib/format'
-import { paymentErrorMessage, receiptStatusLabel } from '@/lib/payment/display'
 import { formatCountdown, isCheckoutUrl, secondsLeft } from '@/lib/payment/rules'
 import { useAppTheme } from '@/theme/theme'
 
@@ -74,66 +73,23 @@ export function QrBlock({
   )
 }
 
-/**
- * Tiền mặt đang chờ (Business V4): nhận đủ tiền rồi bấm xác nhận, khoản thành đã trả ngay. Phiếu thu gửi từ trước V4 còn mở thì
- * chỉ hiện để xem (khách đã báo trả); không chụp hay gửi phiếu thu nữa
- */
+/** Tiền mặt đang chờ: kỹ thuật viên nhận đủ tiền rồi bấm xác nhận, khoản thành đã trả ngay (không phiếu thu, không chờ duyệt) */
 export function CashPanel({
   amount,
-  legacyReceipt,
-  evidenceUrl,
   canConfirm,
   onConfirm,
 }: {
   amount: number
-  legacyReceipt: CashReceiptView | null
-  /** Link xem ảnh phiếu thu cũ, chỉ xin khi bấm xem */
-  evidenceUrl: (receiptId: string) => Promise<SignedFileUrl>
   canConfirm: boolean
   onConfirm: () => void
 }) {
   const theme = useAppTheme()
-  const [opening, setOpening] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function openEvidence(receiptId: string) {
-    setError(null)
-    setOpening(true)
-    try {
-      await Linking.openURL((await evidenceUrl(receiptId)).url)
-    } catch (e) {
-      setError(paymentErrorMessage(e))
-    } finally {
-      setOpening(false)
-    }
-  }
-
   return (
     <View style={styles.stack}>
       <Text style={[styles.body, { color: theme.text }]}>
         Khách trả tiền mặt {formatMoney(amount)}. Nhận đủ tiền rồi bấm xác nhận; khoản được ghi đã trả ngay.
       </Text>
-      {legacyReceipt ? (
-        <View style={styles.stack}>
-          <StatusText tone="info">{receiptStatusLabel(legacyReceipt.status)}</StatusText>
-          <View style={styles.facts}>
-            <KeyValue label="Số phiếu thu" value={legacyReceipt.receiptNumber} />
-            <KeyValue label="Số tiền" value={formatMoney(legacyReceipt.amount)} />
-            <KeyValue label="Gửi lúc" value={formatMoment(legacyReceipt.submittedAt)} />
-          </View>
-          <Button
-            label="Xem ảnh phiếu thu"
-            icon="image-outline"
-            variant="secondary"
-            compact
-            loading={opening}
-            onPress={() => void openEvidence(legacyReceipt.cashReceiptId)}
-          />
-          <Note>Phiếu thu này gửi từ trước. Xác nhận đã nhận tiền mặt thì phiếu được đóng.</Note>
-        </View>
-      ) : null}
       {canConfirm ? <Button label="Xác nhận đã nhận tiền mặt" icon="cash-outline" onPress={onConfirm} /> : null}
-      {error ? <Note tone="danger">{error}</Note> : null}
     </View>
   )
 }

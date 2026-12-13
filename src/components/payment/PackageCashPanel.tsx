@@ -11,19 +11,14 @@ import type { PackagePaymentView } from '@/lib/api/types'
 import { formatMoney } from '@/lib/format'
 import { bundledKindLabel } from '@/lib/packages/display'
 import { paymentErrorMessage } from '@/lib/payment/display'
-import { canConfirmCash, legacyOpenReceipt } from '@/lib/payment/rules'
+import { canConfirmCash } from '@/lib/payment/rules'
 import { useAppTheme } from '@/theme/theme'
 
 // Gói (bảo vệ thiên tai…) khách mua riêng và chọn trả tiền mặt cho kỹ thuật viên của công trình (Business V4): kỹ thuật viên nhận đủ
 // tiền rồi xác nhận bằng một lệnh, gói được kích hoạt ngay. Không có đơn chờ thì không hiện gì; kỹ thuật viên không phụ trách công
-// trình (404 / 403) cũng không hiện. Phiếu thu gửi từ trước V4 chỉ để xem
+// trình (404 / 403) cũng không hiện
 
-const cashView = (o: PackagePaymentView) => ({
-  paymentState: o.paymentState,
-  current: o.payment,
-  currentCashReceipt: o.currentCashReceipt,
-  cashReceipts: o.cashReceipts ?? [],
-})
+const cashView = (o: PackagePaymentView) => ({ paymentState: o.paymentState, current: o.payment })
 
 const packagesText = (o: PackagePaymentView) => o.packages.map((p) => p.packageName).join(', ') || 'Gói dịch vụ'
 
@@ -66,10 +61,6 @@ export function PackageCashPanel({ projectId }: { projectId: string }) {
           <KeyValue label="Mã đơn" value={String(order.payment.orderCode)} />
           <CashPanel
             amount={order.amount}
-            legacyReceipt={legacyOpenReceipt(cashView(order))}
-            evidenceUrl={(receiptId) =>
-              techPackagePaymentService.receiptEvidenceUrl(projectId, order.paymentAttemptId, receiptId)
-            }
             canConfirm={canConfirmCash(cashView(order))}
             onConfirm={() => {
               setNotice(null)
@@ -83,7 +74,6 @@ export function PackageCashPanel({ projectId }: { projectId: string }) {
           target={{
             paymentAttemptId: target.paymentAttemptId,
             amount: target.amount,
-            legacyReceipt: legacyOpenReceipt(cashView(target)),
           }}
           facts={[
             { label: 'Gói', value: packagesText(target) },

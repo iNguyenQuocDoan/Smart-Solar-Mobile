@@ -27,7 +27,6 @@ import {
   useStartInstallment,
   useTechQuotations,
 } from '@/hooks/techJob'
-import { techInstallmentService } from '@/lib/api/services'
 import type { ContractView, InstallmentPaymentView } from '@/lib/api/types'
 import { planStage } from '@/lib/contract/plan'
 import { formatMoment, formatMoney } from '@/lib/format'
@@ -39,17 +38,13 @@ import {
   installmentStateMeta,
   paidText,
   paymentErrorMessage,
-  receiptStatusLabel,
 } from '@/lib/payment/display'
 import {
   BALANCE_SEQUENCE,
   canCancelInstallment,
   canConfirmCash,
-  cashReceiptUnderReview,
   DEPOSIT_SEQUENCE,
   isVerifiedInstallmentPaid,
-  legacyOpenReceipt,
-  receiptHistory,
 } from '@/lib/payment/rules'
 import { useAppTheme } from '@/theme/theme'
 
@@ -245,20 +240,12 @@ export function TechDepositScreen() {
               <QrBlock attempt={view.current} checking={deposit.isFetching} onCheck={() => void deposit.refetch()} />
             ) : null
           ) : view.paymentState === 'AWAITING_CASH_CONFIRMATION' ? (
-            <CashPanel
-              amount={view.amount}
-              legacyReceipt={legacyOpenReceipt(view)}
-              evidenceUrl={(receiptId) =>
-                techInstallmentService.receiptEvidenceUrl(view.contractId, view.sequence, receiptId)
-              }
-              canConfirm={canConfirmCash(view)}
-              onConfirm={() => setConfirming(true)}
-            />
+            <CashPanel amount={view.amount} canConfirm={canConfirmCash(view)} onConfirm={() => setConfirming(true)} />
           ) : (
             <Text style={[styles.body, { color: theme.textMuted }]}>Khoản này chưa trả được lúc này.</Text>
           )}
 
-          {canCancelInstallment(view) && !cashReceiptUnderReview(view) ? (
+          {canCancelInstallment(view) ? (
             <View style={styles.stack}>
               <Button
                 label={view.paymentState === 'AWAITING_CASH_CONFIRMATION' ? 'Bỏ chọn tiền mặt' : 'Huỷ mã QR'}
@@ -273,14 +260,12 @@ export function TechDepositScreen() {
           ) : null}
 
           {view.attempts.length > 0 ? <Attempts view={view} /> : null}
-          {receiptHistory(view).length > 1 ? <ReceiptHistory view={view} /> : null}
 
           {confirming && canConfirmCash(view) && view.current ? (
             <CashConfirmSheet
               target={{
                 paymentAttemptId: view.current.paymentAttemptId,
                 amount: view.amount,
-                legacyReceipt: legacyOpenReceipt(view),
               }}
               facts={[
                 { label: 'Hợp đồng', value: view.contractNumber },
@@ -407,27 +392,6 @@ function Attempts({ view }: { view: InstallmentPaymentView }) {
             {attemptStatusLabel(a.status)}, tạo lúc {formatMoment(a.createdAt)}
             {a.paidAt ? `, trả lúc ${formatMoment(a.paidAt)}` : ''}
           </Text>
-        </View>
-      ))}
-    </Panel>
-  )
-}
-
-function ReceiptHistory({ view }: { view: InstallmentPaymentView }) {
-  const theme = useAppTheme()
-  const history = receiptHistory(view)
-  return (
-    <Panel>
-      <SectionTitle>Các lần gửi phiếu thu ({history.length})</SectionTitle>
-      {history.map((r) => (
-        <View key={r.cashReceiptId} style={styles.attempt}>
-          <Text style={[styles.body, styles.strong, { color: theme.text }]}>Phiếu {r.receiptNumber}</Text>
-          <Text style={[styles.meta, { color: theme.textMuted }]}>
-            {receiptStatusLabel(r.status)}, gửi lúc {formatMoment(r.submittedAt)}
-          </Text>
-          {r.status === 'REJECTED' && r.reviewReason ? (
-            <Text style={[styles.meta, { color: theme.textMuted }]}>Lý do: {r.reviewReason}</Text>
-          ) : null}
         </View>
       ))}
     </Panel>

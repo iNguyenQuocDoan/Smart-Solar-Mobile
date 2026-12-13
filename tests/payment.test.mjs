@@ -9,17 +9,14 @@ import {
   canOpenInstallment,
   cashConfirmBody,
   cashFormErrors,
-  cashReceiptUnderReview,
   confirmFailure,
   expectedAmount,
   formatCountdown,
   installmentPollMs,
   isCheckoutUrl,
   isVerifiedInstallmentPaid,
-  legacyOpenReceipt,
   normalizeTime,
   pollWithBackoff,
-  receiptHistory,
   secondsLeft,
 } from '../src/lib/payment/rules.ts'
 
@@ -39,26 +36,6 @@ const attempt = (extra = {}) => ({
   ...extra,
 })
 
-const receipt = (extra = {}) => ({
-  cashReceiptId: 'r1',
-  paymentAttemptId: 'pa1',
-  contractId: 'c1',
-  contractInstallmentId: 'i1',
-  amount: 30_000_000,
-  receiptNumber: 'PT-001',
-  collectedByUserId: 'u1',
-  collectedAt: '2026-12-02T08:05:00Z',
-  evidenceFileId: 'f1',
-  note: null,
-  status: 'SUBMITTED',
-  submittedAt: '2026-12-02T08:06:00Z',
-  reviewedByUserId: null,
-  reviewedAt: null,
-  reviewReason: null,
-  revision: 1,
-  ...extra,
-})
-
 const view = (extra = {}) => ({
   contractId: 'c1',
   contractNumber: 'HD-001',
@@ -75,17 +52,13 @@ const view = (extra = {}) => ({
   paymentState: 'AWAITING_PAYMENT',
   current: null,
   attempts: [],
-  cashReceipts: [],
-  currentCashReceipt: null,
   ...extra,
 })
 
-const cash = (receiptExtra) =>
+const cash = () =>
   view({
     paymentState: 'AWAITING_CASH_CONFIRMATION',
     current: attempt({ method: 'CASH', qrCode: null, checkoutUrl: null, expiresAt: null }),
-    currentCashReceipt: receiptExtra ? receipt(receiptExtra) : null,
-    cashReceipts: receiptExtra ? [receipt(receiptExtra)] : [],
   })
 
 test('mở, huỷ, đã trả theo trạng thái backend', () => {
@@ -106,24 +79,19 @@ test('khách đổi ý: được khi chưa mở thanh toán và chưa nhận ti�
   assert.equal(agreementWithdrawal(view({ paymentState: 'PAID', installmentStatus: 'PAID' })), 'deposit-paid')
 })
 
-test('tiền mặt (V4): xác nhận được khi lần trả tiền mặt còn mở; phiếu thu cũ chỉ để xem', () => {
+test('tiền mặt: kỹ thuật viên xác nhận trực tiếp khi lần trả tiền mặt còn mở, không phiếu thu', () => {
   assert.equal(canConfirmCash(cash()), true)
   assert.equal(canConfirmCash(view()), false)
   assert.equal(canConfirmCash(view({ paymentState: 'ONLINE_IN_PROGRESS', current: attempt() })), false)
   assert.equal(canConfirmCash({ ...cash(), current: attempt({ method: 'CASH', status: 'CANCELLED' }) }), false)
-  // Phiếu thu gửi trước V4 còn mở: khách đã báo trả, không huỷ / đổi sang PayOS được, kỹ thuật viên vẫn xác nhận được
-  assert.equal(legacyOpenReceipt(cash({ status: 'SUBMITTED' })).receiptNumber, 'PT-001')
-  assert.equal(cashReceiptUnderReview(cash({ status: 'SUBMITTED' })), true)
-  assert.equal(canConfirmCash(cash({ status: 'SUBMITTED' })), true)
-  assert.equal(cashReceiptUnderReview(cash({ status: 'REJECTED' })), false)
-  // Phiếu của lần thanh toán khác thì không tính
-  assert.equal(legacyOpenReceipt(cash({ status: 'SUBMITTED', paymentAttemptId: 'khác' })), null)
-  assert.equal(legacyOpenReceipt(cash()), null)
-  const older = receipt({ cashReceiptId: 'r0', submittedAt: '2026-12-01T08:00:00Z', status: 'REJECTED' })
-  assert.deepEqual(
-    receiptHistory({ cashReceipts: [older, receipt()] }).map((r) => r.cashReceiptId),
-    ['r1', 'r0'],
-  )
+  // Không còn trường phiếu thu trong JSON: lần trả tiền mặt còn mở thì huỷ / đổi cách trả được
+  assert.equal(canCancelInstallment(cash()), true)
+  assert.equal('currentCashReceipt' in cash() || 'cashReceipts' in cash(), false)
+  // Lựa chọn tiền mặt vừa đổi ở nơi khác (409): đọc lại khoản, không gửi lại lệnh cũ
+  assert.deepEqual(confirmFailure(new ApiError('x', 409, 'PAYMENT_CASH_SELECTED')), { action: 'reload' })
+  assert.deepEqual(confirmFailure(new ApiError('x', 409, 'PAYMENT_CASH_RECEIPT_CONTEXT_MISMATCH')), {
+    action: 'reload',
+  })
 })
 
 test('nhịp hỏi lại: QR 4 giây, chờ tiền mặt 1 phút, 429 thì giãn', () => {
@@ -234,22 +202,12 @@ test('bước thu 30%: câu theo trạng thái, đã nhận khi backend báo PAI
   assert.equal(awaiting.done, false)
   assert.match(depositStepText(view({ paymentState: 'ONLINE_IN_PROGRESS' })).detail, /qua PayOS/)
   assert.match(depositStepText(cash()).detail, /xác nhận đã nhận tiền mặt/)
-  assert.match(depositStepText(cash({ status: 'SUBMITTED' })).detail, /phiếu thu PT-001/)
   // Business V4: khoản 30% chưa thu được khi hai bên chưa ký; không suy từ trạng thái hợp đồng
   assert.match(depositStepText(view({ paymentState: 'NOT_PAYABLE' })).detail, /khách và Smart Solar đã ký/)
   assert.match(
     depositStepText(view({ paymentState: 'NOT_PAYABLE', kind: 'BALANCE', sequence: 2 })).detail,
     /nghiệm thu/,
   )
-  const legacyPaid = view({
-    paymentState: 'PAID',
-    installmentStatus: 'PAID',
-    paidAt: '2026-12-02T08:10:00Z',
-    current: attempt({ method: 'CASH' }),
-    currentCashReceipt: receipt({ status: 'ACCEPTED' }),
-  })
-  assert.equal(depositStepText(legacyPaid).done, true)
-  assert.equal(paidText(legacyPaid), 'Kinh doanh đã xác nhận phiếu thu PT-001 lúc 02/12 15:10.')
   const confirmed = view({
     paymentState: 'PAID',
     installmentStatus: 'PAID',

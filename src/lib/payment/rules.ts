@@ -1,4 +1,4 @@
-import type { CashConfirmRequest, CashReceiptView, InstallmentPaymentView } from '@/lib/api/types'
+import type { CashConfirmRequest, InstallmentPaymentView } from '@/lib/api/types'
 
 // Luật thu từng khoản (30% / 70%) của hợp đồng 30/70, đơn gói và báo giá sửa chữa trả tiền mặt. Chỉ "đã trả" khi backend báo PAID;
 // trang PayOS chuyển về, khách nói đã quét, hay hợp đồng đã ký đều không đủ. Business V4: kỹ thuật viên được giao xác nhận đã nhận
@@ -72,33 +72,6 @@ export function formatCountdown(seconds: number) {
 
 // ---------- Tiền mặt ----------
 
-type CashView = Pick<InstallmentPaymentView, 'paymentState' | 'current' | 'currentCashReceipt' | 'cashReceipts'>
-
-/** Phiếu thu cũ của lần trả đang mở (bỏ phiếu của lần khác nếu có) */
-export function currentReceipt(view: CashView | null | undefined): CashReceiptView | null {
-  const receipt = view?.currentCashReceipt ?? null
-  if (!receipt) return null
-  const attemptId = view?.current?.paymentAttemptId
-  return attemptId && receipt.paymentAttemptId !== attemptId ? null : receipt
-}
-
-/**
- * Phiếu thu gửi trước Business V4 còn mở (SUBMITTED): khách đã báo trả. Trong lúc đó không huỷ / đổi sang PayOS được (backend 409
- * PAYMENT_CASH_RECEIPT_UNDER_REVIEW); kỹ thuật viên xác nhận đã nhận tiền thì phiếu được đóng
- */
-export const legacyOpenReceipt = (view: CashView | null | undefined) => {
-  const receipt = currentReceipt(view)
-  return view?.paymentState === 'AWAITING_CASH_CONFIRMATION' && receipt?.status === 'SUBMITTED' ? receipt : null
-}
-
-export const cashReceiptUnderReview = (view: CashView | null | undefined) => legacyOpenReceipt(view) !== null
-
-/** Khoản đã trả bằng phiếu thu cũ kinh doanh đã xác nhận (trước V4) */
-export function acceptedReceipt(view: CashView | null | undefined) {
-  const receipt = currentReceipt(view)
-  return view?.paymentState === 'PAID' && receipt?.status === 'ACCEPTED' ? receipt : null
-}
-
 const OPEN_ATTEMPT = ['PENDING', 'PROCESSING']
 
 /** Xác nhận đã nhận tiền mặt được: khoản đang chờ tiền mặt và lần trả tiền mặt còn mở */
@@ -108,10 +81,6 @@ export const canConfirmCash = (
   view?.paymentState === 'AWAITING_CASH_CONFIRMATION' &&
   view.current?.method === 'CASH' &&
   OPEN_ATTEMPT.includes(view.current.status)
-
-/** Mọi phiếu thu cũ, mới nhất trước (chỉ để xem) */
-export const receiptHistory = (view: Pick<InstallmentPaymentView, 'cashReceipts'> | null | undefined) =>
-  [...(view?.cashReceipts ?? [])].sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt))
 
 // ---------- Nhịp hỏi lại ----------
 
@@ -190,6 +159,7 @@ const firstMessage = (value: unknown) =>
 /** Khoản đã đổi so với màn đang mở: tải lại, không gửi lại lệnh cũ */
 const RELOAD_CODES = new Set([
   'PAYMENT_CASH_NOT_SELECTED',
+  'PAYMENT_CASH_SELECTED',
   'PAYMENT_ALREADY_PAID',
   'PAYMENT_CASH_RECEIPT_CONTEXT_MISMATCH',
   'PAYMENT_CASH_AMOUNT_MISMATCH',

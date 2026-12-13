@@ -5,11 +5,11 @@ import { PlanSection } from '@/components/survey/SurveySections'
 import { Button, Field, Panel, SectionTitle } from '@/components/ui'
 import { useAmendSurvey } from '@/hooks/techJob'
 import { ApiError, isStaleRevisionError } from '@/lib/api/errors'
-import type { OnSiteSurveyRequest, OnSiteSurveyView } from '@/lib/api/types'
+import type { OnSiteSurveyView } from '@/lib/api/types'
+import { NO_CHANGE_TEXT, assessmentChanges, hasAssessmentChange, isNoChangeError } from '@/lib/onsiteSurvey/amend'
 import {
   formFromView,
   sectionOfField,
-  toRequest,
   validateOnSiteSurvey,
   type OnSiteSurveyErrors,
   type OnSiteSurveyForm,
@@ -22,30 +22,6 @@ import { useAppTheme } from '@/theme/theme'
 const REASON_MAX = 1000
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Vui lòng thử lại.')
 
-/** Ba tiêu chí luôn gửi: backend giữ giá trị cũ khi thiếu, nên biên bản cũ "Đạt, có điều kiện" phải được chọn lại */
-const CRITERIA = ['fireSafetySuitability', 'structuralSuitability', 'electricalSuitability'] as const
-/** Ô chữ của phần đánh giá: chỉ gửi khi đổi. Ô xoá trắng không xoá được bằng bổ sung nên giữ bản cũ */
-const TEXT_FIELDS = [
-  'feasibilityReasons',
-  'structuralAssessmentNotes',
-  'safetyRequirements',
-  'proposedInverterLocation',
-] as const satisfies readonly (keyof OnSiteSurveyRequest)[]
-
-export function assessmentChanges(form: OnSiteSurveyForm, survey: OnSiteSurveyView): OnSiteSurveyRequest {
-  const next = toRequest(form, null)
-  const before = toRequest(formFromView(survey), null)
-  const changes: Record<string, unknown> = {}
-  for (const field of CRITERIA) if (next[field] != null) changes[field] = next[field]
-  for (const field of TEXT_FIELDS) {
-    if (next[field] != null && next[field] !== before[field]) changes[field] = next[field]
-  }
-  return changes as OnSiteSurveyRequest
-}
-
-const sameAssessment = (form: OnSiteSurveyForm, survey: OnSiteSurveyView) =>
-  JSON.stringify(toRequest(form, null)) === JSON.stringify(toRequest(formFromView(survey), null))
-
 export function AmendAssessment({ survey }: { survey: OnSiteSurveyView }) {
   const theme = useAppTheme()
   const amend = useAmendSurvey(survey.appointmentId)
@@ -56,6 +32,8 @@ export function AmendAssessment({ survey }: { survey: OnSiteSurveyView }) {
   const [errors, setErrors] = useState<OnSiteSurveyErrors>({})
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
+
+  const changed = open && hasAssessmentChange(form, survey)
 
   if (locked) return <Note>Đã có hợp đồng từ biên bản này nên không bổ sung được nữa.</Note>
 
@@ -90,7 +68,7 @@ export function AmendAssessment({ survey }: { survey: OnSiteSurveyView }) {
     )
     setErrors(found)
     if (Object.keys(found).length) return setError('Sửa các ô được đánh dấu.')
-    if (sameAssessment(form, survey)) return setError('Chưa có ô nào thay đổi.')
+    if (!changed) return setError(NO_CHANGE_TEXT)
     if (!reason.trim()) return setError('Ghi lý do bổ sung.')
     amend
       .mutateAsync({ revision: survey.revision, reason: reason.trim(), changes: assessmentChanges(form, survey) })
@@ -100,6 +78,8 @@ export function AmendAssessment({ survey }: { survey: OnSiteSurveyView }) {
       })
       .catch((e: unknown) => {
         if (e instanceof ApiError && e.code === 'ONSITE_SURVEY_COMMERCIALLY_LOCKED') return setLocked(true)
+        if (e instanceof ApiError && isNoChangeError(e))
+          return setError(`${NO_CHANGE_TEXT} Biên bản không được tạo phiên bản mới.`)
         // Biên bản đã tải lại (hook làm), lần gửi sau dùng `revision` mới
         if (isStaleRevisionError(e))
           return setError('Biên bản vừa thay đổi ở nơi khác. Đã tải lại; kiểm tra rồi gửi lại.')
@@ -143,6 +123,7 @@ export function AmendAssessment({ survey }: { survey: OnSiteSurveyView }) {
         maxLength={REASON_MAX}
         placeholder="Ví dụ: đánh giá lại kết nối điện sau khi thay CB tổng"
       />
+      {!changed && !error ? <Text style={[styles.meta, { color: theme.textMuted }]}>{NO_CHANGE_TEXT}</Text> : null}
       {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
       <View style={styles.actions}>
         <Button label="Thôi" variant="secondary" compact disabled={amend.isPending} onPress={() => setOpen(false)} />
@@ -151,7 +132,7 @@ export function AmendAssessment({ survey }: { survey: OnSiteSurveyView }) {
           icon="send-outline"
           compact
           loading={amend.isPending}
-          disabled={amend.isPending}
+          disabled={amend.isPending || !changed}
           onPress={submit}
         />
       </View>

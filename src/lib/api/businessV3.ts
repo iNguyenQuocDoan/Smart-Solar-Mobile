@@ -1,4 +1,4 @@
-import type { CashConfirmationFields, CashReceiptView, PaymentAttemptView, PreSurveyEstimate } from '@/lib/api/types'
+import type { CashConfirmationFields, PaymentAttemptView, PreSurveyEstimate } from '@/lib/api/types'
 
 // Duyệt kỹ thuật, ký hợp đồng trong app, bảo hành theo hợp đồng và chẩn đoán có mã lỗi (Business V3). Viết tay theo record C# của
 // backend a36a92c (Modules.CustomerContracts, Modules.Warranty, Modules.AfterSales), cùng hình dạng với types/res của web.
@@ -427,8 +427,6 @@ export type ServiceQuotationPaymentView = {
   customerAmount: number
   nothingToPay: boolean
   current: (PaymentAttemptView & CashConfirmationFields) | null
-  currentCashReceipt?: CashReceiptView | null
-  cashReceipts?: CashReceiptView[] | null
 }
 
 /** Hồ sơ hỗ trợ thiên tai của một yêu cầu */

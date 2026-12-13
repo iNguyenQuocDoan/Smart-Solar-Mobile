@@ -144,20 +144,17 @@ const messages: Record<string, string> = {
   PAYMENT_ATTEMPT_NOT_FOUND: 'Không tìm thấy lần thanh toán này.',
   PAYMENT_CONTRACT_NOT_FOUND: 'Không tìm thấy hợp đồng.',
   PAYMENT_ALREADY_PAID: 'Khoản này đã được thanh toán (có thể bởi người khác hoặc với số tiền khác). Đã tải lại.',
-  PAYMENT_CASH_SELECTED: 'Đã chọn trả tiền mặt cho khoản này. Bỏ chọn tiền mặt trước nếu muốn trả qua PayOS.',
+  PAYMENT_CASH_SELECTED:
+    'Khoản này đang chọn trả tiền mặt, hoặc lựa chọn tiền mặt vừa thay đổi. Đã tải lại trạng thái thanh toán.',
   PAYMENT_CASH_NOT_SELECTED:
     'Lần trả tiền mặt này đã huỷ, hết hạn, được thay bằng lần khác hoặc không phải tiền mặt. Đã tải lại.',
   PAYMENT_CASH_AMOUNT_MISMATCH: 'Số tiền không khớp với số phải thu của khoản này. Đã tải lại.',
   PAYMENT_CASH_ITEM_NOT_PAYABLE: 'Có hạng mục trong khoản này không còn thu được. Đã tải lại.',
-  // Business V4: kỹ thuật viên được giao xác nhận đã nhận tiền mặt, ghi đã trả ngay. Phiếu thu cũ chỉ còn để xem
+  // Kỹ thuật viên được giao xác nhận đã nhận tiền mặt và khoản thành đã trả ngay; không còn phiếu thu, ảnh hay chờ duyệt. Hai mã
+  // dưới vẫn giữ tên cũ "RECEIPT"
   PAYMENT_CASH_RECEIPT_DUPLICATE: 'Mã tham chiếu này đã dùng cho một lần trả tiền mặt khác. Đổi mã khác hoặc để trống.',
-  PAYMENT_CASH_RECEIPT_NOT_FOUND: 'Không tìm thấy phiếu thu này.',
-  PAYMENT_CASH_RECEIPT_ALREADY_SUBMITTED: 'Đã có phiếu thu đang chờ kinh doanh duyệt cho lần thu này. Đã tải lại.',
-  PAYMENT_CASH_RECEIPT_ATTEMPT_MISMATCH: 'Lần thu tiền mặt vừa thay đổi. Đã tải lại, kiểm tra rồi gửi lại.',
   PAYMENT_CASH_RECEIPT_CONTEXT_MISMATCH: 'Màn hình đã cũ: lần trả tiền mặt không khớp với khoản này. Đã tải lại.',
-  PAYMENT_CASH_RECEIPT_EVIDENCE_REUSED: 'Ảnh này đã là phiếu thu của lần thanh toán khác. Chụp lại phiếu thu.',
-  PAYMENT_CASH_RECEIPT_UNDER_REVIEW:
-    'Khoản này còn phiếu thu tiền mặt gửi từ trước nên chưa huỷ hay đổi sang trả qua PayOS được. Kỹ thuật viên xác nhận đã nhận tiền mặt thì phiếu được đóng.',
+  PAYMENT_CASH_CONFIRMED_BY_TECHNICIAN: 'Tiền mặt do kỹ thuật viên phụ trách xác nhận khi nhận tiền.',
   ENDPOINT_RETIRED: 'Chức năng này đã đổi cách làm. Cập nhật ứng dụng lên bản mới rồi thử lại.',
   FORBIDDEN: 'Bạn không phụ trách việc này nên không làm được thao tác này.',
   // Lịch thi công đã thống nhất với khách

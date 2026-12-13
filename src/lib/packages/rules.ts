@@ -15,7 +15,10 @@ import type {
 // node --test
 
 export const DISASTER_KIND = 'DISASTER_PROTECTION'
+/** Gói bảo trì định kỳ: đã ngừng bán, không còn lượt hay đặt lịch; kỳ đã mua chỉ để xem */
 export const MAINTENANCE_KIND = 'MAINTENANCE'
+/** Gia hạn bảo hành theo tấm pin: ứng dụng không bán, kỳ đã mua (trên web / qua kỹ thuật viên) chỉ để xem */
+export const WARRANTY_EXTENSION_KIND = 'WARRANTY_EXTENSION'
 
 export type PaymentMethod = 'ONLINE' | 'CASH'
 
@@ -124,9 +127,8 @@ export const hasSelectionErrors = (e: SelectionErrors) => Object.keys(e.rows).le
 
 // ---------- Body gửi đi ----------
 
-/** Hai ô id gói theo loại; backend từ chối id sai loại */
+/** Ứng dụng chỉ bán gói bảo vệ thiên tai; gói bảo trì định kỳ đã ngừng bán (backend bỏ `maintenancePackageId`) */
 const packageIds = (kind: string, packageId: string) => ({
-  maintenancePackageId: kind === MAINTENANCE_KIND ? packageId : null,
   disasterPackageId: kind === DISASTER_KIND ? packageId : null,
 })
 
@@ -284,7 +286,7 @@ const RANK: Record<string, number> = {
 export const bySubscriptionRank = <T extends { status: string }>(a: T, b: T) =>
   (RANK[a.status] ?? 7) - (RANK[b.status] ?? 7)
 
-/** Kỳ gói bảo vệ thiên tai (bán và thao tác được) và kỳ gói bảo trì cũ (chỉ xem), mỗi nhóm việc cần làm lên đầu */
+/** Kỳ gói bảo vệ thiên tai (bán và thao tác được) và kỳ gói khác: bảo trì cũ, gia hạn bảo hành (chỉ xem); việc cần làm lên đầu */
 export function splitSubscriptions<T extends { kind: string; status: string }>(list: readonly T[]) {
   const sorted = [...list].sort(bySubscriptionRank)
   return {

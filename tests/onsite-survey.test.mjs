@@ -310,3 +310,30 @@ test('tình trạng từng phần: ô bắt buộc, ô cần sửa, đủ, khôn
   assert.deepEqual(labels('site', 0, { [obstacleErrorKey(0, 'heightM')]: 'Sai' }), ['1 ô cần sửa'])
   assert.equal(sectionStatus('roof', { errors, roofPhotos: 0 })[0].tone, 'danger')
 })
+
+test('bổ sung biên bản: không đổi gì thì không gửi (backend 400 "The amendment changes nothing")', async () => {
+  const { assessmentChanges, hasAssessmentChange, isNoChangeError } = await import('../src/lib/onsiteSurvey/amend.ts')
+  const completed = view(
+    {
+      fireSafetySuitability: 'SUITABLE',
+      structuralSuitability: 'SUITABLE',
+      electricalSuitability: 'SUITABLE',
+      proposedInverterLocation: 'Tường phía bắc',
+    },
+    { status: 'COMPLETED', version: 1 },
+  )
+  const same = formFromView(completed)
+  assert.equal(hasAssessmentChange(same, completed), false)
+  // Chỉ thêm khoảng trắng: backend cắt khoảng trắng nên không tính là đổi
+  assert.equal(hasAssessmentChange({ ...same, proposedInverterLocation: ' Tường phía bắc  ' }, completed), false)
+  // Xoá trắng ô chữ không gửi được qua bổ sung nên cũng không tính
+  assert.equal(hasAssessmentChange({ ...same, proposedInverterLocation: '' }, completed), false)
+  const changed = { ...same, electricalSuitability: 'NOT_SUITABLE' }
+  assert.equal(hasAssessmentChange(changed, completed), true)
+  assert.equal(assessmentChanges(changed, completed).electricalSuitability, 'NOT_SUITABLE')
+  assert.equal(
+    isNoChangeError({ status: 400, code: 'VALIDATION_FAILED', serverMessage: 'The amendment changes nothing.' }),
+    true,
+  )
+  assert.equal(isNoChangeError({ status: 400, code: 'VALIDATION_FAILED', serverMessage: 'Other' }), false)
+})

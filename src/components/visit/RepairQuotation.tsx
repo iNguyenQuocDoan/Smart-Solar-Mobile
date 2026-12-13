@@ -16,7 +16,7 @@ import type { AfterSalesVisit, CashConfirmRequest, Product, ServiceItem } from '
 import { remediesText } from '@/lib/contract/warranty'
 import { formatMoney } from '@/lib/format'
 import { RECONCILIATION_TEXT, attemptStatusLabel, isReconciling, paymentErrorMessage } from '@/lib/payment/display'
-import { canConfirmCash, cashReceiptUnderReview, legacyOpenReceipt } from '@/lib/payment/rules'
+import { canConfirmCash } from '@/lib/payment/rules'
 import {
   COMPONENT_KINDS,
   COMPONENT_NAME_MAX,
@@ -110,16 +110,20 @@ function QuotationBlock({
   const run = (work: Promise<unknown>, done = '') => {
     setError('')
     setNotice('')
-    work.then(() => setNotice(done)).catch((e: unknown) => setError(paymentErrorMessage(e)))
+    work
+      .then(() => setNotice(done))
+      .catch((e: unknown) => {
+        setError(paymentErrorMessage(e))
+        // Lựa chọn tiền mặt / lần trả có thể vừa đổi ở nơi khác (409 PAYMENT_CASH_SELECTED…): đọc lại trạng thái thật
+        void payment.refetch()
+      })
   }
 
   if (!view)
     return <QueryState loading={payment.isPending} error={payment.error} onRetry={() => void payment.refetch()} />
   const status = quotationStatus(view.quotationStatus)
   const amount = formatMoney(view.customerAmount)
-  const cancellable =
-    (view.paymentState === 'ONLINE_IN_PROGRESS' || view.paymentState === 'AWAITING_CASH_CONFIRMATION') &&
-    !cashReceiptUnderReview(view)
+  const cancellable = view.paymentState === 'ONLINE_IN_PROGRESS' || view.paymentState === 'AWAITING_CASH_CONFIRMATION'
 
   return (
     <View style={[styles.box, { borderColor: theme.border }]}>
@@ -237,8 +241,6 @@ function QuotationBlock({
       {view.paymentState === 'AWAITING_CASH_CONFIRMATION' ? (
         <CashPanel
           amount={view.customerAmount}
-          legacyReceipt={legacyOpenReceipt(view)}
-          evidenceUrl={(receiptId) => repairQuotationService.receiptEvidenceUrl(quotationId, receiptId)}
           canConfirm={canConfirmCash(view)}
           onConfirm={() => setConfirming(true)}
         />
@@ -262,7 +264,6 @@ function QuotationBlock({
           target={{
             paymentAttemptId: view.current.paymentAttemptId,
             amount: view.customerAmount,
-            legacyReceipt: legacyOpenReceipt(view),
           }}
           facts={[
             { label: 'Yêu cầu', value: visit.requestNumber },

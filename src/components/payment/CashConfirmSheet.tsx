@@ -3,10 +3,9 @@ import { useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Note } from '@/components/form'
 import { BottomSheet } from '@/components/quotation/BottomSheet'
-import { Callout } from '@/components/quotation/QuotationContent'
 import { Button, KeyValue } from '@/components/ui'
-import type { CashConfirmRequest, CashReceiptView } from '@/lib/api/types'
-import { formatMoment, formatMoney } from '@/lib/format'
+import type { CashConfirmRequest } from '@/lib/api/types'
+import { formatMoney } from '@/lib/format'
 import { confirmErrorText } from '@/lib/payment/display'
 import { cashConfirmBody, confirmFailure, type CashErrors } from '@/lib/payment/rules'
 import { useAppTheme } from '@/theme/theme'
@@ -22,8 +21,6 @@ export type CashTarget = {
   paymentAttemptId: string
   /** Số phải thu, gửi nguyên */
   amount: number
-  /** Phiếu thu cũ (trước V4) còn mở: khách đã báo trả */
-  legacyReceipt: CashReceiptView | null
 }
 
 export function CashConfirmSheet({
@@ -50,7 +47,6 @@ export function CashConfirmSheet({
   const [busy, setBusy] = useState(false)
   const [waitUntil, setWaitUntil] = useState(0)
   const inFlight = useRef(false)
-  const legacy = target.legacyReceipt
 
   async function send() {
     if (inFlight.current || Date.now() < waitUntil || !received) return
@@ -109,11 +105,6 @@ export function CashConfirmSheet({
         ))}
         <KeyValue label="Số tiền nhận" value={formatMoney(target.amount)} />
       </View>
-      {legacy ? (
-        <Callout tone="info" title="Khách đã báo trả tiền mặt">
-          {`Phiếu thu ${legacy.receiptNumber}, ${formatMoney(legacy.amount)}, gửi lúc ${formatMoment(legacy.submittedAt)}. Xác nhận thì phiếu này được đóng.`}
-        </Callout>
-      ) : null}
       <Pressable
         accessibilityRole="checkbox"
         accessibilityState={{ checked: received, disabled: busy }}

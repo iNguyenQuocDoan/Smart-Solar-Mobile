@@ -38,11 +38,22 @@ const TERM_STATUSES: Record<string, string> = {
   PAID: 'đã trả',
   CANCELLED: 'đã huỷ',
 }
-/** Tình trạng một khoản, hạn trả theo backend */
-export const paymentTermText = (term: { status: string; dueAt: string | null }) =>
+/**
+ * Tình trạng một khoản, hạn trả theo backend. Quá hạn là khoản còn DUE đã qua hạn (`overdue` của backend); vẫn trả muộn được.
+ * `overdueNotifiedAt` chỉ là lúc đã báo khách, không phải trạng thái mới
+ */
+export const paymentTermText = (term: {
+  status: string
+  dueAt: string | null
+  overdue?: boolean
+  overdueNotifiedAt?: string | null
+}) =>
   [
-    TERM_STATUSES[term.status] ?? term.status,
+    term.status === 'DUE' && term.overdue ? 'quá hạn, vẫn trả được' : (TERM_STATUSES[term.status] ?? term.status),
     term.dueAt && term.status !== 'PAID' ? `hạn ${formatMoment(term.dueAt)}` : null,
+    term.status === 'DUE' && term.overdue && term.overdueNotifiedAt
+      ? `đã báo quá hạn lúc ${formatMoment(term.overdueNotifiedAt)}`
+      : null,
   ]
     .filter(Boolean)
     .join(', ')

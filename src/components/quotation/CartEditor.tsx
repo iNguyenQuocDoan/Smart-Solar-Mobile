@@ -5,13 +5,19 @@ import { CartLineSheet, type CartLineTarget } from '@/components/quotation/CartL
 import { PricingSummary, QuotationLines } from '@/components/quotation/QuotationContent'
 import { ProductPicker } from '@/components/survey/ProductPicker'
 import { Button, StateView } from '@/components/ui'
-import { useAddCartLine, useCartWriting, useRemoveCartLine } from '@/hooks/techJob'
+import { useAddCartLine, useCartWriting, useRemoveCartLine, useRemoveCartPackage } from '@/hooks/techJob'
 import type { OnSiteSurveyBillOfMaterials, Product, QuotationLineView, QuotationView } from '@/lib/api/types'
 import { quotationErrorMessage } from '@/lib/quotation/display'
-import { bomCartPlan, CART_MAX_LINES, cartIssueBlockers, isCartSellable } from '@/lib/quotation/rules'
+import {
+  bomCartPlan,
+  CART_MAX_LINES,
+  cartIssueBlockers,
+  isCartSellable,
+  retiredPackageOnDraft,
+} from '@/lib/quotation/rules'
 
 // Giỏ báo giá nháp của kỹ thuật viên: chọn sản phẩm danh mục và số lượng, backend tính giá, thuế, tổng. Lấy nhanh từ bảng vật tư
-// của biên bản khảo sát, đổi số lượng, bỏ dòng, chọn gói đi kèm. Nút chốt nằm ở thanh đáy của màn. Như CartEditor trong
+// của biên bản khảo sát, đổi số lượng, bỏ dòng; gói bảo trì định kỳ chọn từ trước chỉ còn bỏ được. Nút chốt nằm ở thanh đáy của màn. Như CartEditor trong
 // TechnicianQuotationPanel.tsx của web
 
 export function CartEditor({
@@ -32,6 +38,8 @@ export function CartEditor({
 }) {
   const add = useAddCartLine()
   const remove = useRemoveCartLine()
+  const removePackage = useRemoveCartPackage()
+  const retired = retiredPackageOnDraft(q)
   const writing = useCartWriting()
   const [picking, setPicking] = useState(false)
   const [target, setTarget] = useState<CartLineTarget | null>(null)
@@ -89,6 +97,22 @@ export function CartEditor({
           onError(null)
           remove
             .mutateAsync({ quotationId: q.quotationId, revision: q.revision, lineId: line.lineId })
+            .catch((e: unknown) => onError(quotationErrorMessage(e)))
+        },
+      },
+    ])
+  }
+
+  function confirmRemoveRetired(kind: string, name: string) {
+    Alert.alert(`Bỏ ${name}?`, 'Gói bảo trì định kỳ đã ngừng bán. Bỏ gói này khỏi báo giá nháp.', [
+      { text: 'Giữ lại', style: 'cancel' },
+      {
+        text: 'Bỏ gói',
+        style: 'destructive',
+        onPress: () => {
+          onError(null)
+          removePackage
+            .mutateAsync({ quotationId: q.quotationId, revision: q.revision, kind })
             .catch((e: unknown) => onError(quotationErrorMessage(e)))
         },
       },
@@ -164,6 +188,22 @@ export function CartEditor({
       {full ? <Note>Báo giá đã đủ {CART_MAX_LINES} dòng.</Note> : null}
 
       {q.lines.length > 0 ? <PricingSummary quotation={q} /> : null}
+      {retired ? (
+        <View style={styles.actions}>
+          <Note tone="warning">
+            Báo giá nháp còn {retired.packageName} (gói bảo trì định kỳ đã ngừng bán). Bỏ gói này trước khi chốt giá.
+          </Note>
+          <Button
+            label="Bỏ gói bảo trì"
+            icon="trash-outline"
+            variant="secondary"
+            compact
+            loading={removePackage.isPending}
+            disabled={busy}
+            onPress={() => confirmRemoveRetired(retired.kind, retired.packageName)}
+          />
+        </View>
+      ) : null}
       {blockers.length > 0 ? <Note>{blockers.join(' ')}</Note> : null}
 
       <ProductPicker

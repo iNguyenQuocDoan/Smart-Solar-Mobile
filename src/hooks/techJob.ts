@@ -204,6 +204,12 @@ export function useRemoveCartLine() {
   )
 }
 
+export function useRemoveCartPackage() {
+  return useCartWrite(({ quotationId, revision, kind }: LineVars & { kind: string }) =>
+    techQuotationService.removeServicePackage(quotationId, kind, revision),
+  )
+}
+
 export function useIssueCart() {
   return useCartWrite(({ quotationId, revision }: LineVars) => techQuotationService.issue(quotationId, revision))
 }

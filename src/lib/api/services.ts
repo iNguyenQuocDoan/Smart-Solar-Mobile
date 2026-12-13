@@ -331,6 +331,9 @@ export const techQuotationService = {
     apiPut<QuotationView>(`${quotation(quotationId)}/lines/${encode(lineId)}`, { revision, quantity }),
   removeLine: (quotationId: string, lineId: string, revision: number) =>
     apiDelete<QuotationView>(`${quotation(quotationId)}/lines/${encode(lineId)}?revision=${revision}`),
+  /** Bỏ gói đi kèm khỏi bản nháp (dùng cho gói bảo trì định kỳ chọn từ trước; không chọn gói bảo trì mới được nữa) */
+  removeServicePackage: (quotationId: string, kind: string, revision: number) =>
+    apiDelete<QuotationView>(`${quotation(quotationId)}/service-packages/${encode(kind)}?revision=${revision}`),
   /** Chốt giá: backend định giá lại theo danh mục, tính thuế, đặt hạn hiệu lực. Không gửi gì vào ứng dụng của khách */
   issue: (quotationId: string, revision: number) =>
     apiPost<QuotationView>(`${quotation(quotationId)}/issue`, { revision }),
@@ -359,11 +362,6 @@ export const techInstallmentService = {
   /** Xác nhận đã nhận đủ tiền mặt của lần đang mở: khoản thành đã trả ngay. Gửi lại đúng lệnh đã thành công thì nhận lại khoản đã trả */
   confirmCash: (contractId: string, sequence: number, body: CashConfirmRequest) =>
     apiPost<InstallmentPaymentView>(`${installment(contractId, sequence)}/cash/confirm`, body),
-  /** Link xem ảnh phiếu thu cũ (trước V4), sống vài phút: chỉ xin khi xem */
-  receiptEvidenceUrl: (contractId: string, sequence: number, receiptId: string) =>
-    apiGet<SignedFileUrl>(
-      `${installment(contractId, sequence)}/cash-receipts/${encode(receiptId)}/evidence/url?disposition=inline`,
-    ),
 }
 
 // Hợp đồng giấy 30/70: khách ký bản in sau khi khoản 30% được xác minh, kỹ thuật viên đã khảo sát chụp từng trang 1..N rồi chốt.
@@ -448,7 +446,7 @@ export const customerContractService = {
   /** ONLINE trả link / mã PayOS, CASH ghi lựa chọn tiền mặt. Mở lại cùng cách trả thì nhận lại lần đang mở */
   startInstallment: (contractId: string, sequence: number, method: 'ONLINE' | 'CASH') =>
     apiPost<InstallmentPaymentView>(customerInstallment(contractId, sequence), { method }),
-  /** Còn phiếu thu cũ chưa đóng thì 409 PAYMENT_CASH_RECEIPT_UNDER_REVIEW */
+  /** Lựa chọn tiền mặt vừa đổi ở nơi khác thì 409 PAYMENT_CASH_SELECTED: đọc lại khoản */
   cancelInstallment: (contractId: string, sequence: number) =>
     apiPost<InstallmentPaymentView>(`${customerInstallment(contractId, sequence)}/cancel`),
 }
@@ -503,10 +501,6 @@ export const techPackagePaymentService = {
     apiGet<PackagePaymentView>(`${packagePayments(projectId)}/${encode(attemptId)}`),
   confirmCash: (projectId: string, attemptId: string, body: CashConfirmRequest) =>
     apiPost<PackagePaymentView>(`${packagePayments(projectId)}/${encode(attemptId)}/cash/confirm`, body),
-  receiptEvidenceUrl: (projectId: string, attemptId: string, receiptId: string) =>
-    apiGet<SignedFileUrl>(
-      `${packagePayments(projectId)}/${encode(attemptId)}/cash-receipts/${encode(receiptId)}/evidence/url?disposition=inline`,
-    ),
 }
 
 /** Công trình lắp đặt được giao; chỉ kỹ thuật viên của phân công đang hiệu lực làm được, người khác nhận 404 */
@@ -657,10 +651,6 @@ export const repairQuotationService = {
   /** Kỹ thuật viên có buổi hẹn trên yêu cầu xác nhận đã nhận tiền mặt: báo giá thành đã trả, được làm ngay */
   confirmCash: (id: string, body: CashConfirmRequest) =>
     apiPost<ServiceQuotationPaymentView>(`${repairQuotationPath(id)}/payment/cash/confirm`, body),
-  receiptEvidenceUrl: (id: string, receiptId: string) =>
-    apiGet<SignedFileUrl>(
-      `${repairQuotationPath(id)}/payment/cash-receipts/${encode(receiptId)}/evidence/url?disposition=inline`,
-    ),
   /** Khách xem kết quả tại chỗ và đồng ý: kỹ thuật viên ghi lại lời khách */
   confirmCompletion: (requestId: string, note: string) =>
     apiPost<ServiceRequest>(`/technicians/me/after-sales/requests/${encode(requestId)}/completion-confirmation`, {

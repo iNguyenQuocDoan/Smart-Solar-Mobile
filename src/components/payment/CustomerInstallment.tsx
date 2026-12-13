@@ -16,12 +16,7 @@ import {
   paidText,
   paymentErrorMessage,
 } from '@/lib/payment/display'
-import {
-  canCancelInstallment,
-  cashReceiptUnderReview,
-  isCheckoutUrl,
-  isVerifiedInstallmentPaid,
-} from '@/lib/payment/rules'
+import { canCancelInstallment, isCheckoutUrl, isVerifiedInstallmentPaid } from '@/lib/payment/rules'
 import { useAppTheme } from '@/theme/theme'
 
 // Khách trả một khoản của hợp đồng 30/70 trong app (Business V4): khoản 30% sau khi hai bên đã ký, khoản 70% khi đến hạn sau nghiệm
@@ -159,19 +154,15 @@ function InstallmentBody({
       )}
 
       {canCancelInstallment(view) ? (
-        cashReceiptUnderReview(view) ? (
-          <Note>Khoản này có phiếu thu tiền mặt gửi từ trước nên chưa đổi cách trả được.</Note>
-        ) : (
-          <Button
-            label={view.paymentState === 'AWAITING_CASH_CONFIRMATION' ? 'Đổi cách trả' : 'Huỷ để đổi cách trả'}
-            icon="close-circle-outline"
-            variant="quiet"
-            compact
-            loading={cancel.isPending}
-            disabled={busy}
-            onPress={() => void run(() => cancel.mutateAsync(undefined))}
-          />
-        )
+        <Button
+          label={view.paymentState === 'AWAITING_CASH_CONFIRMATION' ? 'Đổi cách trả' : 'Huỷ để đổi cách trả'}
+          icon="close-circle-outline"
+          variant="quiet"
+          compact
+          loading={cancel.isPending}
+          disabled={busy}
+          onPress={() => void run(() => cancel.mutateAsync(undefined))}
+        />
       ) : null}
       {error ? <Note tone="danger">{error}</Note> : null}
     </View>

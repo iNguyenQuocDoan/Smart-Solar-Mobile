@@ -11,6 +11,9 @@ test('thông báo: nhãn tiếng Việt theo loại, mở màn có trong app', (
   assert.equal(notificationTarget('CONTRACT_BALANCE_DUE'), '/customer/contracts')
   assert.equal(notificationTarget('PACKAGE_EXPIRING'), '/customer/packages?tab=mine')
   assert.equal(notificationTarget('MAINTENANCE_DUE'), null)
+  // Bảo trì định kỳ, đề xuất ngày thi công đã ngừng: thông báo cũ chỉ để đọc, không mời làm tiếp
+  assert.doesNotMatch(notificationLabel('MAINTENANCE_DUE'), /đặt lịch/)
+  assert.equal(notificationTarget('INSTALLATION_SLOTS_OFFERED'), null)
   // Business V4: mời ký sau khi kỹ thuật viên hoàn tất, sửa lại sau khi quản lý từ chối; thông báo không có mã hợp đồng nên mở danh sách
   assert.equal(notificationLabel('CONTRACT_READY_FOR_SIGNATURE'), 'Hợp đồng đã sẵn sàng, mời bạn đọc và ký')
   assert.match(notificationLabel('CONTRACT_RETURNED_FOR_CORRECTION'), /ký lại bản mới/)

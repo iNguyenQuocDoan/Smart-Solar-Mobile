@@ -150,8 +150,8 @@ function Mine({ query }: { query: ReturnType<typeof useSubscriptions> }) {
       )}
       {history.length > 0 ? (
         <View style={styles.stack}>
-          <SectionTitle detail="Ứng dụng không bán gói bảo trì. Các gói đã mua trước đây chỉ để xem.">
-            Gói bảo trì đã mua
+          <SectionTitle detail="Ứng dụng chỉ bán gói bảo vệ thiên tai. Các gói này chỉ để xem.">
+            Gói khác đã mua
           </SectionTitle>
           {history.map((s, i) => (
             <SubscriptionRow key={s.subscriptionId} s={s} numbers={numbers} last={i === history.length - 1} />

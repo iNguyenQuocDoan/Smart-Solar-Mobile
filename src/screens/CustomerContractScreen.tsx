@@ -235,6 +235,8 @@ function Payments({ pkg }: { pkg: SigningPackageView }) {
         amount: i.amount,
         status: i.status,
         dueAt: i.dueAt,
+        overdue: i.overdue,
+        overdueNotifiedAt: i.overdueNotifiedAt ?? null,
       }))
     : pkg.contract.paymentTerms
   const sequence = payableSequence(plan, contract.data?.status)

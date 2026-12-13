@@ -3,7 +3,8 @@
 
 const TYPES: Record<string, string> = {
   VISIT_SCHEDULED: 'Đã có lịch hẹn kỹ thuật viên',
-  VISIT_MISSED: 'Buổi bảo trì chưa làm được, bạn đặt lại được',
+  // Thông báo cũ của buổi bảo trì định kỳ (đã ngừng): chỉ để đọc, không mời đặt lại
+  VISIT_MISSED: 'Buổi hẹn kỹ thuật viên chưa làm được',
   COVERAGE_DECIDED: 'Đã xét xong lỗi nào được bảo hành',
   CLAIM_DECIDED: 'Đã có kết quả xét hỗ trợ thiên tai',
   QUOTATION_ISSUED: 'Có báo giá mới chờ bạn duyệt',
@@ -21,7 +22,8 @@ const TYPES: Record<string, string> = {
   PACKAGE_PAID: 'Đã nhận tiền gói dịch vụ',
   PACKAGE_ACTIVE: 'Gói dịch vụ bắt đầu hiệu lực',
   PACKAGE_EXPIRING: 'Gói dịch vụ sắp hết hạn',
-  MAINTENANCE_DUE: 'Tới tháng bảo trì, mời bạn đặt lịch',
+  // Bảo trì định kỳ đã ngừng: thông báo cũ chỉ để đọc, không mở màn nào
+  MAINTENANCE_DUE: 'Nhắc lịch bảo trì định kỳ (gói đã ngừng)',
   SURVEY_APPOINTMENT_BOOKED: 'Đã đặt lịch khảo sát',
   SURVEY_APPOINTMENT_CONFIRMED: 'Đã có kỹ thuật viên nhận lịch khảo sát',
   SURVEY_APPOINTMENT_RESCHEDULED: 'Lịch khảo sát đã được đổi giờ',
@@ -73,8 +75,8 @@ const TYPES: Record<string, string> = {
 export const notificationLabel = (type: string) => TYPES[type] ?? 'Có cập nhật mới'
 
 /**
- * Màn trong app mở được từ thông báo; null là việc chỉ làm trên web (báo giá lắp đặt, lịch thi công, lịch bảo trì) nên bấm vào chỉ
- * đánh dấu đã đọc. Thông báo có `requestId` là của một yêu cầu bảo hành, sửa chữa; thông báo gói dịch vụ mở Gói của tôi
+ * Màn trong app mở được từ thông báo; null là việc chỉ làm trên web (báo giá lắp đặt, lịch thi công) hoặc luồng đã ngừng (đề xuất
+ * ngày thi công, bảo trì định kỳ) nên bấm vào chỉ đánh dấu đã đọc. Thông báo có `requestId` là của một yêu cầu bảo hành, sửa chữa; thông báo gói dịch vụ mở Gói của tôi
  */
 export function notificationTarget(type: string, requestId: string | null = null): string | null {
   if (requestId) return `/customer/service/${encodeURIComponent(requestId)}`

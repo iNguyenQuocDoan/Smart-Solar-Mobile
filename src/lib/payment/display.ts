@@ -2,13 +2,7 @@ import type { InstallmentAllocation, InstallmentPaymentView } from '@/lib/api/ty
 import { ApiError, messageForCode } from '../api/errors.ts'
 import { formatMoment, formatMoney } from '../format.ts'
 import type { Tone } from '../status.ts'
-import {
-  acceptedReceipt,
-  expectedAmount,
-  isVerifiedInstallmentPaid,
-  legacyOpenReceipt,
-  type ConfirmFailure,
-} from './rules.ts'
+import { expectedAmount, isVerifiedInstallmentPaid, type ConfirmFailure } from './rules.ts'
 
 // Nhãn và câu của phần thu từng khoản 30% / 70% và xác nhận tiền mặt. Chỉ import tương đối để chạy được bằng node --test
 
@@ -47,15 +41,6 @@ export const RECONCILIATION_TEXT = 'SmartSolar đã nhận khoản tiền, đang
 export const attemptStatusLabel = (status: string) => ATTEMPT_STATUSES[status] ?? status
 export const attemptMethodLabel = (method: string) => (method === 'CASH' ? 'Tiền mặt' : 'Mã QR PayOS')
 
-/** Nhãn phiếu thu cũ (trước Business V4), chỉ để xem */
-export function receiptStatusLabel(status: string | null | undefined) {
-  if (status === 'SUBMITTED') return 'Phiếu thu gửi từ trước, chưa đóng'
-  if (status === 'ACCEPTED') return 'Kinh doanh đã xác nhận phiếu thu'
-  if (status === 'REJECTED') return 'Phiếu thu đã bị trả lại'
-  if (status === 'WITHDRAWN') return 'Đã đóng'
-  return status ?? '—'
-}
-
 /** "Gồm chi phí lắp đặt X, gói bảo trì Y." khi hợp đồng có gói đi kèm */
 export function allocationText(allocation: InstallmentAllocation | null | undefined) {
   if (!allocation) return null
@@ -67,13 +52,11 @@ export function allocationText(allocation: InstallmentAllocation | null | undefi
   return `Gồm ${parts.join(', ')}.`
 }
 
-/** Đã nhận tiền thế nào: PayOS, kỹ thuật viên xác nhận tiền mặt (V4), hay phiếu thu cũ kinh doanh đã xác nhận */
+/** Đã nhận tiền thế nào: PayOS hay kỹ thuật viên xác nhận đã nhận tiền mặt */
 export function paidText(view: InstallmentPaymentView) {
-  const receipt = acceptedReceipt(view)
   const reference = view.current?.providerReference
-  const how = receipt
-    ? `Kinh doanh đã xác nhận phiếu thu ${receipt.receiptNumber}`
-    : view.current?.method === 'CASH'
+  const how =
+    view.current?.method === 'CASH'
       ? `Đã xác nhận nhận tiền mặt${reference ? `, mã tham chiếu ${reference}` : ''}`
       : 'PayOS đã xác nhận'
   return `${how}${view.paidAt ? ` lúc ${formatMoment(view.paidAt)}` : ''}${view.paidLate ? '. Trả sau hạn.' : '.'}`
@@ -135,12 +118,7 @@ export function depositStepText(view: InstallmentPaymentView): { detail: string;
     case 'ONLINE_IN_PROGRESS':
       return { detail: `Đang chờ khách trả ${amount} qua PayOS.`, done: false }
     case 'AWAITING_CASH_CONFIRMATION':
-      return legacyOpenReceipt(view)
-        ? {
-            detail: `Khách đã báo trả tiền mặt (phiếu thu ${legacyOpenReceipt(view)!.receiptNumber}). Nhận đủ tiền rồi xác nhận.`,
-            done: false,
-          }
-        : { detail: `Khách trả tiền mặt ${amount}. Nhận đủ tiền rồi xác nhận đã nhận tiền mặt.`, done: false }
+      return { detail: `Khách trả tiền mặt ${amount}. Nhận đủ tiền rồi xác nhận đã nhận tiền mặt.`, done: false }
     default:
       return {
         detail:

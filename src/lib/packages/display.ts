@@ -8,7 +8,7 @@ import { ApiError, messageForCode } from '../api/errors.ts'
 import { formatMoment, formatMoney, shortCode } from '../format.ts'
 import { bundledKindLabel, formatDurationMonths, formatPercent } from '../quotation/display.ts'
 import type { Tone } from '../status.ts'
-import { MAINTENANCE_KIND, type PurchaseBlock } from './rules.ts'
+import { MAINTENANCE_KIND, WARRANTY_EXTENSION_KIND, type PurchaseBlock } from './rules.ts'
 
 // Nhãn và câu của gói bảo vệ thiên tai mua riêng. Port từ common/afterSales.ts, common/servicePackages.ts, afterSalesDisplay.ts,
 // servicePackageDisplay.ts, SubscriptionList.tsx và PaymentDialog.tsx của web. Chỉ import tương đối để chạy được bằng node --test
@@ -157,10 +157,16 @@ export function termText(s: PackageSubscriptionView) {
     case 'CHECKOUT_EXPIRED':
       return 'Link thanh toán đã hết hạn. Mua lại nếu bạn vẫn cần gói.'
     case 'PAID':
+      // Đã trả nhưng kỳ chưa bắt đầu: không coi là đang hiệu lực. Ngày là của backend
+      if (s.kind === WARRANTY_EXTENSION_KIND)
+        return s.startsAt
+          ? `Gia hạn bảo hành ${range(s)}, ${s.renewsSubscriptionId ? 'nối tiếp kỳ gia hạn trước' : 'nối tiếp bảo hành của nhà sản xuất'}.`
+          : 'Kỳ gia hạn chưa bắt đầu.'
       return s.startsAt
         ? `Kỳ ${range(s)}, nối tiếp kỳ đang hiệu lực.`
         : 'Kỳ của gói bắt đầu khi công trình được bàn giao.'
     case 'ACTIVE':
+      if (s.kind === WARRANTY_EXTENSION_KIND) return `Gia hạn bảo hành ${range(s)}.`
       return s.kind === MAINTENANCE_KIND
         ? `Kỳ ${range(s)}.`
         : `Kỳ ${range(s)}. Bảo vệ từ ${formatMoment(s.coverageStartsAt)}.`
@@ -177,11 +183,11 @@ export function termText(s: PackageSubscriptionView) {
 export function benefitText(s: PackageSubscriptionView) {
   if (s.kind === MAINTENANCE_KIND) {
     const months = [...s.visitMonths].sort((a, b) => a - b)
-    const visits = `${months.length} lượt bảo trì${months.length > 0 ? `, vào tháng ${months.join(', ')}` : ''}`
-    return s.status === 'ACTIVE' && s.remainingVisits != null
-      ? `${visits}. Còn ${s.remainingVisits} lượt.`
-      : `${visits}.`
+    // Lịch sử của gói bảo trì định kỳ đã ngừng: không còn lượt, không đặt lịch được
+    return `${months.length} lượt bảo trì mỗi kỳ${months.length > 0 ? `, vào tháng ${months.join(', ')}` : ''}. Gói đã ngừng, chỉ còn để xem.`
   }
+  if (s.kind === WARRANTY_EXTENSION_KIND)
+    return `Gia hạn bảo hành của nhà sản xuất ${formatDurationMonths(s.durationMonths)} cho tấm pin của kỳ này.`
   const parts = [`Hỗ trợ ${percentText(s.coveragePercent)} chi phí sửa chữa được duyệt`]
   if (s.perIncidentLimit != null) parts.push(`tối đa ${formatMoney(s.perIncidentLimit)} mỗi sự cố`)
   if (s.termLimit != null) parts.push(`${formatMoney(s.termLimit)} mỗi kỳ`)
