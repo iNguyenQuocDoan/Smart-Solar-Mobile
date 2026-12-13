@@ -15,7 +15,7 @@ import {
   modifyBlockedText,
 } from '@/lib/materials'
 import { clearSerialDraft, loadSerialDraft } from '@/lib/serialDraftStorage'
-import { draftHasInput, serialRequired, type SerialDraft } from '@/lib/serials'
+import { draftHasInput, savedKeys, serialRequired, serialsAlreadySaved, type SerialDraft } from '@/lib/serials'
 import {
   canWork,
   cardCanRegister,
@@ -78,12 +78,19 @@ export function InstalledEquipment({
     if (sheetOpen) return
     let alive = true
     void loadSerialDraft(view.projectId).then((draft) => {
-      if (alive) setStored(draft && draftHasInput(draft) ? draft : null)
+      if (!alive) return
+      // Nháp còn sót của lần ghi đã lưu (mọi serial đã có trên công trình): bỏ luôn, không mời "Ghi tiếp"
+      if (draft && !draft.lot && serialsAlreadySaved(draft, savedKeys(view.assets))) {
+        setStored(null)
+        void clearSerialDraft(view.projectId)
+        return
+      }
+      setStored(draft && draftHasInput(draft) ? draft : null)
     })
     return () => {
       alive = false
     }
-  }, [view.projectId, sheetOpen, view.revision])
+  }, [view.projectId, sheetOpen, view.revision, view.assets])
 
   const listed = listing ? cards.find((c) => c.key === listing) : undefined
 

@@ -70,7 +70,12 @@ describe('dải serial', () => {
   })
 
   test('18 chữ số tính bằng BigInt, không lệch như Number', () => {
-    const { serials } = expandSerialRange({ prefix: '', start: '999999999999999990', end: '999999999999999999', suffix: '' })
+    const { serials } = expandSerialRange({
+      prefix: '',
+      start: '999999999999999990',
+      end: '999999999999999999',
+      suffix: '',
+    })
     assert.equal(serials.length, 10)
     assert.equal(serials[0], '999999999999999990')
     assert.equal(serials[9], '999999999999999999')
@@ -94,7 +99,12 @@ describe('dải serial', () => {
     assert.ok(expandSerialRange({ prefix: 'A'.repeat(41), start: '1', end: '2', suffix: '' }).errors.prefix)
     assert.ok(expandSerialRange({ prefix: '', start: '1', end: '2', suffix: 'Ä' }).errors.suffix)
     // dài nhất có thể: 40 + 18 + 40 = 98 ký tự, vẫn dưới giới hạn 100 của một serial
-    const longest = expandSerialRange({ prefix: 'A'.repeat(40), start: '1'.repeat(18), end: '1'.repeat(18), suffix: 'B'.repeat(40) })
+    const longest = expandSerialRange({
+      prefix: 'A'.repeat(40),
+      start: '1'.repeat(18),
+      end: '1'.repeat(18),
+      suffix: 'B'.repeat(40),
+    })
     assert.deepEqual([longest.errors, longest.serials[0].length], [{}, 98])
   })
 })
@@ -155,19 +165,28 @@ describe('kiểm tra trước khi ghi', () => {
     const twelve = input({ mode: 'range', range: { prefix: 'JK', start: '01', end: '12', suffix: '' } })
     assert.deepEqual(checkSerialInput(panel, twelve, { ...open, remaining: 12 }).errors, {})
     assert.match(checkSerialInput(panel, twelve, { ...open, remaining: 11 }).errors.range, /chỉ còn cho ghi 11/)
-    assert.match(checkSerialInput(panel, input({ single: 'JK13' }), { ...open, remaining: 0 }).errors.single, /đủ số lượng/)
+    assert.match(
+      checkSerialInput(panel, input({ single: 'JK13' }), { ...open, remaining: 0 }).errors.single,
+      /đủ số lượng/,
+    )
   })
 
   test('bổ sung serial cho lô: không quá số của lô, không chọn lại cách ghi theo số lượng', () => {
     const context = { ...open, remaining: 0, lotUnits: 4 }
     assert.deepEqual(checkSerialInput(panel, input({ mode: 'list', list: 'A\nB\nC\nD' }), context).errors, {})
-    assert.match(checkSerialInput(panel, input({ mode: 'list', list: 'A\nB\nC\nD\nE' }), context).errors.list, /tối đa 4/)
+    assert.match(
+      checkSerialInput(panel, input({ mode: 'list', list: 'A\nB\nC\nD\nE' }), context).errors.list,
+      /tối đa 4/,
+    )
     assert.ok(checkSerialInput(panel, input({ mode: 'lot', quantity: '4' }), context).errors.quantity)
   })
 
   test('serial đã ghi ở công trình này (cùng hãng, không phân biệt hoa thường) bị báo trước khi gửi', () => {
     const registered = new Set([serialKey('JINKO', 'JK000002')])
-    const checked = checkSerialInput(panel, input({ mode: 'list', list: 'jk000001\njk000002' }), { ...open, registered })
+    const checked = checkSerialInput(panel, input({ mode: 'list', list: 'jk000001\njk000002' }), {
+      ...open,
+      registered,
+    })
     assert.match(checked.errors.list, /JK000002/)
     const otherMaker = checkSerialInput({ ...panel, manufacturer: 'Longi' }, input({ single: 'JK000002' }), {
       ...open,
@@ -182,12 +201,17 @@ describe('kiểm tra trước khi ghi', () => {
     assert.deepEqual(Object.keys(noBrand), ['manufacturer'])
     const noModel = checkSerialInput({ ...panel, model: '' }, input({ single: 'A1' }), open).errors
     assert.deepEqual(Object.keys(noModel), ['model'])
-    assert.ok(checkSerialInput({ ...panel, manufacturer: 'A'.repeat(101) }, input({ single: 'A1' }), open).errors.manufacturer)
+    assert.ok(
+      checkSerialInput({ ...panel, manufacturer: 'A'.repeat(101) }, input({ single: 'A1' }), open).errors.manufacturer,
+    )
     // Nhập tay xong thì gửi được, bỏ khoảng trắng hai đầu
     const typed = { ...panel, manufacturer: ' Jinko Solar ' }
     const checked = checkSerialInput(typed, input({ single: 'a1' }), open)
     assert.deepEqual(checked.errors, {})
-    assert.equal(serialRequest(typed, input({ single: 'a1' }), checked.serials, 1).body.assets[0].manufacturer, 'Jinko Solar')
+    assert.equal(
+      serialRequest(typed, input({ single: 'a1' }), checked.serials, 1).body.assets[0].manufacturer,
+      'Jinko Solar',
+    )
   })
 })
 
@@ -241,10 +265,18 @@ describe('lỗi backend', () => {
   })
 
   test('lỗi dải / danh sách theo ô', () => {
-    assert.deepEqual(Object.keys(batchFieldErrors({ 'range.end': ['x'], 'range.prefix': ['y'] })).sort(), ['end', 'prefix'])
+    assert.deepEqual(Object.keys(batchFieldErrors({ 'range.end': ['x'], 'range.prefix': ['y'] })).sort(), [
+      'end',
+      'prefix',
+    ])
     assert.deepEqual(Object.keys(batchFieldErrors({ 'serialNumbers[3]': ['x'] })), ['list'])
     const failure = registrationFailure(
-      { status: 400, code: 'INSTALLATION_SERIAL_BATCH_VALIDATION_FAILED', details: { range: ['too many'] }, message: 'm' },
+      {
+        status: 400,
+        code: 'INSTALLATION_SERIAL_BATCH_VALIDATION_FAILED',
+        details: { range: ['too many'] },
+        message: 'm',
+      },
       'range',
     )
     assert.ok(failure.errors.range)
@@ -254,7 +286,10 @@ describe('lỗi backend', () => {
     const details = { 'type:PANEL': ['Authorized 12, already registered 12, requested 1.'] }
     assert.deepEqual(quantityProblems(details), [{ assetType: 'PANEL', authorized: 12, registered: 12, requested: 1 }])
     assert.equal(quantityProblemText(quantityProblems(details)), 'Tấm pin: hợp đồng cho phép 12, đã ghi 12, lần này 1.')
-    const failure = registrationFailure({ status: 409, code: 'INSTALLATION_ASSET_QUANTITY_EXCEEDED', details }, 'single')
+    const failure = registrationFailure(
+      { status: 409, code: 'INSTALLATION_ASSET_QUANTITY_EXCEEDED', details },
+      'single',
+    )
     assert.match(failure.errors.single, /cho phép 12/)
   })
 
@@ -262,7 +297,11 @@ describe('lỗi backend', () => {
     assert.equal(duplicateSerialOf('Serial JK000003 from JINKO is already registered.'), 'JK000003')
     assert.equal(duplicateSerialOf('The same serial number appears twice in the request.'), null)
     const failure = registrationFailure(
-      { status: 409, code: 'INSTALLATION_DUPLICATE_SERIAL', serverMessage: 'Serial JK000003 from JINKO is already registered.' },
+      {
+        status: 409,
+        code: 'INSTALLATION_DUPLICATE_SERIAL',
+        serverMessage: 'Serial JK000003 from JINKO is already registered.',
+      },
       'list',
     )
     assert.match(failure.errors.list, /JK000003/)
@@ -280,4 +319,39 @@ describe('lỗi backend', () => {
     )
     assert.deepEqual(unidentifiedAssets(null), [])
   })
+})
+
+test('serial vừa ghi xong không bị báo "Đã ghi ở công trình này"; nháp đã lưu bị bỏ', async () => {
+  const { checkSerialInput, savedKeys, serialsAlreadySaved, draftSerials } = await import('../src/lib/serials.ts')
+  const product = { assetType: 'INVERTER', productId: 'p1', manufacturer: 'Huawei', model: 'SUN' }
+  const input = {
+    mode: 'single',
+    single: 'hk002',
+    list: '',
+    range: { prefix: '', start: '', end: '', suffix: '' },
+    quantity: '',
+    position: '',
+    product,
+  }
+  const before = savedKeys([{ manufacturer: 'Huawei', serialNumber: 'HK001' }])
+  const after = savedKeys([
+    { manufacturer: 'Huawei', serialNumber: 'HK001' },
+    { manufacturer: 'huawei ', serialNumber: 'HK002' },
+    { manufacturer: 'Huawei', serialNumber: null },
+  ])
+  assert.deepEqual(draftSerials(input), ['HK002'])
+  // Lúc bấm ghi: chưa có, hợp lệ
+  assert.equal(
+    checkSerialInput(product, input, { remaining: 5, lotUnits: null, registered: before }).errors.single,
+    undefined,
+  )
+  // Danh sách mới có HK002: hộp giữ danh sách lúc bấm ghi nên không báo đỏ; nháp còn sót thì nhận ra là đã lưu
+  assert.match(
+    checkSerialInput(product, input, { remaining: 5, lotUnits: null, registered: after }).errors.single,
+    /Đã ghi ở công trình này/,
+  )
+  assert.equal(serialsAlreadySaved(input, after), true)
+  assert.equal(serialsAlreadySaved(input, before), false)
+  assert.equal(serialsAlreadySaved({ ...input, mode: 'lot', quantity: '3' }, after), false)
+  assert.equal(serialsAlreadySaved({ ...input, single: ' ' }, after), false)
 })

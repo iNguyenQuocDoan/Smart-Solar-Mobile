@@ -21,7 +21,9 @@ import {
   lotProgress,
   lotStep,
   registrationFailure,
+  savedKeys,
   serialKey,
+  serialsAlreadySaved,
   serialPreview,
   serialRequest,
   serialRequired,
@@ -62,7 +64,12 @@ const emptyInput = {
 }
 
 /** Tấm pin: danh sách (dán / gõ nhiều dòng, dùng được cả khi serial không liền nhau); loại khác: từng thiết bị */
-const defaultMode = (assetType: string): SerialMode => (assetType === 'PANEL' ? 'list' : 'single')
+// Chỉ còn hai cách ghi: từng thiết bị và dải liên tiếp (bỏ "Danh sách" và "Số lượng (tạm)")
+const defaultMode = (_assetType: string): SerialMode => 'single'
+
+/** Nháp cũ ghi theo danh sách / số lượng: chuyển về ghi từng thiết bị (hai cách đó không còn trên màn) */
+const shownDraft = (d: SerialDraft): SerialDraft =>
+  d.mode === 'list' || d.mode === 'lot' ? { ...d, mode: 'single' } : d
 
 function freshDraft(projectId: string, target: Exclude<SerialTarget, { kind: 'draft' }>): SerialDraft {
   if (target.kind === 'other')
@@ -92,7 +99,7 @@ function freshDraft(projectId: string, target: Exclude<SerialTarget, { kind: 'dr
       ...base,
       // Serial thay cho lô mang đúng hãng / model của lô, như web
       product: { ...base.product, manufacturer: target.lot.manufacturer, model: target.lot.model },
-      mode: target.lot.quantity > 1 ? 'list' : 'single',
+      mode: 'single',
       position: target.lot.positionCode ?? '',
       lot: { assetId: target.lot.assetId, quantity: target.lot.quantity },
     }
@@ -139,8 +146,12 @@ export function SerialSheet({
   const theme = useAppTheme()
   const live = useTechInstallation(view.projectId)
   const write = useInstallationWrite(view.projectId, (run: () => Promise<InstallationProject>) => run())
-  const [opened] = useState(() => (target.kind === 'draft' ? target.draft : freshDraft(view.projectId, target)))
+  const [opened] = useState(() =>
+    target.kind === 'draft' ? shownDraft(target.draft) : freshDraft(view.projectId, target),
+  )
   const [draft, setDraftState] = useState<SerialDraft>(opened)
+  // Serial đã có trên công trình lúc mở hộp: để bỏ nháp còn sót của lần ghi đã lưu (chỉ xét một lần khi mở)
+  const [openedKeys] = useState(() => savedKeys(view.assets))
   // Nháp đã lưu được đọc xong thì mới lưu đè, để không xoá mất nháp cũ
   const [loading, setLoading] = useState(target.kind !== 'draft')
   const [checked, setChecked] = useState(false)
@@ -170,19 +181,24 @@ export function SerialSheet({
       if (!alive) return
       setLoading(false)
       if (!stored || !draftHasInput(stored)) return
-      if (sameTarget(stored, opened)) {
-        draftRef.current = stored
-        setDraftState(stored)
-      } else if (stored.lotDone) {
-        draftRef.current = stored
-        setDraftState(stored)
+      // Nháp còn sót của lần ghi đã lưu: bỏ, không mở lại serial đã ghi (sẽ báo đỏ "Đã ghi ở công trình này")
+      if (!stored.lot && serialsAlreadySaved(stored, openedKeys)) {
+        void clearSerialDraft(view.projectId)
+        return
+      }
+      if (sameTarget(stored, opened) || stored.lotDone) {
+        const shown = shownDraft(stored)
+        draftRef.current = shown
+        setDraftState(shown)
+      }
+      if (!sameTarget(stored, opened) && stored.lotDone) {
         setNotice('Lần trước đã bỏ lô nhưng serial chưa ghi được. Ghi xong phần này trước.')
       }
     })
     return () => {
       alive = false
     }
-  }, [target.kind, view.projectId, opened])
+  }, [target.kind, view.projectId, opened, openedKeys])
 
   // Lưu nháp sau mỗi lần sửa (chậm 0,4 giây để không ghi mỗi phím)
   useEffect(() => {
@@ -196,10 +212,11 @@ export function SerialSheet({
   const current = live.data ?? view
   const items = contracted?.items ?? null
   const quota = typeQuota(current.assets, items, draft.product.assetType)
-  const registered = useMemo(
-    () => new Set(current.assets.filter((a) => a.serialNumber).map((a) => serialKey(a.manufacturer, a.serialNumber!))),
-    [current.assets],
-  )
+  const liveRegistered = useMemo(() => savedKeys(current.assets), [current.assets])
+  // Đang gửi / vừa ghi xong: so với danh sách thiết bị lúc bấm ghi. Backend trả danh sách mới (có serial vừa ghi) trước khi hộp kịp
+  // báo đã ghi, nên không so với danh sách đó để serial vừa ghi không bị báo đỏ "Đã ghi ở công trình này"
+  const [frozen, setFrozen] = useState<ReadonlySet<string> | null>(null)
+  const registered = frozen ?? liveRegistered
   const converting = Boolean(draft.lot) && !draft.lotDone
   const check = useMemo(
     () =>
@@ -301,7 +318,8 @@ export function SerialSheet({
     }
   }
 
-  async function register(serials: string[], count: number) {
+  /** Ghi serial; true khi backend đã nhận (kể cả lần trước đã lưu mà mất phản hồi) */
+  async function register(serials: string[], count: number): Promise<boolean> {
     const d = draftRef.current
     const request = serialRequest(d.product, d, serials, count)
     const attempt = keyForAttempt(d.attempt, JSON.stringify(request), newIdempotencyKey)
@@ -317,13 +335,23 @@ export function SerialSheet({
       await finish(
         d.mode === 'lot' ? `Đã ghi tạm ${count} ${unit} chưa có serial.` : `Đã ghi ${serialPreview(serials)}.`,
       )
+      return true
     } catch (e) {
+      // Mất phản hồi mà lệnh đã chạy: mọi serial đã có trên công trình thì là đã ghi, không báo lỗi
+      if (e instanceof ApiError && (e.status === 0 || e.status >= 500) && d.mode !== 'lot') {
+        const fresh = (await live.refetch()).data
+        if (fresh && serialsAlreadySaved(d, savedKeys(fresh.assets))) {
+          await finish(`${serialPreview(serials)} đã có trên công trình: lần ghi trước đã lưu.`)
+          return true
+        }
+      }
       const failure = registrationFailure(e instanceof ApiError ? e : { message: String(e) }, d.mode)
       if (failure.newKey) setDraft({ ...draftRef.current, attempt: null })
       setServerErrors(failure.errors)
       setMessage(
         `${draftRef.current.lotDone && draftRef.current.lot ? 'Lô đã được bỏ nhưng serial chưa ghi được. ' : ''}${failure.message}`.trim(),
       )
+      return false
     }
   }
 
@@ -359,19 +387,20 @@ export function SerialSheet({
     }
     setBusy(true)
     setMessage('')
+    setFrozen(liveRegistered)
+    let written = false
     try {
       if (converting && !(await runLotStep(units))) return
-      await register(check.serials, units)
+      written = await register(check.serials, units)
     } finally {
       setBusy(false)
+      if (!written) setFrozen(null)
     }
   }
 
   const modes: { value: SerialMode; label: string }[] = [
     { value: 'single', label: 'Từng thiết bị' },
-    { value: 'list', label: 'Danh sách' },
     { value: 'range', label: 'Dải liên tiếp' },
-    ...(draft.lot ? [] : [{ value: 'lot' as const, label: required ? 'Số lượng (tạm)' : 'Theo số lượng' }]),
   ]
   const saveLabel =
     draft.mode === 'lot'

@@ -100,13 +100,16 @@ export function expandSerialRange(range: SerialRange): { serials: string[] | nul
   if (count > BigInt(SERIAL_BATCH_MAX))
     return {
       serials: null,
-      errors: { range: `Một dải tối đa ${SERIAL_BATCH_MAX} serial (dải này ${count.toString()}). Chia thành nhiều dải.` },
+      errors: {
+        range: `Một dải tối đa ${SERIAL_BATCH_MAX} serial (dải này ${count.toString()}). Chia thành nhiều dải.`,
+      },
     }
   const serials: string[] = []
   for (let n = first; n <= last; n += BigInt(1))
     serials.push(normalizeSerial(`${prefix}${n.toString().padStart(start.length, '0')}${suffix}`))
   const tooLong = serials.find((s) => s.length > SERIAL_MAX_LENGTH)
-  if (tooLong) return { serials: null, errors: { range: `Serial ${short(tooLong)} dài quá ${SERIAL_MAX_LENGTH} ký tự.` } }
+  if (tooLong)
+    return { serials: null, errors: { range: `Serial ${short(tooLong)} dài quá ${SERIAL_MAX_LENGTH} ký tự.` } }
   return { serials, errors: {} }
 }
 
@@ -141,7 +144,8 @@ export type SerialContext = {
   registered: ReadonlySet<string>
 }
 
-export const serialKey = (manufacturer: string, serial: string) => `${normalizeSerial(manufacturer)}|${normalizeSerial(serial)}`
+export const serialKey = (manufacturer: string, serial: string) =>
+  `${normalizeSerial(manufacturer)}|${normalizeSerial(serial)}`
 
 const wholeNumber = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text.trim()) : null)
 
@@ -193,7 +197,8 @@ export function checkSerialInput(
   if (!errors[field] && serials.length > 0 && product) {
     const taken = serials.filter((s) => context.registered.has(serialKey(product.manufacturer, s)))
     if (taken.length > 0)
-      errors[field] = `Đã ghi ở công trình này: ${taken.slice(0, 5).map(short).join(', ')}${taken.length > 5 ? '…' : ''}.`
+      errors[field] =
+        `Đã ghi ở công trình này: ${taken.slice(0, 5).map(short).join(', ')}${taken.length > 5 ? '…' : ''}.`
   }
   if (!errors[field] && units > 0) {
     if (context.lotUnits !== null && units > context.lotUnits)
@@ -212,7 +217,12 @@ export type SerialRequest =
   | { endpoint: 'assets'; body: { assets: Record<string, unknown>[] } }
   | { endpoint: 'serial-batch'; body: Record<string, unknown> }
 
-export function serialRequest(product: SerialProduct, input: SerialInput, serials: readonly string[], units: number): SerialRequest {
+export function serialRequest(
+  product: SerialProduct,
+  input: SerialInput,
+  serials: readonly string[],
+  units: number,
+): SerialRequest {
   const base = {
     assetType: product.assetType,
     productId: product.productId,
@@ -253,7 +263,10 @@ export function serialRequest(product: SerialProduct, input: SerialInput, serial
  * Thay lô đếm số bằng serial: đủ số của lô thì xoá lô, ít hơn thì giảm lô (phần còn lại vẫn là lô, bổ sung sau). Làm bước này
  * trước khi ghi serial, vì ghi trước thì vượt số lượng hợp đồng
  */
-export function lotStep(lotUnits: number, serialCount: number): { kind: 'remove' } | { kind: 'reduce'; quantity: number } {
+export function lotStep(
+  lotUnits: number,
+  serialCount: number,
+): { kind: 'remove' } | { kind: 'reduce'; quantity: number } {
   return serialCount >= lotUnits ? { kind: 'remove' } : { kind: 'reduce', quantity: lotUnits - serialCount }
 }
 
@@ -379,7 +392,10 @@ type FailedRequest = {
  * Lỗi của lệnh ghi thành lỗi theo ô và câu báo. Mất mạng / hết giờ chờ thì chưa rõ đã ghi được chưa: giữ khoá để bấm ghi lại
  * (backend không ghi trùng). Chỉ đổi khoá khi backend báo khoá đã dùng cho lệnh khác. Lỗi khác giữ nguyên chữ đã nhập
  */
-export function registrationFailure(error: FailedRequest, mode: SerialMode): {
+export function registrationFailure(
+  error: FailedRequest,
+  mode: SerialMode,
+): {
   message: string
   errors: SerialErrors
   newKey: boolean
@@ -406,12 +422,40 @@ export function registrationFailure(error: FailedRequest, mode: SerialMode): {
       }
     }
     case 'INSTALLATION_ASSET_QUANTITY_EXCEEDED':
-      return { message: '', errors: { [field]: quantityProblemText(quantityProblems(error.details)) || text }, newKey: false }
+      return {
+        message: '',
+        errors: { [field]: quantityProblemText(quantityProblems(error.details)) || text },
+        newKey: false,
+      }
     case 'INSTALLATION_IDEMPOTENCY_KEY_REUSED':
       return { message: 'Lần ghi trước đã dùng khoá này cho nội dung khác. Bấm ghi lại.', errors: {}, newKey: true }
     default:
       return { message: text, errors: {}, newKey: false }
   }
+}
+
+/** "HÃNG|SERIAL" của các thiết bị có serial trên công trình */
+export const savedKeys = (assets: readonly { manufacturer: string; serialNumber?: string | null }[]) =>
+  new Set(assets.flatMap((a) => (a.serialNumber ? [serialKey(a.manufacturer, a.serialNumber)] : [])))
+
+/** Serial đang nhập theo cách ghi (danh sách, dải, từng thiết bị); ghi theo số lượng thì rỗng */
+export function draftSerials(input: SerialInput): string[] {
+  if (input.mode === 'single') return input.single.trim() ? [normalizeSerial(input.single)] : []
+  if (input.mode === 'list') return splitSerialList(input.list)
+  if (input.mode === 'range') return expandSerialRange(input.range).serials ?? []
+  return []
+}
+
+/**
+ * Mọi serial đang nhập đã có trên công trình (cùng hãng): lần ghi đó đã lưu, nháp không còn gì để ghi. Dùng để bỏ nháp cũ và để
+ * không báo đỏ "Đã ghi ở công trình này" cho chính serial vừa ghi xong
+ */
+export function serialsAlreadySaved(
+  input: SerialInput & { product: Pick<SerialProduct, 'manufacturer'> },
+  registered: ReadonlySet<string>,
+) {
+  const serials = draftSerials(input)
+  return serials.length > 0 && serials.every((s) => registered.has(serialKey(input.product.manufacturer, s)))
 }
 
 // ---------- Nháp ----------
@@ -490,4 +534,5 @@ export function parseSerialDraft(raw: string | null): SerialDraft | null {
 
 /** Nháp còn chữ đáng giữ (đóng màn rồi mở lại vẫn thấy) */
 export const draftHasInput = (d: Pick<SerialDraft, 'single' | 'list' | 'range' | 'quantity' | 'lotDone'>) =>
-  d.lotDone || Boolean(d.single.trim() || d.list.trim() || d.range.start.trim() || d.range.end.trim() || d.quantity.trim())
+  d.lotDone ||
+  Boolean(d.single.trim() || d.list.trim() || d.range.start.trim() || d.range.end.trim() || d.quantity.trim())

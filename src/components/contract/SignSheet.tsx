@@ -124,7 +124,6 @@ export function SignSheet({
               />
               <Text style={[styles.statement, { color: theme.text }]}>{pkg.statement.text}</Text>
             </Pressable>
-            <Note>{pkg.disclaimer}</Note>
           </ScrollView>
           <View style={[styles.footer, { borderTopColor: theme.border }]}>
             <SignaturePad ref={pad} strokes={strokes} disabled={busy} onChange={setStrokes} />
