@@ -5,11 +5,13 @@ import {
   AMBIGUOUS_PURCHASE_TEXT,
   RESELECT_CODES,
   isAmbiguousFailure,
+  kindBlockerText,
   packageErrorMessage,
   panelLabel,
   paymentOutcome,
   paymentStatusMeta,
   purchaseBlockText,
+  renewalErrorMessage,
   scopeText,
   subscriptionStatusMeta,
   unitPriceText,
@@ -17,13 +19,12 @@ import {
 import {
   canCancel,
   disasterCatalog,
-  hasSelectionErrors,
+  disasterOrder,
+  disasterPurchaseBody,
   isPayableAttempt,
   isRenewable,
   legacyPurchaseBody,
   mayRenew,
-  panelPurchaseBody,
-  parseUnits,
   paymentPollMs,
   pendingAttempt,
   perPanelPackagesOfKind,
@@ -32,9 +33,9 @@ import {
   renewalBody,
   renewalPackage,
   renewalPanels,
-  selectionErrors,
   selectionUnits,
   splitSubscriptions,
+  technicianDisasterOrderBody,
 } from '../src/lib/packages/rules.ts'
 
 const D = 'DISASTER_PROTECTION'
@@ -175,42 +176,49 @@ test('gói thiên tai: chặn mua theo cờ backend', () => {
   assert.match(purchaseBlockText('not-handed-over', D), /bàn giao/)
 })
 
-test('gói thiên tai: chọn tấm pin: giới hạn từng dòng và tổng theo số backend trả', () => {
-  const view = coverage()
-  assert.equal(hasSelectionErrors(selectionErrors(view, D, {})), true)
-  assert.equal(selectionErrors(view, D, {}).total, 'Chọn ít nhất một tấm pin.')
-  assert.equal(hasSelectionErrors(selectionErrors(view, D, { a1: 1, lot: 6 })), false)
-  assert.match(selectionErrors(view, D, { lot: 7 }).rows.lot, /tối đa 6/)
-  assert.match(selectionErrors(view, D, { a2: 1 }).rows.a2, /không còn mua thêm/)
-  assert.match(selectionErrors(view, D, { lot: Number.NaN }).rows.lot, /số nguyên/)
-  assert.match(selectionErrors(view, D, { gone: 1 }).rows.gone, /không còn trong danh sách/)
-  const tight = coverage({ kinds: [{ ...view.kinds[0], availableUnits: 3 }] })
-  assert.match(selectionErrors(tight, D, { a1: 1, lot: 6 }).total, /chỉ còn mua được 3 tấm/)
+test('gói thiên tai: bảo vệ cả hợp đồng: số tấm, tạm tính theo số backend trả, không chọn tấm', () => {
+  const full = coverage({ kinds: [{ ...coverage().kinds[0], heldUnits: 0, availableUnits: 12 }] })
+  assert.deepEqual(disasterOrder(full, 70_000), { units: 12, eligibleUnits: 12, total: 840_000 })
+  // Một phần đã có kỳ khác: backend trả availableUnits 0 kèm blocker, không mua được phần còn lại
+  const partly = coverage({
+    kinds: [
+      {
+        ...coverage().kinds[0],
+        availableUnits: 0,
+        blocker: 'Some panels are already covered by another disaster term.',
+      },
+    ],
+  })
+  assert.deepEqual(disasterOrder(partly, 70_000), { units: 0, eligibleUnits: 12, total: 0 })
+  assert.equal(purchaseBlock(partly, D), 'kind-blocked')
+  assert.deepEqual(disasterOrder(coverage({ kinds: [] }), 70_000), { units: 0, eligibleUnits: 0, total: 0 })
   assert.equal(selectionUnits({ a1: 1, lot: 6, x: 0, y: Number.NaN }), 7)
-  assert.equal(parseUnits(''), 0)
-  assert.equal(parseUnits(' 4 '), 4)
-  assert.ok(Number.isNaN(parseUnits('2.5')))
-  assert.ok(Number.isNaN(parseUnits('-1')))
 })
 
-test('gói thiên tai: body mua theo tấm pin: includeContract false, quantity = tổng, mỗi tấm một lần', () => {
-  const body = panelPurchaseBody({
-    contractId: 'c1',
-    kind: D,
-    packageId: 'p1',
-    selection: { a1: 1, lot: 6, a2: 0 },
-    paymentMethod: 'ONLINE',
-  })
-  assert.deepEqual(body, {
-    contractId: 'c1',
+test('gói thiên tai: lý do chặn của backend thành câu tiếng Việt, không hiện câu tiếng Anh', () => {
+  assert.match(
+    kindBlockerText('Recorded panels exceed the contract; staff must reconcile the asset register.', D),
+    /đối soát/,
+  )
+  assert.match(kindBlockerText('Some panels are already covered by another disaster term.', D), /gia hạn kỳ đang có/)
+  assert.match(kindBlockerText('An installation-wide term is in force.', D), /toàn bộ hệ thống/)
+  assert.match(kindBlockerText('The bundled term is not provisioned yet.', D), /chờ đối soát/)
+  assert.match(kindBlockerText('Something new', D), /Chưa mua thêm được/)
+  assert.doesNotMatch(
+    purchaseBlockText('kind-blocked', D, 'Some panels are already covered by another disaster term.'),
+    /[Tt]he |covered/,
+  )
+  assert.match(purchaseBlockText('sold-out', D), /Gia hạn kỳ đang có/)
+})
+
+test('gói thiên tai: body mua cả hợp đồng: không có quantity, targetAssets, renewsSubscriptionId', () => {
+  const body = disasterPurchaseBody({ contractId: 'c1', packageId: 'p1', paymentMethod: 'ONLINE' })
+  assert.deepEqual(body, { contractId: 'c1', disasterPackageId: 'p1', includeContract: false, paymentMethod: 'ONLINE' })
+  assert.equal('quantity' in body || 'targetAssets' in body || 'renewsSubscriptionId' in body, false)
+  // Kỹ thuật viên đặt hộ: chỉ gói và cách trả
+  assert.deepEqual(technicianDisasterOrderBody({ packageId: 'p1', paymentMethod: 'CASH' }), {
     disasterPackageId: 'p1',
-    includeContract: false,
-    paymentMethod: 'ONLINE',
-    quantity: 7,
-    targetAssets: [
-      { assetId: 'a1', units: 1 },
-      { assetId: 'lot', units: 6 },
-    ],
+    paymentMethod: 'CASH',
   })
 })
 
@@ -319,6 +327,19 @@ test('gói thiên tai: huỷ: chỉ đơn chưa trả tiền; gói đã trả b�
     assert.equal(canCancel(sub({ status })), false, status)
   const paid = new ApiError('x', 409, 'AFTER_SALES_PAID_CANCELLATION_UNSUPPORTED')
   assert.match(packageErrorMessage(paid), /không huỷ được/)
+})
+
+test('gia hạn: lỗi hết hạn / đã gia hạn có câu riêng cho cả hai loại gói', () => {
+  const expired = new ApiError('x', 409, 'AFTER_SALES_INVALID_STATE')
+  const renewed = new ApiError('x', 409, 'SERVICE_SUBSCRIPTION_OVERLAP')
+  for (const kind of [D, 'WARRANTY_EXTENSION']) {
+    assert.match(renewalErrorMessage(expired, kind), /không còn gia hạn được/)
+    assert.match(renewalErrorMessage(renewed, kind), /đã được gia hạn/)
+  }
+  assert.match(
+    renewalErrorMessage(new ApiError('x', 400, 'SERVICE_PANEL_SELECTION_VALIDATION_FAILED'), 'WARRANTY_EXTENSION'),
+    /tải lại/,
+  )
 })
 
 test('gói thiên tai: lỗi mua: chọn lại tấm khi trùng; không rõ kết quả thì không tự gửi lại', () => {

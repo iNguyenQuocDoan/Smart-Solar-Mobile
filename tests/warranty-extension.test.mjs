@@ -21,11 +21,11 @@ import {
   WARRANTY_EXTENSION_KIND,
   canRenewKind,
   disasterCatalog,
+  disasterPurchaseBody,
   isExtendablePanel,
   kindCatalog,
   legacyPurchaseBody,
   mayRenew,
-  panelPurchaseBody,
   renewalBody,
   sellableKind,
   singlePanelError,
@@ -296,14 +296,30 @@ test('gia hạn bảo hành: nhiều tấm, tấm sai, trùng kỳ, hết bảo 
 
 // ---------- Gia hạn kỳ ----------
 
-test('gia hạn bảo hành: không có nút gia hạn kỳ (backend từ chối cùng renewsSubscriptionId); bảo vệ thiên tai vẫn gia hạn được', () => {
-  assert.equal(canRenewKind(WE), false)
+test('gia hạn bảo hành: gia hạn kỳ (backend 96e3608): cùng tấm, renewsSubscriptionId, không cần chọn tấm', () => {
+  assert.equal(canRenewKind(WE), true)
   assert.equal(canRenewKind(D), true)
+  assert.equal(canRenewKind('MAINTENANCE'), false)
   const active = sub({ status: 'ACTIVE', startsAt: '2026-01-01T00:00:00+07:00', endsAt: '2027-06-01T00:00:00+07:00' })
-  // mayRenew chỉ xét kỳ; màn hình luôn kèm canRenewKind nên kỳ gia hạn bảo hành không bao giờ có nút gia hạn
-  assert.equal(canRenewKind(active.kind) && mayRenew(active, NOW), false)
-  const disaster = { ...active, kind: D }
-  assert.equal(canRenewKind(disaster.kind) && mayRenew(disaster, NOW), true)
+  assert.equal(canRenewKind(active.kind) && mayRenew(active, NOW), true)
+  // Tới / qua ngày kết thúc thì không có nút gia hạn (backend từ chối AFTER_SALES_INVALID_STATE)
+  const ended = { ...active, endsAt: '2026-01-02T00:00:00+07:00' }
+  assert.equal(mayRenew(ended, NOW), false)
+  const body = renewalBody({
+    contractId: 'c1',
+    kind: WE,
+    packageId: 'we1',
+    renewsSubscriptionId: 's-we',
+    paymentMethod: 'ONLINE',
+  })
+  assert.deepEqual(body, {
+    contractId: 'c1',
+    warrantyExtensionPackageId: 'we1',
+    includeContract: false,
+    paymentMethod: 'ONLINE',
+    renewsSubscriptionId: 's-we',
+  })
+  assert.equal('disasterPackageId' in body || 'targetAssets' in body || 'quantity' in body, false)
 })
 
 // ---------- Ngày và trạng thái ----------
@@ -366,25 +382,13 @@ test('gói đã mua: gia hạn bảo hành nhóm riêng, tách khỏi bảo trì
 
 // ---------- Hồi quy bảo vệ thiên tai ----------
 
-test('hồi quy bảo vệ thiên tai: body nhiều tấm, gói cũ và gia hạn kỳ giữ nguyên, không có trường gia hạn bảo hành', () => {
-  const panelBody = panelPurchaseBody({
-    contractId: 'c1',
-    kind: D,
-    packageId: 'd1',
-    selection: { a1: 1, a2: 1, lot: 4 },
-    paymentMethod: 'ONLINE',
-  })
+test('hồi quy bảo vệ thiên tai: body cả hợp đồng, gói cũ và gia hạn kỳ giữ nguyên, không có trường gia hạn bảo hành', () => {
+  const panelBody = disasterPurchaseBody({ contractId: 'c1', packageId: 'd1', paymentMethod: 'ONLINE' })
   assert.deepEqual(panelBody, {
     contractId: 'c1',
     disasterPackageId: 'd1',
     includeContract: false,
     paymentMethod: 'ONLINE',
-    quantity: 6,
-    targetAssets: [
-      { assetId: 'a1', units: 1 },
-      { assetId: 'a2', units: 1 },
-      { assetId: 'lot', units: 4 },
-    ],
   })
   const renewal = renewalBody({
     contractId: 'c1',

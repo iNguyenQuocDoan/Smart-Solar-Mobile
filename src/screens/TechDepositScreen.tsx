@@ -194,8 +194,8 @@ export function TechDepositScreen() {
             <Text style={[styles.amount, { color: theme.text }]}>{formatMoney(view.amount)}</Text>
             {view.contractTotal ? (
               <Text style={[styles.meta, { color: theme.textMuted }]}>
-                Tổng hợp đồng {formatMoney(view.contractTotal)}: 30% sau khi hai bên ký, 70% trong 72 giờ sau khi khách
-                nghiệm thu.
+                Tổng hợp đồng {formatMoney(view.contractTotal)}: 30% sau khi hai bên ký, 70% sau khi khách nghiệm thu
+                công trình.
               </Text>
             ) : null}
             {view.dueAt && !isVerifiedInstallmentPaid(view) ? (
@@ -353,7 +353,7 @@ function NotPayable({
     return (
       <Callout tone="info" title="Chưa thu khoản 70%">
         <Text style={[styles.body, { color: theme.textMuted }]}>
-          Khoản 70% mở khi khách nghiệm thu công trình, khách trả trong 72 giờ.
+          Khoản 70% mở khi khách nghiệm thu công trình.
           {stage ? ` Hợp đồng: ${planStage(stage).label.toLowerCase()}.` : ''}
         </Text>
       </Callout>

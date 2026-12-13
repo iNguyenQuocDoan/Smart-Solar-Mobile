@@ -12,7 +12,7 @@ import { BackButton, Button, PageHeader, Panel, QueryState, Screen, SectionTitle
 import { useCustomerContract, useFinalDocument, useSigningPackage, useSigningWrite } from '@/hooks/contracts'
 import type { SigningPackageView } from '@/lib/api/businessV3'
 import { contractSigningService } from '@/lib/api/services'
-import { contentOfReview, contentOfSigning } from '@/lib/contract/content'
+import { contentOfReview, contentOfSigning, signatoryTitleText } from '@/lib/contract/content'
 import { payableSequence, planStage, planStageText } from '@/lib/contract/plan'
 import { blockerText, canSign, canWithdraw, paymentTermText, REASON_MAX, signingState } from '@/lib/contract/signing'
 import { formatMoment, formatMoney } from '@/lib/format'
@@ -43,6 +43,7 @@ export function CustomerContractScreen() {
       {pkg && !query.error ? (
         <>
           <Progress pkg={pkg} />
+          <ManagerReturned contractId={pkg.contractId} />
           {pkg.pendingResetRequest ? <ResetRequest pkg={pkg} /> : null}
           {pkg.state === 'SIGNED_IN_APP' ? <FinalDocument contractId={id} /> : null}
           <Payments pkg={pkg} />
@@ -54,7 +55,6 @@ export function CustomerContractScreen() {
                 : contentOfReview(pkg.contract)
             }
           />
-          <Note>{pkg.signingContent?.disclaimer ?? pkg.disclaimer}</Note>
           {canSign(pkg) ? (
             <Button
               label="Tôi đã đọc, ký hợp đồng"
@@ -133,6 +133,26 @@ function Progress({ pkg }: { pkg: SigningPackageView }) {
   )
 }
 
+/** Quản lý chưa phê duyệt bản này: chữ ký cũ hết hiệu lực, chờ bản đã chỉnh sửa để ký lại */
+function ManagerReturned({ contractId }: { contractId: string }) {
+  const theme = useAppTheme()
+  const review = useCustomerContract(contractId).data?.managerReview
+  if (review?.status !== 'RETURNED') return null
+  return (
+    <Callout tone="danger" title="Hợp đồng chưa được phê duyệt">
+      {review.rejectionReason ? (
+        <Text style={[styles.body, { color: theme.text }]}>Lý do: {review.rejectionReason}</Text>
+      ) : null}
+      {review.decidedAt ? (
+        <Text style={[styles.body, { color: theme.text }]}>Lúc {formatMoment(review.decidedAt)}</Text>
+      ) : null}
+      <Text style={[styles.body, { color: theme.text }]}>
+        Smart Solar sẽ gửi phiên bản đã chỉnh sửa để bạn xem và ký lại. Chữ ký trước không còn hiệu lực.
+      </Text>
+    </Callout>
+  )
+}
+
 function ResetRequest({ pkg }: { pkg: SigningPackageView }) {
   const theme = useAppTheme()
   const request = pkg.pendingResetRequest!
@@ -197,11 +217,11 @@ function Signatures({ pkg }: { pkg: SigningPackageView }) {
   if (pkg.signatures.length === 0) return null
   return (
     <Panel>
-      <SectionTitle detail="Chữ ký tay trong app, không phải chữ ký số được chứng thực">Chữ ký các bên</SectionTitle>
+      <SectionTitle>Chữ ký các bên</SectionTitle>
       {pkg.signatures.map((s) => (
         <View key={s.signatureId} style={styles.signature}>
           <Text style={[styles.body, { color: theme.text }]}>
-            {s.party === 'COMPANY' ? `Smart Solar${s.signatoryTitle ? `, ${s.signatoryTitle}` : ''}` : 'Bạn'} ký lúc{' '}
+            {s.party === 'COMPANY' ? `Smart Solar, ${signatoryTitleText(s.signatoryTitle)}` : 'Bạn'} ký lúc{' '}
             {formatMoment(s.signedAt)}
           </Text>
           {s.status === 'VALID' ? null : (

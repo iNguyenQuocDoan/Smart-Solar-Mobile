@@ -53,6 +53,18 @@ export type CustomerRequestDetail = {
     status: string
     bookedAt: string
   }[]
+  /** Kết quả khảo sát tại chỗ cho khách; null khi chưa khảo sát xong */
+  surveyResult?: CustomerSurveyResult | null
+}
+
+/** `explanation` là lý do kỹ thuật viên ghi (chỉ khi không đủ điều kiện); `failedCriteria` là các tiêu chí chưa đạt */
+export type CustomerSurveyResult = {
+  result: string
+  resultLabel: string
+  failedCriteria: { criterion: string; label: string }[]
+  explanation: string | null
+  completedAt: string
+  version: number
 }
 
 export type SurveySlot = {
@@ -1151,6 +1163,16 @@ export type ContractView = {
   /** DRAFT | AWAITING_SIGNATURE (hợp đồng cũ đặt cọc trước) | SIGNED | PAID | DISCARDED … */
   status: string
   paymentPlan: ContractPaymentPlanView | null
+  /** Quyết định của quản lý cho bản đang ký; `rejectionReason` chỉ có khi RETURNED. Null là hợp đồng chưa qua bước duyệt */
+  managerReview?: ContractManagerReviewView | null
+}
+
+/** PENDING_REVIEW | APPROVED | RETURNED …; `round` là lần duyệt */
+export type ContractManagerReviewView = {
+  status: string
+  rejectionReason: string | null
+  decidedAt: string | null
+  round: number
 }
 
 // ---------- Lịch thi công đã thống nhất với khách (InstallationScheduleHandlers) ----------

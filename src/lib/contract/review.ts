@@ -42,7 +42,7 @@ export function reviewStepText(review: Review & { reason: string | null }): { de
   return { detail: 'Kiểm tra hợp đồng, bổ sung thông tin còn thiếu rồi bấm Gửi cho khách.', done: false }
 }
 
-type ErrorLike = { code?: string | null; details?: unknown }
+type ErrorLike = { code?: string | null; details?: unknown; fieldErrors?: unknown }
 
 const listOf = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [])
 
@@ -64,6 +64,18 @@ export function finalizeErrorText(error: unknown): string | null {
       const lines = listOf(details.missingPolicyLines)
       return `Còn hạng mục chưa có chính sách bảo hành${lines.length ? `: ${lines.join(', ')}` : ''}. Quản trị kích hoạt chính sách trên web rồi bấm Hoàn tất lại.`
     }
+    case 'CONTRACT_CUSTOMER_IDENTITY_VALIDATION_FAILED': {
+      // Backend gửi lỗi từng mục trong `details` (theo handoff) hoặc `fieldErrors`; đọc cả hai, không hiện số định danh
+      const fields = {
+        ...((e.fieldErrors && typeof e.fieldErrors === 'object' ? e.fieldErrors : {}) as object),
+        ...details,
+      } as Record<string, unknown>
+      const parts: string[] = []
+      if (fields.identityNumber) parts.push(`nhập ${IDENTITY_LABEL} gồm đúng 12 chữ số rồi lưu`)
+      if (fields.customerName)
+        parts.push('tài khoản của khách chưa có họ tên: khách cập nhật hồ sơ trong app của khách')
+      return `Chưa gửi được cho khách: ${parts.length ? parts.join('; ') : `kiểm tra ${IDENTITY_LABEL} và họ tên khách`}. Sau đó bấm Gửi cho khách lại.`
+    }
     case 'CONTRACT_STALE_REVISION':
       return 'Hợp đồng vừa được cập nhật ở nơi khác. Đã tải lại bản mới, kiểm tra rồi bấm lại.'
     case 'CONTRACT_INVALID_STATE':
@@ -74,7 +86,10 @@ export function finalizeErrorText(error: unknown): string | null {
 }
 
 // ---------- Thông tin bổ sung ----------
-// Backend nhận một bảng tên mục → chữ, không cố định mục nào; chỉ nhận mục hợp đồng còn thiếu
+// Backend nhận một bảng tên mục → chữ (thay cả bảng mỗi lần lưu), chỉ nhận mục hợp đồng còn thiếu. Từ backend 17bde5f: họ tên khách
+// luôn lấy từ tài khoản (`customer.customerName`, chỉ đọc), không bao giờ gửi; thông tin định danh duy nhất nhập tay là
+// `identityNumber` "Số định danh cá nhân/CCCD": đúng 12 chữ số, gửi dạng chuỗi để giữ số 0 đầu, bỏ khoảng trắng. Khoá cũ cùng nghĩa
+// (identityDocumentNumber, idNumber, citizenId, citizenIdNumber) đọc như `identityNumber` và gửi lại dưới khoá này
 
 export const SUPPLEMENT_MAX = 30
 export const SUPPLEMENT_VALUE_MAX = 500
@@ -84,30 +99,84 @@ const FORBIDDEN = new Set(
   'price unitprice amount total totalamount discount tax quantity warranty warrantymonths terms'.split(' '),
 )
 
+/** Khoá số định danh và nhãn in trên hợp đồng (ContractCustomerIdentity của backend) */
+export const IDENTITY_KEY = 'identityNumber'
+export const IDENTITY_LABEL = 'Số định danh cá nhân/CCCD'
+export const FULL_NAME_LABEL = 'Họ và tên khách hàng'
+const IDENTITY_ALIASES = ['identityNumber', 'identityDocumentNumber', 'idNumber', 'citizenId', 'citizenIdNumber'].map(
+  (k) => k.toLowerCase(),
+)
+/** Khoá sẽ thay họ tên của tài khoản: backend từ chối, ứng dụng không bao giờ gửi */
+const NAME_KEYS = ['customerName', 'customerFullName', 'fullName', 'name'].map((k) => k.toLowerCase())
+
+export const isIdentityKey = (key: string) => IDENTITY_ALIASES.includes(key.trim().toLowerCase())
+export const isNameKey = (key: string) => NAME_KEYS.includes(key.trim().toLowerCase())
+
 export type SupplementRow = { key: string; value: string }
 
-export const supplementRows = (supplement: unknown): SupplementRow[] =>
-  supplement && typeof supplement === 'object'
-    ? Object.entries(supplement).map(([key, value]) => ({
-        key,
-        value: typeof value === 'string' ? value : String(value),
-      }))
-    : []
+/**
+ * Bảng đã lưu thành các dòng: số định danh (dưới bất kỳ khoá cũ nào) thành một dòng `identityNumber` duy nhất, bỏ khoá họ tên (họ tên
+ * lấy từ tài khoản). Thứ tự các mục khác giữ nguyên
+ */
+export function supplementRows(supplement: unknown): SupplementRow[] {
+  if (!supplement || typeof supplement !== 'object') return []
+  const rows: SupplementRow[] = []
+  let identity: string | null = null
+  for (const [key, raw] of Object.entries(supplement)) {
+    const value = typeof raw === 'string' ? raw : String(raw)
+    if (isNameKey(key)) continue
+    if (isIdentityKey(key)) {
+      // Khoá chuẩn ưu tiên, rồi tới khoá cũ (như backend đọc)
+      if (identity === null || key === IDENTITY_KEY) identity = value
+      continue
+    }
+    rows.push({ key, value })
+  }
+  return identity === null ? rows : [{ key: IDENTITY_KEY, value: identity }, ...rows]
+}
+
+/** Số định danh đang nhập (chữ gốc, chưa bỏ khoảng trắng) */
+export const identityValue = (rows: readonly SupplementRow[]) => rows.find((r) => r.key === IDENTITY_KEY)?.value ?? ''
+
+/** Đặt số định danh: một dòng `identityNumber` ở đầu bảng; chuỗi rỗng thì bỏ dòng */
+export function withIdentity(rows: readonly SupplementRow[], value: string): SupplementRow[] {
+  const others = rows.filter((r) => r.key !== IDENTITY_KEY)
+  return value === '' ? others : [{ key: IDENTITY_KEY, value }, ...others]
+}
+
+/** Các mục khác ngoài số định danh (sửa / bỏ được như trước) */
+export const otherRows = (rows: readonly SupplementRow[]) => rows.filter((r) => r.key !== IDENTITY_KEY)
+
+/** Số định danh chuẩn: bỏ khoảng trắng, đúng 12 chữ số; null khi không hợp lệ */
+export function normalizeIdentity(value: string | null | undefined): string | null {
+  const digits = (value ?? '').replaceAll(' ', '').trim()
+  return /^[0-9]{12}$/.test(digits) ? digits : null
+}
+
+/** Lỗi ô số định danh; `required` khi sắp gửi cho khách (backend bắt buộc lúc hoàn tất) */
+export function identityError(value: string, required = false): string | null {
+  if (!value.trim()) return required ? `Nhập ${IDENTITY_LABEL} (12 chữ số) trước khi gửi cho khách.` : null
+  return normalizeIdentity(value) ? null : `${IDENTITY_LABEL} gồm đúng 12 chữ số.`
+}
 
 /** Lỗi đầu tiên, null khi lưu được. `customer`: phần khách hàng đã có trong hợp đồng, không ghi đè được */
 export function supplementError(rows: SupplementRow[], customer: unknown): string | null {
   if (rows.length > SUPPLEMENT_MAX) return `Tối đa ${SUPPLEMENT_MAX} mục.`
+  const identity = identityError(identityValue(rows))
+  if (identity) return identity
   const known = new Set(
     Object.entries((customer && typeof customer === 'object' ? customer : {}) as Record<string, unknown>)
       .filter(([, value]) => value != null)
       .map(([key]) => key.toLowerCase()),
   )
   const seen = new Set<string>()
-  for (const row of rows) {
+  for (const row of otherRows(rows)) {
     const key = row.key.trim()
     if (!KEY_PATTERN.test(key)) return `Tên mục "${key}" chỉ gồm chữ không dấu, số, dấu _ và bắt đầu bằng chữ.`
     if (seen.has(key)) return `Mục "${key}" bị trùng.`
     seen.add(key)
+    if (isNameKey(key)) return 'Họ tên khách lấy từ tài khoản của khách, không ghi ở đây.'
+    if (isIdentityKey(key)) return `Chỉ ghi ${IDENTITY_LABEL} một lần.`
     if (known.has(key.toLowerCase())) return `Hợp đồng đã có "${key}" nên không ghi lại được.`
     if (FORBIDDEN.has(key.replaceAll('_', '').toLowerCase()))
       return `Không ghi "${key}" ở đây được: giá, số lượng, bảo hành lấy từ báo giá và chính sách.`
@@ -118,51 +187,23 @@ export function supplementError(rows: SupplementRow[], customer: unknown): strin
   return null
 }
 
-/** Mục gợi ý khi bổ sung hợp đồng */
-/** Khoá backend có nhãn trong PDF (eaea35b), không dùng khoá tự đặt */
-export const SUPPLEMENT_PRESETS = ['identityDocumentNumber', 'representativeName'] as const
-export type SupplementPreset = (typeof SUPPLEMENT_PRESETS)[number]
-
-const normalizeKey = (key: string) => key.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
-
-/**
- * Khoá cùng nghĩa với từng mục gợi ý: hợp đồng soạn trước (trên web hay bản app cũ) có thể đã ghi số giấy tờ / người đại diện
- * dưới tên khác. Đã có một khoá cùng nghĩa thì không gợi ý thêm mục đó nữa
- */
-const PRESET_ALIASES: Record<SupplementPreset, readonly string[]> = {
-  identityDocumentNumber: [
-    'identityDocumentNumber',
-    'identityNumber',
-    'identityDocument',
-    'idNumber',
-    'citizenId',
-    'citizenIdNumber',
-  ],
-  representativeName: ['representativeName', 'representative'],
-}
-
-/** Hàng `rows` đã có mục gợi ý `preset` (đúng khoá hoặc khoá cùng nghĩa, không phân biệt hoa thường / dấu _) */
-export function hasPreset(rows: readonly Pick<SupplementRow, 'key'>[], preset: SupplementPreset) {
-  const aliases = new Set(PRESET_ALIASES[preset].map(normalizeKey))
-  return rows.some((r) => aliases.has(normalizeKey(r.key)))
-}
-
-/** Mục gợi ý còn thêm được: bỏ mục đã có dưới bất kỳ khoá cùng nghĩa nào */
-export const missingPresets = (rows: readonly Pick<SupplementRow, 'key'>[]) =>
-  SUPPLEMENT_PRESETS.filter((preset) => !hasPreset(rows, preset))
-
-/** Họ tên khách trong hợp đồng (`customer.customerName`), để điền sẵn người đại diện; trống khi không có */
+/** Họ tên khách trong hợp đồng (`customer.customerName`, lấy từ tài khoản), chỉ để hiện; trống khi không có */
 export function customerFullName(customer: unknown) {
   const name = customer && typeof customer === 'object' ? (customer as Record<string, unknown>).customerName : null
   return typeof name === 'string' ? name.trim() : ''
 }
 
-/** Giá trị điền sẵn của một mục vừa thêm: người đại diện mặc định là chính khách hàng */
-export const supplementDefault = (key: string, customer: unknown) =>
-  key === 'representativeName' ? customerFullName(customer) : ''
-
-export const supplementBody = (rows: SupplementRow[]) =>
-  rows.length ? Object.fromEntries(rows.map((r) => [r.key.trim(), r.value.trim()])) : null
+/**
+ * Bảng gửi đi (thay cả bảng đã lưu): số định danh luôn gửi lại dưới `identityNumber` (bỏ khoảng trắng, dạng chuỗi), không bao giờ
+ * kèm họ tên
+ */
+export function supplementBody(rows: SupplementRow[]) {
+  const entries = rows
+    .filter((r) => !isNameKey(r.key))
+    .map((r) => [r.key.trim(), r.key === IDENTITY_KEY ? r.value.replaceAll(' ', '').trim() : r.value.trim()] as const)
+    .filter(([key, value]) => key !== IDENTITY_KEY || value !== '')
+  return entries.length ? Object.fromEntries(entries) : null
+}
 
 /** Phần đã sửa trên máy chưa lưu */
 export const supplementChanged = (rows: SupplementRow[], view: Pick<ContractTechnicalReviewView, 'supplement'>) =>

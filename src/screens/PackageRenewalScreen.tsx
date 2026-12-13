@@ -24,7 +24,7 @@ import {
   disclosureFromError,
   needsConsent,
 } from '@/lib/packages/disclosure'
-import { formatMoment } from '@/lib/format'
+import { formatMoment, formatMoney } from '@/lib/format'
 import {
   AMBIGUOUS_PURCHASE_TEXT,
   bundledKindLabel,
@@ -32,12 +32,16 @@ import {
   formatDurationMonths,
   isAmbiguousFailure,
   packageErrorMessage,
+  renewalErrorMessage,
   unitPriceText,
 } from '@/lib/packages/display'
 import {
-  DISASTER_KIND,
   PURCHASE_METHODS,
+  WARRANTY_EXTENSION_KIND,
+  canRenewKind,
+  disasterOrder,
   isRenewable,
+  mayRenew,
   perPanelPackagesOfKind,
   renewalBody,
   renewalPackage,
@@ -46,15 +50,16 @@ import {
 } from '@/lib/packages/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Gia hạn một kỳ gói bảo vệ thiên tai theo tấm pin (`renewsSubscriptionId`), như RenewalDialog.tsx của web: kỳ mới bảo vệ đúng các
-// tấm còn hoạt động của kỳ cũ, bắt đầu khi kỳ cũ hết. Gia hạn được hay không theo `renewableSubscriptionIds` của backend, không tự
-// suy theo ngày. Trả 100% trước bằng một đơn riêng; số tiền là số trên đơn thanh toán backend tạo
+// Gia hạn một kỳ theo tấm pin (`renewsSubscriptionId`, không bao giờ bỏ để mua mới), như RenewalDialog.tsx của web. Bảo vệ thiên
+// tai: kỳ mới bảo vệ toàn bộ bộ tấm đủ điều kiện hiện tại của hợp đồng (kể cả tấm thay mới). Gia hạn bảo hành: đúng tấm của kỳ đang
+// gia hạn. Kỳ mới bắt đầu đúng lúc kỳ cũ hết. Gia hạn được hay không theo `renewableSubscriptionIds` của backend, và không mở khi
+// kỳ đã tới ngày kết thúc. Trả 100% trước bằng một đơn riêng; số tiền là số trên đơn thanh toán backend tạo
 
 export function PackageRenewalScreen() {
   const router = useRouter()
   const { id } = useLocalSearchParams<{ id: string }>()
   const query = useSubscriptions()
-  const s = query.data?.find((x) => x.subscriptionId === id && x.kind === DISASTER_KIND)
+  const s = query.data?.find((x) => x.subscriptionId === id && canRenewKind(x.kind))
   const back = () =>
     router.canGoBack() ? router.back() : router.replace({ pathname: '/customer/packages', params: { tab: 'mine' } })
 
@@ -88,8 +93,12 @@ function Renewal({ s, onBack }: { s: PackageSubscriptionView; onBack: () => void
   const view = coverage.data && coverage.data.contractId === s.contractId ? coverage.data : undefined
   const packages = view ? perPanelPackagesOfKind(view, s.kind) : []
   const chosen = renewalPackage(packages, picked, s.packageName)
-  const renewable = view ? isRenewable(view, s.kind, s.subscriptionId) : false
-  const { panels, units, dropped } = renewalPanels(s)
+  const renewable = view ? isRenewable(view, s.kind, s.subscriptionId) && mayRenew(s) : false
+  const warranty = s.kind === WARRANTY_EXTENSION_KIND
+  // Gia hạn bảo hành: một tấm của kỳ đang gia hạn. Bảo vệ thiên tai: N tấm đủ điều kiện hiện tại do backend tính
+  const { panels } = renewalPanels(s)
+  const units = warranty ? 1 : view ? disasterOrder(view, 0).eligibleUnits : 0
+  const total = chosen ? chosen.price * units : null
   const busy = purchase.isPending
   const consentMissing = needsConsent(disclosure) && !consent
 
@@ -123,7 +132,8 @@ function Renewal({ s, onBack }: { s: PackageSubscriptionView; onBack: () => void
         setError(disclosureErrorText(code))
         return
       }
-      setError(packageErrorMessage(e))
+      // Không tự gửi lại thành đơn mua mới; đọc lại để nút gia hạn theo đúng backend
+      setError(renewalErrorMessage(e, s.kind))
       void coverage.refetch()
     }
   }
@@ -145,11 +155,15 @@ function Renewal({ s, onBack }: { s: PackageSubscriptionView; onBack: () => void
       <BackButton onPress={onBack} />
       <PageHeader title={`Gia hạn ${s.packageName}`} description={bundledKindLabel(s.kind)} />
       <Text style={[styles.body, { color: theme.text }]}>
-        Kỳ mới bảo vệ {units} tấm pin còn hoạt động của kỳ hiện tại, bắt đầu khi kỳ này hết
-        {s.endsAt ? ` (${formatMoment(s.endsAt)})` : ''}.
-        {dropped > 0 ? ' Tấm đã thay không được gia hạn theo kỳ này; mua gói riêng cho tấm thay mới.' : ''}
+        {warranty
+          ? `Gia hạn bảo hành mở rộng tiếp cho đúng tấm pin của kỳ này, bắt đầu đúng lúc kỳ này hết${s.endsAt ? ` (${formatMoment(s.endsAt)})` : ''}.`
+          : `Kỳ mới bảo vệ toàn bộ ${units} tấm pin đủ điều kiện hiện tại của hợp đồng (kể cả tấm thay mới), bắt đầu đúng lúc kỳ này hết${s.endsAt ? ` (${formatMoment(s.endsAt)})` : ''}, không có thời gian chờ mới.`}
       </Text>
-      {panels.length > 0 ? (
+      <Note>
+        Gia hạn chỉ được khi kỳ này còn hiệu lực. Nếu trả tiền sau ngày kết thúc, kỳ mới bắt đầu lúc trả tiền
+        {warranty ? '' : ' và có thời gian chờ như mua mới'}.
+      </Note>
+      {warranty && panels.length > 0 ? (
         <Panel>
           <SectionTitle>Tấm pin được gia hạn</SectionTitle>
           {panels.map((a) => (
@@ -175,7 +189,9 @@ function Renewal({ s, onBack }: { s: PackageSubscriptionView; onBack: () => void
             cho công trình.
           </Note>
         ) : packages.length === 0 ? (
-          <Note tone="warning">Smart Solar chưa bán gói bảo vệ thiên tai theo tấm pin nào để gia hạn.</Note>
+          <Note tone="warning">
+            Smart Solar chưa bán gói {bundledKindLabel(s.kind).toLowerCase()} theo tấm pin nào để gia hạn.
+          </Note>
         ) : (
           <View style={styles.stack}>
             <SectionTitle>Gói gia hạn</SectionTitle>
@@ -189,6 +205,13 @@ function Renewal({ s, onBack }: { s: PackageSubscriptionView; onBack: () => void
               onChange={setPicked}
               disabled={busy}
             />
+            {chosen && total !== null ? (
+              <Text style={[styles.body, { color: theme.text }]}>
+                {warranty
+                  ? `Kỳ mới ${formatDurationMonths(chosen.durationMonths)}, tạm tính ${formatMoney(total)}.`
+                  : `${units} tấm × ${unitPriceText(chosen.price, 'PER_PANEL')}, tạm tính ${formatMoney(total)}.`}
+              </Text>
+            ) : null}
             <ChoiceGroup
               label="Cách trả"
               value={method}

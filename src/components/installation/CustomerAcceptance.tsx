@@ -42,7 +42,7 @@ export function CustomerAcceptance({ project, reload }: { project: CustomerProje
   function askAccept() {
     Alert.alert(
       'Nghiệm thu công trình?',
-      'Bạn xác nhận công trình đã lắp đặt đúng và nhận bàn giao. Bảo hành thiết bị bắt đầu tính từ lúc này; khoản 70% đến hạn trong 72 giờ.',
+      'Bạn xác nhận công trình đã lắp đặt đúng và nhận bàn giao. Bảo hành thiết bị bắt đầu tính từ lúc này; sau đó bạn thanh toán khoản 70%.',
       [
         { text: 'Xem lại', style: 'cancel' },
         { text: 'Nghiệm thu', onPress: () => send('ACCEPT') },

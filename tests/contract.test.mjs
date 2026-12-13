@@ -2,10 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   LEGACY_PAYMENT_TIMING,
+  customerRows,
   detailLabel,
   detailRows,
   paymentTiming,
   pricingOf,
+  signatoryTitleText,
+  termsBlocks,
 } from '../src/lib/contract/content.ts'
 import { contractRowStatus, payableSequence, planStage, planStageText } from '../src/lib/contract/plan.ts'
 import {
@@ -13,11 +16,12 @@ import {
   reviewFinalized,
   reviewStepText,
   supplementBody,
-  SUPPLEMENT_PRESETS,
-  hasPreset,
-  missingPresets,
-  supplementDefault,
   supplementError,
+  supplementRows,
+  identityError,
+  identityValue,
+  normalizeIdentity,
+  withIdentity,
 } from '../src/lib/contract/review.ts'
 import {
   base64Bytes,
@@ -35,7 +39,14 @@ import {
   techSigningState,
   usesPaperFlow,
 } from '../src/lib/contract/signing.ts'
-import { durationText, faultsText, policyText, scheduleState, warrantyGroups } from '../src/lib/contract/warranty.ts'
+import {
+  durationText,
+  faultsText,
+  replacementRows,
+  scheduleState,
+  warrantyGroups,
+  warrantyRows,
+} from '../src/lib/contract/warranty.ts'
 
 const pkg = (over = {}) => ({
   state: 'AWAITING_CUSTOMER_SIGNATURE',
@@ -89,6 +100,17 @@ test('lỗi hoàn tất: mục khảo sát và dòng bảo hành còn thiếu, b
   assert.match(finalizeErrorText({ code: 'CONTRACT_INVALID_STATE' }), /Khách đã ký/)
   assert.equal(finalizeErrorText({ code: 'VALIDATION_FAILED' }), null)
   assert.equal(finalizeErrorText(null), null)
+  // Backend 17bde5f: thiếu / sai số định danh hoặc tài khoản thiếu họ tên, lỗi theo mục; không bao giờ in số định danh
+  const identity = finalizeErrorText({
+    code: 'CONTRACT_CUSTOMER_IDENTITY_VALIDATION_FAILED',
+    fieldErrors: { identityNumber: ['Identity number must contain exactly 12 digits.'] },
+  })
+  assert.match(identity, /Số định danh cá nhân\/CCCD gồm đúng 12 chữ số/)
+  assert.doesNotMatch(identity, /họ tên/)
+  assert.match(
+    finalizeErrorText({ code: 'CONTRACT_CUSTOMER_IDENTITY_VALIDATION_FAILED', details: { customerName: ['missing'] } }),
+    /chưa có họ tên/,
+  )
 })
 
 test('kế hoạch 30/70 (V4): khoản trả được theo giai đoạn backend, không suy từ trạng thái ký', () => {
@@ -116,7 +138,9 @@ test('thông tin bổ sung không ghi đè hợp đồng, giá hay bảo hành',
   const error = (key, value = 'x') => supplementError([{ key, value }], customer)
   assert.equal(error('identityDocument'), null)
   assert.equal(error('customerEmail'), null)
-  assert.match(error('customerName'), /đã có/)
+  // Họ tên lấy từ tài khoản, không ghi ở phần bổ sung
+  assert.match(error('customerName'), /Họ tên khách lấy từ tài khoản/)
+  assert.match(error('fullName'), /Họ tên khách lấy từ tài khoản/)
   assert.match(error('unit_Price'), /Không ghi/)
   assert.match(error('địa chỉ'), /không dấu/)
   assert.match(error('siteAccess', ' '), /Ghi nội dung/)
@@ -194,12 +218,12 @@ test('nội dung hợp đồng giữ mục lạ, chịu được bảng giá thi
   assert.deepEqual(
     detailRows({ customerName: 'A', la: 1, trong: null, propertySiteId: '3f2504e0-4f89-11d3-9a0c-0305e82c3301' }),
     [
-      { key: 'customerName', label: 'Tên khách hàng', text: 'A' },
+      { key: 'customerName', label: 'Họ và tên khách hàng', text: 'A' },
       { key: 'la', label: 'Thông tin bổ sung khác', text: '1' },
     ],
   )
   assert.equal(detailLabel('Representative_Name'), 'Người đại diện')
-  assert.equal(detailLabel('citizen-id'), 'Số CCCD')
+  assert.equal(detailLabel('citizen-id'), 'Số định danh cá nhân/CCCD')
   assert.equal(detailLabel('identityDocument'), 'Giấy tờ tùy thân')
   assert.deepEqual(pricingOf(null), { lines: [], servicePackages: [] })
 })
@@ -209,7 +233,9 @@ test('bảo hành: thiếu chính sách khác hợp đồng chưa ghi; gom theo 
   assert.equal(scheduleState({ state: 'INCOMPLETE', missingPolicyLines: ['Pin A'] }).tone, 'danger')
   assert.match(scheduleState({ state: 'INCOMPLETE', missingPolicyLines: ['Pin A'] }).text, /Pin A/)
   assert.equal(scheduleState({ state: 'NOT_RECORDED', missingPolicyLines: [] }).tone, 'neutral')
-  assert.equal(durationText({ durationMonths: 12, startRule: 'HANDOVER' }), '12 tháng, từ khi bàn giao')
+  assert.equal(durationText({ durationMonths: 12, startRule: 'HANDOVER' }), '12 tháng kể từ ngày bàn giao công trình')
+  assert.equal(durationText({ durationMonths: 2, startRule: null }), '02 tháng')
+  assert.equal(durationText({ durationMonths: null, startRule: 'HANDOVER' }), 'Chưa ghi thời hạn')
   const groups = warrantyGroups([
     { id: 1, category: 'INSTALLATION_WORKMANSHIP' },
     { id: 2, category: 'OTHER_KIND' },
@@ -225,9 +251,14 @@ test('bảo hành: thiếu chính sách khác hợp đồng chưa ghi; gom theo 
     ],
   )
   assert.equal(groups[0].label, 'Bảo hành của hãng')
-  assert.equal(policyText({ policyKey: 'BH-INV', policyVersion: 3 }), 'BH-INV v3')
-  assert.equal(policyText({ policyKey: null, policyVersion: null }), null)
-  assert.equal(faultsText([{ code: 'E01', name: 'Mất kết nối' }]), 'E01 Mất kết nối')
+  // Chỉ tên lỗi, không in mã lỗi nội bộ
+  assert.equal(
+    faultsText([
+      { code: 'E01', name: 'Mất kết nối' },
+      { code: 'E02', name: 'Quá nhiệt' },
+    ]),
+    'Mất kết nối; Quá nhiệt',
+  )
   assert.equal(faultsText([]), null)
 })
 
@@ -283,30 +314,131 @@ test('danh sách hợp đồng của khách: chờ bạn ký, chờ đặt cọc
   assert.equal(contractRowStatus({ status: 'PAID', paymentPlan: null }).todo, false)
 })
 
-test('bổ sung hợp đồng: không còn gợi ý lối vào công trình, người đại diện điền sẵn họ tên khách', () => {
-  assert.deepEqual([...SUPPLEMENT_PRESETS], ['identityDocumentNumber', 'representativeName'])
-  assert.equal(supplementDefault('representativeName', { customerName: '  Nguyễn Văn A ' }), 'Nguyễn Văn A')
-  assert.equal(supplementDefault('representativeName', { customerName: null }), '')
-  assert.equal(supplementDefault('representativeName', null), '')
-  assert.equal(supplementDefault('identityDocumentNumber', { customerName: 'Nguyễn Văn A' }), '')
+test('bổ sung hợp đồng: một ô Số định danh cá nhân/CCCD, khoá cũ đọc như identityNumber, không có họ tên', () => {
+  // Khoá cũ cùng nghĩa thành đúng một dòng identityNumber ở đầu; khoá họ tên bị bỏ (họ tên lấy từ tài khoản)
+  assert.deepEqual(
+    supplementRows({ siteAccess: 'Cổng sau', identityDocumentNumber: '012345678901', customerName: 'X' }),
+    [
+      { key: 'identityNumber', value: '012345678901' },
+      { key: 'siteAccess', value: 'Cổng sau' },
+    ],
+  )
+  // Khoá chuẩn thắng khoá cũ
+  assert.deepEqual(supplementRows({ citizenId: '111111111111', identityNumber: '222222222222' }), [
+    { key: 'identityNumber', value: '222222222222' },
+  ])
+  assert.deepEqual(supplementRows(null), [])
+  const rows = withIdentity([{ key: 'siteAccess', value: 'x' }], '0123 4567 8901')
+  assert.equal(identityValue(rows), '0123 4567 8901')
+  assert.deepEqual(withIdentity(rows, ''), [{ key: 'siteAccess', value: 'x' }])
+  // Đúng 12 chữ số, bỏ khoảng trắng, giữ số 0 đầu, gửi dạng chuỗi
+  assert.equal(normalizeIdentity('0123 4567 8901'), '012345678901')
+  assert.equal(normalizeIdentity('12345678901'), null)
+  assert.equal(normalizeIdentity('1234567890123'), null)
+  assert.equal(normalizeIdentity('12345678901a'), null)
+  assert.equal(identityError('', false), null)
+  assert.match(identityError('', true), /Nhập Số định danh cá nhân\/CCCD/)
+  assert.match(identityError('123'), /đúng 12 chữ số/)
+  assert.equal(identityError('012345678901'), null)
+  assert.deepEqual(supplementBody(rows), { identityNumber: '012345678901', siteAccess: 'x' })
+  assert.deepEqual(
+    supplementBody([
+      { key: 'identityNumber', value: '' },
+      { key: 'fullName', value: 'X' },
+    ]),
+    null,
+  )
+  assert.match(supplementError(withIdentity([], '123'), {}), /đúng 12 chữ số/)
+  assert.match(supplementError([...rows, { key: 'citizenId', value: '1' }], {}), /một lần/)
 })
 
-test('bổ sung hợp đồng: đã có số giấy tờ / người đại diện dưới khoá cùng nghĩa thì không gợi ý thêm ô nữa', () => {
-  assert.deepEqual(missingPresets([]), ['identityDocumentNumber', 'representativeName'])
-  // Ảnh lỗi: đã nhập số giấy tờ (khoá cũ) và người đại diện mà vẫn còn nút "Số giấy tờ tùy thân"
-  for (const key of [
-    'identityDocumentNumber',
-    'identityNumber',
-    'IdentityDocumentNumber',
-    'identity_document_number',
-    'identityDocument',
-    'citizenId',
+test('bản xem trước hợp đồng: một dòng số định danh, chức danh tiếng Việt, điều khoản theo đoạn', () => {
+  assert.deepEqual(customerRows({ customerName: 'Nguyễn Văn A' }, { idNumber: ' 012345678901 ', siteAccess: 'x' }), [
+    { key: 'customerName', label: 'Họ và tên khách hàng', text: 'Nguyễn Văn A' },
+    { key: 'identityNumber', label: 'Số định danh cá nhân/CCCD', text: '012345678901' },
   ])
-    assert.deepEqual(missingPresets([{ key }, { key: 'representativeName' }]), [], key)
-  assert.deepEqual(missingPresets([{ key: 'representative' }]), ['identityDocumentNumber'])
-  assert.equal(hasPreset([{ key: 'identityNumber' }], 'identityDocumentNumber'), true)
-  assert.equal(hasPreset([{ key: 'identityIssuedBy' }], 'identityDocumentNumber'), false)
-  assert.equal(hasPreset([{ key: 'representativeTitle' }], 'representativeName'), false)
+  assert.deepEqual(customerRows({ customerName: 'A' }, null), [
+    { key: 'customerName', label: 'Họ và tên khách hàng', text: 'A' },
+  ])
+  assert.equal(signatoryTitleText('Technical Manager'), 'Quản lý kỹ thuật')
+  assert.equal(signatoryTitleText(' general  director '), 'Tổng giám đốc')
+  assert.equal(signatoryTitleText(''), 'Đại diện SmartSolar')
+  assert.equal(signatoryTitleText('Trưởng phòng'), 'Trưởng phòng')
+  assert.deepEqual(termsBlocks('CĂN CỨ PHÁP LÝ\r\nBộ luật Dân sự 2015.\n\n1. ĐIỀU KHOẢN'), [
+    { heading: true, text: 'CĂN CỨ PHÁP LÝ' },
+    { heading: false, text: 'Bộ luật Dân sự 2015.' },
+    { heading: true, text: '1. ĐIỀU KHOẢN' },
+  ])
+})
+
+test('bảo hành và đổi mới miễn phí: hai mục riêng, đúng chữ PDF, không tự ghi thời hạn', () => {
+  const base = {
+    category: 'MANUFACTURER',
+    durationMonths: 120,
+    startRule: 'INSTALLATION_ACCEPTANCE',
+    coveredFaults: [{ code: 'F1', name: 'Hỏng mạch' }],
+    remedyScope: ['REPAIR', 'REPLACEMENT'],
+    conditions: 'Còn tem',
+    requiredEvidence: 'Ảnh lỗi',
+    excludedFaults: [{ code: 'X1', name: 'Va đập' }],
+    exclusions: 'Thiên tai',
+    policyKey: 'BH-TEST',
+    policyVersion: 3,
+  }
+  const warranty = warrantyRows(base)
+  assert.deepEqual(
+    warranty.map((r) => r.label),
+    ['Thời hạn bảo hành', 'Thời điểm bắt đầu', 'Hạng mục bảo hành', 'Điều kiện bảo hành', 'Trường hợp loại trừ'],
+  )
+  assert.equal(warranty[0].value, '120 tháng')
+  assert.equal(warranty[1].value, 'Kể từ ngày nghiệm thu công trình')
+  assert.equal(warranty[2].value, 'Hỏng mạch. Phương thức khắc phục: Sửa chữa, Thay thế.')
+  assert.equal(warranty[3].value, 'Còn tem. Hồ sơ cần có: Ảnh lỗi.')
+  assert.equal(warranty[4].value, 'Va đập. Thiên tai.')
+  // Không in mã lỗi, mã / phiên bản chính sách
+  assert.doesNotMatch(JSON.stringify(warranty), /F1|X1|BH-TEST/)
+
+  const independent = replacementRows({
+    ...base,
+    replacementTermsModel: 'INDEPENDENT',
+    replacementDurationMonths: 2,
+    replacementEligibleFaults: [{ code: 'F1', name: 'Hỏng mạch' }],
+    replacementConditions: null,
+    replacementExclusions: 'Tự ý tháo',
+  })
+  assert.deepEqual(independent, [
+    { label: 'Thời hạn đổi mới', value: '02 tháng kể từ ngày nghiệm thu công trình' },
+    { label: 'Hạng mục đổi mới', value: 'Hỏng mạch' },
+    {
+      label: 'Điều kiện đổi mới',
+      value: 'Lỗi do nhà sản xuất được xác nhận, có đủ bằng chứng và được SmartSolar phê duyệt.',
+    },
+    { label: 'Trường hợp loại trừ', value: 'Tự ý tháo' },
+  ])
+  assert.deepEqual(
+    replacementRows({ ...base, replacementTermsModel: 'INDEPENDENT', replacementDurationMonths: null }),
+    [{ label: 'Đổi mới miễn phí', value: 'Không áp dụng' }],
+  )
+  // Mô hình cũ: không bao giờ tự ghi thời hạn đổi mới
+  const legacy = replacementRows({
+    ...base,
+    replacementTermsModel: 'LEGACY_REMEDY_SCOPE',
+    replacementDurationMonths: null,
+  })
+  assert.equal(legacy.length, 1)
+  assert.match(legacy[0].value, /Không có thời hạn đổi mới riêng/)
+  assert.doesNotMatch(legacy[0].value, /tháng/)
+  assert.match(replacementRows({ ...base, remedyScope: ['REPAIR'] })[0].value, /^Không áp dụng/)
+  // Bảo hành thi công không có mục đổi mới
+  assert.deepEqual(
+    replacementRows({
+      ...base,
+      category: 'INSTALLATION_WORKMANSHIP',
+      replacementTermsModel: 'INDEPENDENT',
+      replacementDurationMonths: 2,
+    }),
+    [],
+  )
 })
 
 test('điều khoản thanh toán: dùng dueText của backend, nội dung khoá trước thì dẫn về điều khoản đã ký', () => {

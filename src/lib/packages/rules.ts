@@ -12,14 +12,15 @@ import type {
 // Gói theo tấm pin mua riêng của khách (luồng 4). Port từ features/after-sales/panelCoverageRules.ts, afterSalesDisplay.ts và
 // common/afterSales.ts của web, giữ nguyên hành vi. Số tấm còn mua được, gia hạn được hay không là số backend trả (panel-coverage);
 // máy chỉ cộng số tấm khách chọn. Gói chỉ có hiệu lực khi backend báo lần thanh toán PAID, không bao giờ tự coi là đã kích hoạt.
-// Ứng dụng bán hai loại: bảo vệ thiên tai (nhiều tấm, gia hạn được) và gia hạn bảo hành (đúng một tấm có serial mỗi đơn, không gia
-// hạn được vì backend từ chối `warrantyExtensionPackageId` cùng `renewsSubscriptionId`). Gói bảo trì đã mua trước đây chỉ để xem.
+// Ứng dụng bán hai loại (backend 97b8329): bảo vệ thiên tai luôn bảo vệ mọi tấm đủ điều kiện của hợp đồng (không chọn tấm, không
+// nhập số lượng; backend tính bộ tấm và số tiền) và gia hạn bảo hành (đúng một tấm có serial mỗi đơn). Cả hai gia hạn kỳ được theo
+// `renewableSubscriptionIds`. Gói bảo trì đã mua trước đây chỉ để xem.
 // Không import giá trị qua "@/" để chạy được bằng node --test
 
 export const DISASTER_KIND = 'DISASTER_PROTECTION'
 /** Gói bảo trì định kỳ: đã ngừng bán, không còn lượt hay đặt lịch; kỳ đã mua chỉ để xem */
 export const MAINTENANCE_KIND = 'MAINTENANCE'
-/** Gia hạn bảo hành theo tấm pin: mỗi đơn đúng một tấm có serial còn bảo hành nhà sản xuất; không gia hạn kỳ */
+/** Gia hạn bảo hành theo tấm pin: mỗi đơn đúng một tấm có serial còn bảo hành nhà sản xuất; gia hạn kỳ giữ đúng tấm đó */
 export const WARRANTY_EXTENSION_KIND = 'WARRANTY_EXTENSION'
 
 /** Hai loại gói khách mua được trên ứng dụng, theo thứ tự hiện */
@@ -35,8 +36,8 @@ export const sellableKind = (param: string | string[] | null | undefined): Sella
   return isSellableKind(value) ? value : DISASTER_KIND
 }
 
-/** Chỉ gói bảo vệ thiên tai gia hạn được kỳ; gia hạn bảo hành không có đường gia hạn ở backend */
-export const canRenewKind = (kind: string) => kind === DISASTER_KIND
+/** Hai loại khách mua được đều gia hạn kỳ được (gia hạn bảo hành từ backend 96e3608); gói bảo trì cũ thì không */
+export const canRenewKind = (kind: string) => isSellableKind(kind)
 
 export type PaymentMethod = 'ONLINE' | 'CASH'
 
@@ -103,52 +104,6 @@ export const targetAssets = (selection: PanelSelection) =>
     .filter(([, units]) => units > 0)
     .map(([assetId, units]) => ({ assetId, units }))
 
-/** Ô số tấm của một lô: rỗng là 0; chữ không phải số nguyên thì NaN để báo lỗi dòng */
-export function parseUnits(text: string) {
-  const value = text.trim()
-  if (!value) return 0
-  return /^\d+$/.test(value) ? Number(value) : Number.NaN
-}
-
-export type SelectionErrors = { rows: Record<string, string>; total: string | null }
-
-/**
- * Lỗi của lựa chọn tấm pin theo giới hạn backend trả: mỗi dòng là số nguyên từ 1 tới số tấm còn mua được của dòng; tài sản phải
- * là tấm pin đang hoạt động của công trình; tổng ít nhất 1 tấm và không quá số còn mua được của loại gói
- */
-export function selectionErrors(
-  view: Pick<PanelEligibilityView, 'panels' | 'kinds'>,
-  kind: string,
-  selection: PanelSelection,
-): SelectionErrors {
-  const rows: Record<string, string> = {}
-  for (const [assetId, units] of Object.entries(selection)) {
-    if (units === 0) continue
-    const panel = view.panels.find((p) => p.assetId === assetId)
-    if (!panel) {
-      rows[assetId] = 'Tấm pin này không còn trong danh sách của công trình.'
-      continue
-    }
-    const available = panelAvailable(panel, kind)
-    if (!Number.isInteger(units) || units < 1) rows[assetId] = 'Số tấm là số nguyên từ 1 trở lên.'
-    else if (available === 0) rows[assetId] = 'Tấm pin này không còn mua thêm được gói loại này.'
-    else if (units > available) rows[assetId] = `Chỉ còn mua được tối đa ${available} tấm.`
-  }
-  const total = selectionUnits(selection)
-  const capacity = kindCapacity(view, kind)?.availableUnits ?? 0
-  return {
-    rows,
-    total:
-      total < 1
-        ? 'Chọn ít nhất một tấm pin.'
-        : total > capacity
-          ? `Công trình chỉ còn mua được ${capacity} tấm cho loại gói này.`
-          : null,
-  }
-}
-
-export const hasSelectionErrors = (e: SelectionErrors) => Object.keys(e.rows).length > 0 || e.total !== null
-
 // ---------- Gia hạn bảo hành: đúng một tấm ----------
 
 /**
@@ -180,12 +135,16 @@ export const singlePanelSelection = (assetId: string | null | undefined): PanelS
 // ---------- Body gửi đi ----------
 
 /**
- * Mã gói của đơn bảo vệ thiên tai (và mọi body cũ dùng chung hàm này). Gói bảo trì định kỳ đã ngừng bán (backend bỏ
- * `maintenancePackageId`); gia hạn bảo hành có body riêng (`warrantyExtensionPurchaseBody`)
+ * Mã gói của đơn theo loại: bảo vệ thiên tai gửi `disasterPackageId`, gia hạn bảo hành gửi `warrantyExtensionPackageId` (không kèm
+ * `disasterPackageId`). Gói bảo trì định kỳ đã ngừng bán (backend bỏ `maintenancePackageId`)
  */
-const packageIds = (kind: string, packageId: string) => ({
-  disasterPackageId: kind === DISASTER_KIND ? packageId : null,
-})
+const packageIds = (
+  kind: string,
+  packageId: string,
+): Pick<PackagePurchaseRequest, 'disasterPackageId' | 'warrantyExtensionPackageId'> =>
+  kind === WARRANTY_EXTENSION_KIND
+    ? { warrantyExtensionPackageId: packageId }
+    : { disasterPackageId: kind === DISASTER_KIND ? packageId : null }
 
 /**
  * Body mua gia hạn bảo hành cho đúng một tấm: không kèm hợp đồng, không gói khác, không gia hạn kỳ; `quantity` 1 và một dòng
@@ -208,6 +167,12 @@ export function warrantyExtensionPurchaseBody(input: {
   }
 }
 
+/** Body kỹ thuật viên đặt bảo vệ thiên tai hộ khách: mọi tấm đủ điều kiện, không `targetAssets` / `quantity` */
+export const technicianDisasterOrderBody = (input: {
+  packageId: string
+  paymentMethod: PaymentMethod
+}): TechnicianPackageOrderRequest => ({ disasterPackageId: input.packageId, paymentMethod: input.paymentMethod })
+
 /**
  * Body kỹ thuật viên đặt gia hạn bảo hành hộ khách: đúng một tấm, giá do backend tính, không có trường đồng ý công bố (khách phải
  * tự xác nhận). Trả null khi chưa chọn tấm
@@ -227,23 +192,19 @@ export function technicianWarrantyOrderBody(input: {
 }
 
 /**
- * Body mua gói PER_PANEL cho các tấm đã chọn: `includeContract` luôn false (không gộp với hợp đồng), `quantity` = tổng `units`,
- * mỗi dòng tấm pin một lần
+ * Body mua bảo vệ thiên tai theo tấm pin (backend 1f6e019): luôn bảo vệ mọi tấm đủ điều kiện của hợp đồng nên không gửi
+ * `targetAssets` hay `quantity` (backend tự tính bộ tấm và số tiền); không gộp với hợp đồng
  */
-export function panelPurchaseBody(input: {
+export function disasterPurchaseBody(input: {
   contractId: string
-  kind: string
   packageId: string
-  selection: PanelSelection
   paymentMethod: PaymentMethod
 }): PackagePurchaseRequest {
   return {
     contractId: input.contractId,
-    ...packageIds(input.kind, input.packageId),
+    disasterPackageId: input.packageId,
     includeContract: false,
     paymentMethod: input.paymentMethod,
-    quantity: selectionUnits(input.selection),
-    targetAssets: targetAssets(input.selection),
   }
 }
 
@@ -265,7 +226,11 @@ export function legacyPurchaseBody(input: {
   }
 }
 
-/** Body gia hạn một kỳ PANEL: backend lấy các tấm của kỳ đó (không gửi `targetAssets`), kỳ mới bắt đầu khi kỳ cũ hết */
+/**
+ * Body gia hạn một kỳ PANEL (giữ `renewsSubscriptionId`, không bao giờ bỏ để mua mới): không gửi `targetAssets` / `quantity`.
+ * Bảo vệ thiên tai: kỳ mới bảo vệ toàn bộ bộ tấm đủ điều kiện hiện tại. Gia hạn bảo hành: đúng tấm của kỳ đang gia hạn. Kỳ mới bắt
+ * đầu đúng lúc kỳ cũ hết
+ */
 export function renewalBody(input: {
   contractId: string
   kind: string
@@ -285,6 +250,16 @@ export function renewalBody(input: {
 // ---------- Mua được không ----------
 
 export type PurchaseBlock = 'not-paid' | 'not-handed-over' | 'cancelled' | 'no-panels' | 'kind-blocked' | 'sold-out'
+
+/**
+ * Bảo vệ thiên tai cho cả hợp đồng: số tấm N backend tính (`activePanelUnits`) và số còn mua được (`availableUnits`, bằng N khi
+ * chưa tấm nào có kỳ khác, không thì 0). Số tiền tạm tính = đơn giá × N; số phải trả là số trên đơn backend tạo
+ */
+export function disasterOrder(view: Pick<PanelEligibilityView, 'kinds'>, unitPrice: number) {
+  const capacity = kindCapacity(view, DISASTER_KIND)
+  const units = capacity?.availableUnits ?? 0
+  return { units, eligibleUnits: capacity?.activePanelUnits ?? 0, total: unitPrice * units }
+}
 
 /**
  * Vì sao chưa mua được gói loại này cho công trình, theo đúng cờ backend trả: hợp đồng chưa trả đủ, chưa bàn giao, công trình đã

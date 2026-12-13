@@ -1,7 +1,7 @@
 import type { CustomerAcceptanceRequest, CustomerProject } from '@/lib/api/types'
 
 // Nghiệm thu công trình của khách (backend: InstallationCustomerAcceptance). Chỉ lượt đang chờ (PENDING_CUSTOMER_ACCEPTANCE) mới nghiệm
-// thu được; đồng ý thì bàn giao, bảo hành bắt đầu tính và khoản 70% đến hạn trong 72 giờ. Không đồng ý thì ghi việc cần sửa.
+// thu được; đồng ý thì bàn giao, bảo hành bắt đầu tính và khoản 70% đến hạn (hạn đọc `dueAt` backend trả). Không đồng ý thì ghi việc cần sửa.
 // Chỉ import kiểu để chạy được bằng node --test
 
 export const REWORK_REASON_MAX = 2000

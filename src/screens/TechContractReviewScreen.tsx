@@ -2,12 +2,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Alert, StyleSheet, Text, View } from 'react-native'
 import { ContractContent } from '@/components/contract/ContractContent'
-import { FormField, Note, Suggestions, TextBox } from '@/components/form'
+import { FormField, Note, TextBox } from '@/components/form'
 import { Callout } from '@/components/quotation/QuotationContent'
 import {
   BackButton,
   Button,
   IconButton,
+  KeyValue,
   PageHeader,
   Panel,
   QueryState,
@@ -26,16 +27,18 @@ import {
   finalizeErrorText,
   reviewStatus,
   reviewStepText,
-  SUPPLEMENT_MAX,
+  FULL_NAME_LABEL,
+  IDENTITY_LABEL,
   SUPPLEMENT_VALUE_MAX,
-  hasPreset,
-  missingPresets,
-  type SupplementPreset,
+  customerFullName,
+  identityError,
+  identityValue,
+  otherRows,
   supplementBody,
   supplementChanged,
-  supplementDefault,
   supplementError,
   supplementRows,
+  withIdentity,
   type SupplementRow,
 } from '@/lib/contract/review'
 import { techBlockerText, techSigningState } from '@/lib/contract/signing'
@@ -118,6 +121,8 @@ function Review({
   )
   const rows = draft ?? supplementRows(view.supplement)
   const changed = supplementChanged(rows, view)
+  // Hợp đồng 30/70: backend bắt buộc số định danh 12 chữ số trước khi gửi cho khách
+  const identityMissing = view.paymentPlan !== null ? identityError(identityValue(rows), true) : null
   const busy = save.isPending || submit.isPending
   const state = reviewStatus(view.review.status)
   const step = reviewStepText(view.review)
@@ -251,10 +256,14 @@ function Review({
             label="Gửi cho khách"
             icon="checkmark-done-outline"
             loading={submit.isPending}
-            disabled={busy || changed}
+            disabled={busy || changed || identityMissing !== null}
             onPress={askSubmit}
           />
-          {changed ? <Note>Lưu thông tin bổ sung trước khi hoàn tất.</Note> : null}
+          {changed ? (
+            <Note>Lưu thông tin bổ sung trước khi hoàn tất.</Note>
+          ) : identityMissing ? (
+            <Note tone="warning">{identityMissing}</Note>
+          ) : null}
         </View>
       ) : null}
 
@@ -263,7 +272,8 @@ function Review({
   )
 }
 
-// Chỉ thêm các mục gợi ý; mục khác đã có từ trước vẫn sửa / bỏ được. Bản PDF in nguyên tên mục
+// Họ tên khách lấy từ tài khoản (chỉ đọc). Ô nhập tay duy nhất là Số định danh cá nhân/CCCD (12 chữ số). Mục khác đã có từ trước vẫn
+// sửa / bỏ được; không thêm mục mới (backend chỉ cần số định danh). Bản PDF in nguyên tên mục
 
 function SupplementEditor({
   rows,
@@ -276,14 +286,32 @@ function SupplementEditor({
   disabled: boolean
   onChange: (rows: SupplementRow[]) => void
 }) {
-  const left = missingPresets(rows)
-  const add = (key: SupplementPreset | undefined) => {
-    if (!key || hasPreset(rows, key)) return
-    onChange([...rows, { key, value: supplementDefault(key, customer) }])
-  }
+  const theme = useAppTheme()
+  const name = customerFullName(customer)
+  const identity = identityValue(rows)
+  const identityProblem = identityError(identity)
+  const others = otherRows(rows)
   return (
     <View style={styles.stack}>
-      {rows.map((row, i) => (
+      <KeyValue label={FULL_NAME_LABEL} value={name || 'Chưa có trong tài khoản của khách'} />
+      {!name ? (
+        <Note tone="warning">
+          Khách cần cập nhật họ tên trong tài khoản; hợp đồng lấy họ tên từ tài khoản của khách.
+        </Note>
+      ) : null}
+      <FormField label={IDENTITY_LABEL} required error={identityProblem ?? undefined}>
+        <TextBox
+          label={IDENTITY_LABEL}
+          value={identity}
+          editable={!disabled}
+          keyboardType="number-pad"
+          placeholder="12 chữ số"
+          maxLength={15}
+          invalid={Boolean(identityProblem)}
+          onChangeText={(value) => onChange(withIdentity(rows, value))}
+        />
+      </FormField>
+      {others.map((row) => (
         <View key={row.key} style={styles.row}>
           <View style={styles.flex}>
             <FormField label={detailLabel(row.key)} required>
@@ -293,7 +321,7 @@ function SupplementEditor({
                 editable={!disabled}
                 multiline
                 maxLength={SUPPLEMENT_VALUE_MAX}
-                onChangeText={(value) => onChange(rows.map((r, j) => (j === i ? { ...r, value } : r)))}
+                onChangeText={(value) => onChange(rows.map((r) => (r.key === row.key ? { ...r, value } : r)))}
               />
             </FormField>
           </View>
@@ -301,17 +329,14 @@ function SupplementEditor({
             label={`Bỏ mục ${detailLabel(row.key)}`}
             icon="trash-outline"
             disabled={disabled}
-            onPress={() => onChange(rows.filter((_, j) => j !== i))}
+            onPress={() => onChange(rows.filter((r) => r.key !== row.key))}
           />
         </View>
       ))}
-      {rows.length < SUPPLEMENT_MAX && left.length > 0 ? (
-        <Suggestions
-          options={left.map(detailLabel)}
-          value=""
-          disabled={disabled}
-          onPick={(label) => add(left.find((key) => detailLabel(key) === label))}
-        />
+      {others.length > 0 ? (
+        <Text style={[styles.meta, { color: theme.textMuted }]}>
+          Các mục trên đã ghi từ trước; sửa hoặc bỏ nếu không cần.
+        </Text>
       ) : null}
     </View>
   )

@@ -2,8 +2,8 @@ import type { ContractPaymentPlanView } from '@/lib/api/types'
 import type { Tone } from '@/lib/status'
 import { contractStatus } from './signing.ts'
 
-// Giai đoạn của kế hoạch 30/70 (Business V4): ký trước, đặt cọc 30% sau khi hai bên đã ký, lắp đặt khi đã đặt cọc, 70% đến hạn
-// trong 72 giờ sau khi khách nghiệm thu. Chỉ đọc `stage` backend trả: hợp đồng đã ký chưa có nghĩa là đã đặt cọc. Không import
+// Giai đoạn của kế hoạch 30/70 (Business V4): ký trước, đặt cọc 30% sau khi hai bên đã ký, lắp đặt khi đã đặt cọc, 70% thanh toán
+// sau khi khách nghiệm thu (hạn thực tế đọc `dueAt` backend trả). Chỉ đọc `stage` backend trả: hợp đồng đã ký chưa có nghĩa là đã đặt cọc. Không import
 // giá trị qua "@/" để chạy được bằng node --test
 
 const STAGES: Record<string, { label: string; tone: Tone }> = {

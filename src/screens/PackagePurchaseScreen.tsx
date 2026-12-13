@@ -1,8 +1,7 @@
-import Ionicons from '@expo/vector-icons/Ionicons'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { ChoiceList, Note, TextBox } from '@/components/form'
+import { StyleSheet, Text, View } from 'react-native'
+import { ChoiceList, Note } from '@/components/form'
 import { OffSiteDisclosurePanel } from '@/components/payment/OffSiteDisclosurePanel'
 import {
   BackButton,
@@ -29,7 +28,7 @@ import {
   disclosureFromError,
   excludedPanelText,
   needsConsent,
-  offSiteSelected,
+  offSiteName,
   offSiteStatusLabel,
 } from '@/lib/packages/disclosure'
 import {
@@ -41,35 +40,28 @@ import {
   isAmbiguousFailure,
   packageErrorMessage,
   panelLabel,
-  panelStatusText,
   purchaseBlockText,
   unitPriceText,
 } from '@/lib/packages/display'
 import {
   PURCHASE_METHODS,
   WARRANTY_EXTENSION_KIND,
-  hasSelectionErrors,
+  disasterOrder,
+  disasterPurchaseBody,
   isPerPanelPackage,
   kindCapacity,
   legacyPurchaseBody,
-  panelAvailable,
-  panelHeld,
-  panelPurchaseBody,
-  parseUnits,
   purchaseBlock,
   purchaseContracts,
-  selectionErrors,
-  selectionUnits,
   sellableKind,
-  targetAssets,
-  type PanelSelection,
   type PaymentMethod,
 } from '@/lib/packages/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Mua một gói theo tấm pin. Gia hạn bảo hành (đúng một tấm) có luồng riêng WarrantyExtensionPurchase. Bảo vệ thiên tai: chọn hợp đồng (công trình), chọn tấm pin cần bảo vệ (gói theo tấm pin), xem lại đơn, chọn PayOS
-// hoặc tiền mặt. Như PanelPurchaseDialog.tsx / PurchaseDialog.tsx của web. Số tấm còn mua được, lý do chưa mua được là số backend
-// trả; số phải trả là số trên lần thanh toán backend tạo. Đặt mua chỉ tạo đơn chờ trả, gói chưa có hiệu lực
+// Mua một gói theo tấm pin. Gia hạn bảo hành (đúng một tấm) có luồng riêng WarrantyExtensionPurchase. Bảo vệ thiên tai (backend
+// 1f6e019): chọn hợp đồng (công trình), xem bộ tấm pin đủ điều kiện mà backend tính (chỉ đọc: không chọn tấm, không nhập số
+// lượng), số tấm, đơn giá, tạm tính; chọn PayOS hoặc tiền mặt. Lý do chưa mua được là của backend; số phải trả là số trên lần
+// thanh toán backend tạo. Đặt mua chỉ tạo đơn chờ trả, gói chưa có hiệu lực
 
 type Step = 'select' | 'review'
 
@@ -126,14 +118,11 @@ function Purchase({
   const contracts = useMyContracts()
   const purchase = usePurchasePackage()
   const [picked, setPicked] = useState('')
-  const [selection, setSelection] = useState<PanelSelection>({})
-  const [lotText, setLotText] = useState<Record<string, string>>({})
   const [step, setStep] = useState<Step>('select')
   const [method, setMethod] = useState<PaymentMethod>('ONLINE')
-  const [checked, setChecked] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ambiguous, setAmbiguous] = useState(false)
-  /** Bản công bố tấm đang ở ngoài công trình của đúng lựa chọn này; đổi lựa chọn thì bỏ */
+  /** Bản công bố tấm đang ở ngoài công trình của bộ tấm hiện tại; đổi hợp đồng thì bỏ */
   const [disclosure, setDisclosure] = useState<PackageDisclosureView | null>(null)
   const [consent, setConsent] = useState(false)
   const [disclosing, setDisclosing] = useState(false)
@@ -145,11 +134,10 @@ function Purchase({
   const view = coverage.data && coverage.data.contractId === contractId ? coverage.data : undefined
   const kind = pkg.kind
   const block = view ? purchaseBlock(view, kind) : null
-  const errors = view ? selectionErrors(view, kind, selection) : { rows: {}, total: null }
-  const units = selectionUnits(selection)
   const capacity = view ? kindCapacity(view, kind) : null
+  const order = view ? disasterOrder(view, pkg.price) : { units: 0, eligibleUnits: 0, total: 0 }
   const busy = purchase.isPending || disclosing
-  const ready = perPanel ? Boolean(view) && !block : Boolean(contract)
+  const ready = perPanel ? Boolean(view) && !block && order.units > 0 : Boolean(contract)
   const consentMissing = perPanel && needsConsent(disclosure) && !consent
 
   function dropDisclosure() {
@@ -157,44 +145,26 @@ function Purchase({
     setConsent(false)
   }
 
-  function resetSelection() {
-    setSelection({})
-    setLotText({})
-    setChecked(false)
-    dropDisclosure()
-  }
-
   function pickContract(next: string) {
     if (busy) return
     setPicked(next)
-    resetSelection()
+    dropDisclosure()
     setError(null)
     setAmbiguous(false)
   }
 
-  function setUnits(assetId: string, next: number) {
-    setSelection((s) => ({ ...s, [assetId]: next }))
-    dropDisclosure()
-  }
-
-  /** Đọc bản công bố của lựa chọn hiện tại; khách luôn phải tích lại ô đồng ý */
-  async function loadDisclosure() {
+  /** Đọc bản công bố của cả bộ tấm; khách luôn phải tích lại ô đồng ý */
+  async function loadDisclosure(assetIds: string[]) {
     setDisclosing(true)
     try {
-      const fresh = await packageService.disclosure(
-        contractId,
-        targetAssets(selection).map((t) => t.assetId),
-      )
+      const fresh = await packageService.disclosure(contractId, assetIds)
       setDisclosure(fresh)
       setConsent(false)
       return true
     } catch (e) {
       setError(packageErrorMessage(e))
       const code = e instanceof ApiError ? e.code : null
-      if (code && RESELECT_CODES.has(code)) {
-        resetSelection()
-        void coverage.refetch()
-      }
+      if (code && RESELECT_CODES.has(code)) void coverage.refetch()
       return false
     } finally {
       setDisclosing(false)
@@ -209,10 +179,9 @@ function Purchase({
       return
     }
     if (perPanel) {
-      setChecked(true)
-      if (!view || block || hasSelectionErrors(errors)) return
+      if (!view || block || order.units < 1) return
       dropDisclosure()
-      if (offSiteSelected(view.panels, selection).length > 0 && !(await loadDisclosure())) return
+      if (view.panels.some((p) => p.offSite) && !(await loadDisclosure(view.panels.map((p) => p.assetId)))) return
     }
     setStep('review')
   }
@@ -223,7 +192,7 @@ function Purchase({
     setAmbiguous(false)
     const body = perPanel
       ? {
-          ...panelPurchaseBody({ contractId, kind, packageId: pkg.packageId, selection, paymentMethod: method }),
+          ...disasterPurchaseBody({ contractId, packageId: pkg.packageId, paymentMethod: method }),
           ...disclosureFields(disclosure, consent),
         }
       : legacyPurchaseBody({ contractId, kind, packageId: pkg.packageId, paymentMethod: method })
@@ -247,12 +216,13 @@ function Purchase({
         if (fresh) {
           setDisclosure(fresh)
           setConsent(false)
-        } else void loadDisclosure()
+        } else if (view) void loadDisclosure(view.panels.map((p) => p.assetId))
         return
       }
       setError(packageErrorMessage(e))
       if (code && RESELECT_CODES.has(code)) {
-        resetSelection()
+        // Bộ tấm đổi giữa chừng: quay lại, đọc lại số tấm và tiền; không tự gửi lại
+        dropDisclosure()
         setStep('select')
         void coverage.refetch()
       }
@@ -280,7 +250,7 @@ function Purchase({
         footer={
           <View style={styles.footerRow}>
             <View style={styles.flex}>
-              <Button label="Sửa lựa chọn" variant="secondary" disabled={busy} onPress={() => setStep('select')} />
+              <Button label="Quay lại" variant="secondary" disabled={busy} onPress={() => setStep('select')} />
             </View>
             <View style={styles.flex}>
               <Button
@@ -294,16 +264,16 @@ function Purchase({
           </View>
         }
       >
-        <BackButton onPress={() => !busy && setStep('select')} label="Sửa lựa chọn" />
+        <BackButton onPress={() => !busy && setStep('select')} label="Quay lại" />
         <PageHeader title="Xem lại đơn" description={pkg.name} />
         <Panel>
           <KeyValue label="Gói" value={pkg.name} />
           <KeyValue label="Hợp đồng" value={contract ? contractOptionLabel(contract) : '—'} />
           {perPanel ? (
             <>
-              <KeyValue label="Số tấm bảo vệ" value={`${units} tấm`} />
+              <KeyValue label="Số tấm bảo vệ" value={`${order.units} tấm (mọi tấm đủ điều kiện)`} />
               <KeyValue label="Đơn giá" value={unitPriceText(pkg.price, 'PER_PANEL')} />
-              <KeyValue label="Tạm tính" value={formatMoney(pkg.price * units)} />
+              <KeyValue label="Tạm tính" value={formatMoney(order.total)} />
             </>
           ) : (
             <KeyValue label="Giá gói" value={unitPriceText(pkg.price, pkg.pricingUnit)} />
@@ -312,19 +282,6 @@ function Purchase({
             <KeyValue key={f.label} label={f.label} value={f.value} />
           ))}
         </Panel>
-        {perPanel && view ? (
-          <Panel>
-            <SectionTitle>Tấm pin được bảo vệ</SectionTitle>
-            {view.panels
-              .filter((p) => (selection[p.assetId] ?? 0) > 0)
-              .map((p) => (
-                <Text key={p.assetId} style={[styles.meta, { color: theme.text }]}>
-                  {panelLabel(p)}
-                  {p.isLot ? `: ${selection[p.assetId]} tấm` : ''}
-                </Text>
-              ))}
-          </Panel>
-        ) : null}
         {perPanel && disclosure ? (
           <OffSiteDisclosurePanel
             disclosure={disclosure}
@@ -364,10 +321,10 @@ function Purchase({
       }}
       footer={
         <Button
-          label={perPanel ? `Xem lại đơn (${units} tấm)` : 'Xem lại đơn'}
+          label={perPanel && order.units > 0 ? `Xem lại đơn (${order.units} tấm)` : 'Xem lại đơn'}
           icon="arrow-forward"
           loading={disclosing}
-          disabled={!ready}
+          disabled={!ready || busy}
           onPress={() => void review()}
         />
       }
@@ -401,14 +358,8 @@ function Purchase({
 
       {perPanel && contractId ? (
         <Panel>
-          <SectionTitle
-            detail={
-              view && !block && capacity
-                ? `Còn mua được ${capacity.availableUnits}/${capacity.activePanelUnits} tấm. Đã chọn ${units} tấm.`
-                : undefined
-            }
-          >
-            Tấm pin cần bảo vệ
+          <SectionTitle detail="Gói bảo vệ mọi tấm pin đủ điều kiện của hợp đồng, không chọn từng tấm.">
+            Tấm pin được bảo vệ
           </SectionTitle>
           {coverage.isPending || (coverage.isFetching && !view) ? (
             <QueryState loading error={null} onRetry={() => void coverage.refetch()} />
@@ -419,30 +370,23 @@ function Purchase({
               action={<Button label="Thử lại" variant="secondary" compact onPress={() => void coverage.refetch()} />}
             />
           ) : block ? (
-            <Note tone="warning">{purchaseBlockText(block, kind)}</Note>
+            <Note tone="warning">{purchaseBlockText(block, kind, capacity?.blocker)}</Note>
           ) : (
-            <View>
-              {view.panels.map((panel, i) => (
-                <PanelRow
-                  key={panel.assetId}
-                  panel={panel}
-                  kind={kind}
-                  units={selection[panel.assetId] ?? 0}
-                  text={lotText[panel.assetId] ?? ''}
-                  error={checked ? errors.rows[panel.assetId] : undefined}
-                  disabled={busy}
-                  last={i === view.panels.length - 1}
-                  onToggle={(on) => setUnits(panel.assetId, on ? 1 : 0)}
-                  onText={(text) => {
-                    setLotText((t) => ({ ...t, [panel.assetId]: text }))
-                    setUnits(panel.assetId, parseUnits(text))
-                  }}
-                />
-              ))}
-              {checked && errors.total ? <Note tone="danger">{errors.total}</Note> : null}
+            <View style={styles.stack}>
+              <KeyValue label="Số tấm" value={`${order.units} tấm`} />
+              <KeyValue label="Đơn giá" value={unitPriceText(pkg.price, 'PER_PANEL')} />
+              <KeyValue label="Tạm tính" value={formatMoney(order.total)} />
+              <View>
+                {view.panels.map((panel) => (
+                  <View key={panel.assetId} style={styles.panelRow}>
+                    <Text style={[styles.meta, { color: theme.text }]}>{panelLabel(panel)}</Text>
+                    {panel.offSite ? <OffSiteNote panel={panel} /> : null}
+                  </View>
+                ))}
+              </View>
               {view.excludedPanels?.length ? (
                 <View style={styles.excluded}>
-                  <Text style={[styles.meta, { color: theme.textMuted }]}>Không mua gói được:</Text>
+                  <Text style={[styles.meta, { color: theme.textMuted }]}>Không được bảo vệ:</Text>
                   {view.excludedPanels.map((p) => (
                     <Text key={p.assetId} style={[styles.meta, { color: theme.textMuted }]}>
                       {excludedPanelText(p)}
@@ -462,99 +406,14 @@ function Purchase({
   )
 }
 
-function PanelRow({
-  panel,
-  kind,
-  units,
-  text,
-  error,
-  disabled,
-  last,
-  onToggle,
-  onText,
-}: {
-  panel: PanelAssetView
-  kind: string
-  units: number
-  text: string
-  error: string | undefined
-  disabled: boolean
-  last: boolean
-  onToggle: (on: boolean) => void
-  onText: (text: string) => void
-}) {
-  const theme = useAppTheme()
-  const available = panelAvailable(panel, kind)
-  const held = panelHeld(panel, kind)
-  const status = panelStatusText(panel, available, held)
-  const label = panelLabel(panel)
-  const off = disabled || available === 0
-  const border = { borderBottomColor: theme.border, borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth }
-
-  if (panel.isLot)
-    return (
-      <View style={[styles.panelRow, border]}>
-        <Text style={[styles.body, { color: off ? theme.textMuted : theme.text }]}>{label}</Text>
-        <Text style={[styles.meta, { color: theme.textMuted }]}>{status}</Text>
-        {available > 0 ? (
-          <View style={styles.lotInput}>
-            <TextBox
-              label={`Số tấm bảo vệ của ${label}`}
-              value={text}
-              onChangeText={onText}
-              keyboardType="number-pad"
-              placeholder="0"
-              unit={`/ ${available} tấm`}
-              editable={!disabled}
-              invalid={Boolean(error)}
-              maxLength={6}
-            />
-          </View>
-        ) : null}
-        {panel.offSite ? <OffSiteNote panel={panel} /> : null}
-        {error ? <Note tone="danger">{error}</Note> : null}
-      </View>
-    )
-
-  const on = units > 0
-  return (
-    <View style={border}>
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: on, disabled: off }}
-        accessibilityLabel={`${label}. ${status}`}
-        disabled={off}
-        onPress={() => onToggle(!on)}
-        style={({ pressed }) => [
-          styles.panelRow,
-          styles.checkRow,
-          pressed && { backgroundColor: theme.surfacePressed },
-        ]}
-      >
-        <Ionicons
-          name={on ? 'checkbox' : 'square-outline'}
-          size={22}
-          color={off ? theme.textSubtle : on ? theme.brandText : theme.textMuted}
-        />
-        <View style={styles.flex}>
-          <Text style={[styles.body, { color: off ? theme.textMuted : theme.text }]}>{label}</Text>
-          <Text style={[styles.meta, { color: theme.textMuted }]}>{status}</Text>
-        </View>
-      </Pressable>
-      {panel.offSite ? <OffSiteNote panel={panel} /> : null}
-      {error ? <Note tone="danger">{error}</Note> : null}
-    </View>
-  )
-}
-
-/** Tấm đang được mang đi sửa: vẫn chọn hoặc bỏ được; câu cảnh báo là của backend */
+/** Tấm đang được mang đi sửa: vẫn nằm trong bộ tấm được bảo vệ; câu cảnh báo là của backend */
 function OffSiteNote({ panel }: { panel: PanelAssetView }) {
   const theme = useAppTheme()
   const d = panel.offSite!
   return (
     <View style={styles.offSite}>
       <Text style={[styles.meta, { color: theme.textMuted }]}>
-        {offSiteStatusLabel(d.repairStatus)}, đang ở {d.destinationName}
+        {offSiteName(d)}: {offSiteStatusLabel(d.repairStatus)}, đang ở {d.destinationName}
         {d.expectedReturnAt ? `, dự kiến trả ${formatMoment(d.expectedReturnAt)}` : ''}
       </Text>
       <Note tone="warning">{d.message}</Note>
@@ -566,11 +425,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   stack: { gap: 8 },
   footerRow: { flexDirection: 'row', gap: 8 },
-  body: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
   meta: { fontSize: 13, lineHeight: 18 },
-  panelRow: { paddingVertical: 10, gap: 4 },
-  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
-  lotInput: { maxWidth: 220 },
-  offSite: { gap: 6, paddingBottom: 10 },
-  excluded: { gap: 2, paddingTop: 10 },
+  panelRow: { paddingVertical: 4, gap: 4 },
+  offSite: { gap: 6, paddingBottom: 6 },
+  excluded: { gap: 2, paddingTop: 6 },
 })

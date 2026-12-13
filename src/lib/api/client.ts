@@ -1,7 +1,8 @@
 import { Platform } from 'react-native'
 import type { AuthTokens } from '@/lib/api/types'
 import { ApiError, apiErrorFrom, NETWORK_ERROR_MESSAGE, sessionExpiredError, unwrapResponse } from '@/lib/api/errors'
-import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from '@/lib/auth/tokenStorage'
+import { sessionEnded } from '@/lib/auth/session'
+import { clearTokens, getAccessToken, getRefreshToken, getSessionEndsAt, saveTokens } from '@/lib/auth/tokenStorage'
 
 const fallbackUrl = Platform.OS === 'android' ? 'http://10.0.2.2:8080/api' : 'http://localhost:8080/api'
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? fallbackUrl
@@ -46,10 +47,19 @@ async function readBody(response: Response): Promise<unknown> {
 const isTransient = (error: unknown) =>
   error instanceof ApiError && (error.status === 0 || error.status === 429 || error.status >= 500)
 
+/** Phiên hết hạn (quá `refreshTokenExpiresAt` hoặc backend từ chối làm mới, như 401 AUTH_REFRESH_TOKEN_INVALID): xoá token, về đăng nhập */
+async function endSession(): Promise<never> {
+  await clearTokens()
+  onSessionExpired?.()
+  throw sessionExpiredError()
+}
+
 async function refreshAccessToken(): Promise<string> {
   refreshInFlight ??= (async () => {
     const refreshToken = await getRefreshToken()
     if (!refreshToken) throw sessionExpiredError()
+    // Quá hạn tuyệt đối của phiên thì không gọi làm mới nữa
+    if (sessionEnded(await getSessionEndsAt(), Date.now())) return endSession()
     let response: Response
     try {
       response = await fetchWithTimeout(`${API_URL}/auth/refresh`, {
@@ -63,7 +73,8 @@ async function refreshAccessToken(): Promise<string> {
     const body = await readBody(response)
     if (!response.ok) {
       const error = apiErrorFrom(response.status, body, response.headers.get('Retry-After'))
-      throw isTransient(error) ? error : sessionExpiredError()
+      if (isTransient(error)) throw error
+      return endSession()
     }
     const tokens = unwrapResponse<AuthTokens>(response.status, body)
     await saveTokens(tokens)

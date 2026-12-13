@@ -16,6 +16,6 @@ test('thông báo: nhãn tiếng Việt theo loại, mở màn có trong app', (
   assert.equal(notificationTarget('INSTALLATION_SLOTS_OFFERED'), null)
   // Business V4: mời ký sau khi kỹ thuật viên hoàn tất, sửa lại sau khi quản lý từ chối; thông báo không có mã hợp đồng nên mở danh sách
   assert.equal(notificationLabel('CONTRACT_READY_FOR_SIGNATURE'), 'Hợp đồng đã sẵn sàng, mời bạn đọc và ký')
-  assert.match(notificationLabel('CONTRACT_RETURNED_FOR_CORRECTION'), /ký lại bản mới/)
+  assert.match(notificationLabel('CONTRACT_RETURNED_FOR_CORRECTION'), /chưa được phê duyệt.*ký lại/)
   assert.equal(notificationTarget('CONTRACT_READY_FOR_SIGNATURE'), '/customer/contracts')
 })

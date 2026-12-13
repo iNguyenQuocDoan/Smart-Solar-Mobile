@@ -11,15 +11,8 @@ import {
   useWithdrawRequest,
 } from '@/hooks/queries'
 import { ApiError } from '@/lib/api/client'
-import {
-  addDays,
-  formatAppointment,
-  formatDay,
-  formatTimeRange,
-  initialBookingDate,
-  shortCode,
-  todayVn,
-} from '@/lib/format'
+import type { CustomerSurveyResult } from '@/lib/api/types'
+import { addDays, formatAppointment, formatDay, formatMoment, formatTimeRange, shortCode, todayVn } from '@/lib/format'
 import {
   DISPATCHABLE_CODES,
   canBook,
@@ -48,6 +41,10 @@ import {
 } from '@/components/ui'
 import { useAppTheme } from '@/theme/theme'
 
+/** Giờ đã chọn không còn đặt được: tải lại giờ trống của ngày đó */
+const SLOT_GONE_CODES = ['INVALID_BOOKING_TIME', 'SURVEY_SLOT_UNAVAILABLE']
+const SLOT_GONE_TEXT = 'Khung giờ này không còn khả dụng, vui lòng chọn giờ khác'
+
 function BookingForm({
   requestId,
   propertySiteId,
@@ -63,8 +60,11 @@ function BookingForm({
   onRequestDispatch?: () => void
 }) {
   const theme = useAppTheme()
-  const [date, setDate] = useState(initialBookingDate)
+  // Ngày đầu là hôm nay: giờ nào còn đặt được (kể cả trong ngày) do backend quyết, app không tự tính thời gian báo trước
+  const [date, setDate] = useState(todayVn)
   const [selected, setSelected] = useState('')
+  // Giờ vừa chọn hết hạn đặt (INVALID_BOOKING_TIME) hoặc vừa có người giữ: đã tải lại danh sách giờ, mời chọn lại
+  const [slotGone, setSlotGone] = useState(false)
   const [note, setNote] = useState('')
   const slots = useSurveySlots(propertySiteId, date, true)
   const openSlots = slots.data?.slots.filter((slot) => slot.canBook) ?? []
@@ -85,16 +85,24 @@ function BookingForm({
 
   function changeDate(next: string) {
     setSelected('')
+    setSlotGone(false)
     setDate(next)
   }
 
   async function submit() {
     if (!selected) return
+    setSlotGone(false)
     try {
       await mutation.mutateAsync({ startsAt: selected, note })
       onDone()
-    } catch {
-      // Error is rendered below the form so the selected slot remains visible.
+    } catch (error) {
+      if (error instanceof ApiError && SLOT_GONE_CODES.includes(error.code ?? '')) {
+        setSelected('')
+        setSlotGone(true)
+        mutation.reset()
+        void slots.refetch()
+      }
+      // Lỗi khác hiện dưới biểu mẫu, giờ đã chọn vẫn giữ
     }
   }
 
@@ -161,6 +169,11 @@ function BookingForm({
           maxLength={300}
         />
       ) : null}
+      {slotGone ? (
+        <Text accessibilityRole="alert" style={[styles.error, { color: theme.danger }]}>
+          {SLOT_GONE_TEXT}
+        </Text>
+      ) : null}
       {mutation.error ? (
         <Text accessibilityRole="alert" style={[styles.error, { color: theme.danger }]}>
           {mutation.error.message}
@@ -180,6 +193,23 @@ function BookingForm({
           ) : null}
         </View>
       ) : null}
+    </Panel>
+  )
+}
+
+/** Kết luận khảo sát do backend trả: nhãn, tiêu chí chưa đạt, lý do kỹ thuật viên ghi, lúc hoàn tất */
+function SurveyResultPanel({ result }: { result: CustomerSurveyResult }) {
+  const theme = useAppTheme()
+  const tone = result.result === 'NOT_FEASIBLE' ? 'danger' : result.result === 'FEASIBLE' ? 'success' : 'warning'
+  return (
+    <Panel>
+      <SectionTitle>Kết quả khảo sát</SectionTitle>
+      <StatusText tone={tone}>{result.resultLabel}</StatusText>
+      {result.failedCriteria.length ? (
+        <KeyValue label="Tiêu chí chưa đạt" value={result.failedCriteria.map((c) => c.label).join('; ')} />
+      ) : null}
+      {result.explanation ? <KeyValue label="Lý do" value={result.explanation} /> : null}
+      <Text style={[styles.code, { color: theme.textMuted }]}>Hoàn tất lúc {formatMoment(result.completedAt)}</Text>
     </Panel>
   )
 }
@@ -246,6 +276,7 @@ export function CustomerRequestDetailScreen() {
               <Text style={[styles.code, { color: theme.textMuted }]}>Mã {shortCode(request.surveyRequestId)}</Text>
             </View>
           </View>
+          {detail?.surveyResult ? <SurveyResultPanel result={detail.surveyResult} /> : null}
           {isClosedRequest(request) ? (
             <StateView
               title="Yêu cầu này đã đóng"

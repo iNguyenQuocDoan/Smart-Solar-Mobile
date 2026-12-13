@@ -28,8 +28,8 @@ import { installationStepText } from '@/lib/techInstallation'
 import { useAppTheme } from '@/theme/theme'
 
 // Tiến độ làm việc tại công trình (Business V4): Khảo sát → Báo giá → Hoàn tất hợp đồng → Ký hợp đồng (khách ký trong app của khách,
-// quản lý Smart Solar ký xác nhận) → Thu 30% (khi hai bên đã ký) → Hẹn ngày thi công (khi đã nhận 30%) → Lắp đặt → Thu 70% (khách
-// nghiệm thu thì đến hạn trong 72 giờ). Mỗi bước nói việc tiếp theo và mở màn của bước đó. Thu được hay chưa theo đúng tình trạng
+// quản lý Smart Solar ký xác nhận) → Thu 30% (khi hai bên đã ký) → Hẹn ngày thi công (khi đã nhận 30%) → Lắp đặt → Thu 70% (sau khi
+// khách nghiệm thu). Mỗi bước nói việc tiếp theo và mở màn của bước đó. Thu được hay chưa theo đúng tình trạng
 // khoản backend trả, không suy từ trạng thái ký. Hợp đồng cũ đặt cọc trước (AWAITING_SIGNATURE): thu 30% trước, rồi ký bản giấy
 
 const WORKING_STATUSES = new Set(['ACCEPTED', 'ASSIGNED', 'COMPLETED'])
@@ -286,7 +286,7 @@ export function JobSteps({ job }: { job: TechnicianJob }) {
         state={!balanceOpen ? 'todo' : balanceStep?.done || plan?.stage === 'FULLY_PAID' ? 'done' : 'current'}
         detail={
           !balanceOpen
-            ? 'Khách nghiệm thu công trình thì khoản 70% đến hạn, khách trả trong 72 giờ.'
+            ? 'Khách nghiệm thu công trình thì thanh toán khoản 70%.'
             : balance.isPending
               ? 'Đang tải khoản 70%…'
               : balance.error

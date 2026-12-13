@@ -44,8 +44,8 @@ import {
 import { useAppTheme } from '@/theme/theme'
 
 // Chi tiết một gói đã mua: kỳ, quyền lợi đã chụp lúc mua, tấm pin được bảo vệ, hạn mức còn lại. Bảo vệ thiên tai và gia hạn bảo
-// hành: thanh toán đơn đang chờ, huỷ đơn chưa trả tiền; chỉ bảo vệ thiên tai gia hạn kỳ được (backend không có đường gia hạn cho
-// gia hạn bảo hành). Gói bảo trì cũ chỉ để xem. Không có API đọc riêng một kỳ nên đọc từ danh sách gói của tôi
+// hành: thanh toán đơn đang chờ, huỷ đơn chưa trả tiền, gia hạn kỳ khi còn hiệu lực (màn gia hạn kiểm theo backend). Gói bảo trì
+// cũ chỉ để xem. Không có API đọc riêng một kỳ nên đọc từ danh sách gói của tôi
 
 export function SubscriptionScreen() {
   const router = useRouter()
@@ -151,7 +151,7 @@ function Subscription({
           ) : null}
           {renewable ? (
             <Button
-              label="Gia hạn"
+              label={warranty ? 'Gia hạn bảo hành mở rộng' : 'Gia hạn'}
               icon="refresh-circle-outline"
               variant="secondary"
               compact
@@ -221,8 +221,7 @@ function Subscription({
       ) : null}
       {warranty ? (
         <Note>
-          Gia hạn bảo hành không tự gia hạn kỳ sau. Kỳ đã mua được giữ nguyên; muốn gia hạn tấm khác thì mua đơn mới ở
-          Gói đang bán.
+          Mỗi kỳ gia hạn bảo hành chỉ cho một tấm pin. Muốn gia hạn tấm khác thì mua đơn riêng ở Gói đang bán.
         </Note>
       ) : null}
 

@@ -44,7 +44,7 @@ const messages: Record<string, string> = {
   DISPATCH_STALE_REVISION: 'Yêu cầu vừa được cập nhật. Hãy tải lại rồi thử lần nữa.',
   PROPOSAL_NOT_PENDING: 'Đề xuất này đã được trả lời hoặc không còn hiệu lực.',
   PROPOSAL_EXPIRED: 'Đề xuất đã hết hạn trả lời. Smart Solar sẽ gửi đề xuất khác.',
-  INVALID_BOOKING_TIME: 'Giờ này không còn đặt được. Hãy chọn giờ khác.',
+  INVALID_BOOKING_TIME: 'Khung giờ này không còn khả dụng, vui lòng chọn giờ khác',
   INSTALLATION_PROJECT_NOT_FOUND: 'Không tìm thấy công trình.',
   IOT_BINDING_NOT_FOUND: 'Công trình chưa gắn thiết bị đo.',
   IOT_VALIDATION_FAILED: 'Khoảng ngày hoặc số dòng cần tải chưa hợp lệ.',

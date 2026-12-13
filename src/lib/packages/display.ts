@@ -139,8 +139,26 @@ export function manufacturerWarrantyText(asset: Pick<InstalledAsset, 'warrantyEn
     : 'Chưa đọc được hạn bảo hành của nhà sản xuất'
 }
 
-/** Câu cho việc chưa mua được gói (cờ backend trả, xem rules.purchaseBlock) */
-export function purchaseBlockText(block: PurchaseBlock, kind: string) {
+/**
+ * Lý do backend chặn mua một loại gói (`kinds[].blocker`, câu tiếng Anh) đổi sang câu cho khách. Bảo vệ thiên tai cho cả hợp đồng
+ * có thêm hai lý do: số tấm đã ghi nhiều hơn hợp đồng (chờ nhân viên đối soát) và hợp đồng đã có một phần tấm được kỳ khác bảo vệ.
+ * Câu lạ thì nói chung là đang tạm chặn, không đoán thêm
+ */
+export function kindBlockerText(blocker: string | null | undefined, kind: string) {
+  const label = bundledKindLabel(kind).toLowerCase()
+  const text = blocker ?? ''
+  if (/must reconcile/i.test(text))
+    return `Số tấm pin đã ghi nhận nhiều hơn số tấm trong hợp đồng. Smart Solar cần đối soát thiết bị trước khi bán ${label}.`
+  if (/already covered by another disaster term/i.test(text))
+    return `Một phần tấm pin của hợp đồng đang có ${label} khác. ${label.charAt(0).toUpperCase()}${label.slice(1)} bảo vệ cả hợp đồng: gia hạn kỳ đang có cho cả hợp đồng, hoặc mua khi kỳ đó hết.`
+  if (/installation-wide/i.test(text)) return `Công trình đang có ${label} áp dụng cho toàn bộ hệ thống.`
+  if (/not provisioned/i.test(text))
+    return `${label.charAt(0).toUpperCase()}${label.slice(1)} đi kèm hợp đồng đang chờ đối soát.`
+  return `Chưa mua thêm được ${label} cho công trình này lúc này.`
+}
+
+/** Câu cho việc chưa mua được gói (cờ backend trả, xem rules.purchaseBlock); `blocker` là lý do backend khi bị chặn theo loại */
+export function purchaseBlockText(block: PurchaseBlock, kind: string, blocker?: string | null) {
   const label = bundledKindLabel(kind).toLowerCase()
   switch (block) {
     case 'not-paid':
@@ -152,11 +170,11 @@ export function purchaseBlockText(block: PurchaseBlock, kind: string) {
     case 'no-panels':
       return 'Công trình chưa có tấm pin nào đang hoạt động trong sổ thiết bị đã lắp.'
     case 'kind-blocked':
-      return `Chưa mua thêm được ${label} lúc này: công trình đang có ${label} áp dụng cho toàn bộ hệ thống, hoặc ${label} đi kèm hợp đồng đang chờ đối soát.`
+      return kindBlockerText(blocker, kind)
     case 'sold-out':
       return kind === WARRANTY_EXTENSION_KIND
         ? 'Không còn tấm pin nào gia hạn bảo hành được: tấm cần có serial, còn bảo hành của nhà sản xuất và chưa được gia hạn.'
-        : `Mọi tấm pin của công trình đã có ${label} trong thời gian này.`
+        : `Mọi tấm pin của công trình đã có ${label} trong thời gian này. Gia hạn kỳ đang có ở Gói của tôi.`
   }
 }
 
@@ -347,9 +365,10 @@ export function paymentOutcome(
       }
     case 'REVIEW_REQUIRED':
     case 'REFUND_REQUIRED':
+      // Tiền chưa được áp vào gói (ví dụ bộ tấm đổi giữa lúc tạo đơn và lúc trả): gói chưa có hiệu lực
       return {
         tone: 'warning',
-        text: 'SmartSolar đã nhận khoản tiền, đang được đối soát.',
+        text: 'SmartSolar đã nhận khoản tiền, đang được đối soát. Gói chưa có hiệu lực cho tới khi đối soát xong.',
       }
     default:
       return null
@@ -364,14 +383,14 @@ const PACKAGE_ERRORS: Record<string, string> = {
   SERVICE_PACKAGE_INACTIVE: 'Gói này đã ngừng bán. Danh sách gói đã được tải lại.',
   SERVICE_SUBSCRIPTION_NOT_FOUND: 'Không tìm thấy gói đã mua.',
   SERVICE_SUBSCRIPTION_OVERLAP:
-    'Tấm pin đã có hoặc đang được giữ chỗ bởi gói cùng loại trong thời gian tương ứng. Danh sách tấm pin đã được tải lại.',
+    'Tấm pin đã có hoặc đang được giữ chỗ bởi gói cùng loại trong thời gian tương ứng, hoặc bộ tấm pin vừa thay đổi. Thông tin tấm pin đã được tải lại.',
   SERVICE_PANEL_SELECTION_VALIDATION_FAILED:
-    'Danh sách hoặc số lượng tấm pin đã chọn không hợp lệ. Danh sách tấm pin đã được tải lại, kiểm tra rồi chọn lại.',
+    'Bộ tấm pin của công trình vừa thay đổi hoặc không còn tấm đủ điều kiện. Thông tin tấm pin đã được tải lại, kiểm tra rồi đặt lại.',
   SERVICE_PACKAGE_PRICING_UNIT_VALIDATION_FAILED:
     'Gói tính theo tấm và gói cho cả công trình phải mua riêng. Kiểm tra lại gói và số tấm.',
   AFTER_SALES_NOT_HANDED_OVER: 'Hệ thống chưa hoàn tất bàn giao.',
   AFTER_SALES_INVALID_STATE:
-    'Trạng thái hiện tại không cho phép thao tác này: hợp đồng chưa thanh toán đủ, hoặc kỳ gia hạn không còn hiệu lực.',
+    'Trạng thái hiện tại không cho phép thao tác này: hợp đồng chưa thanh toán đủ, số tấm pin cần Smart Solar đối soát, hoặc kỳ gia hạn không còn hiệu lực.',
   AFTER_SALES_PROJECT_NOT_FOUND: 'Không tìm thấy hợp đồng này trong tài khoản của bạn.',
   AFTER_SALES_PAID_CANCELLATION_UNSUPPORTED:
     'Gói đã thanh toán không huỷ được trên ứng dụng. Liên hệ Smart Solar nếu cần hỗ trợ.',
@@ -443,6 +462,22 @@ export function packageErrorMessage(error: unknown) {
     return (error.code && (PACKAGE_ERRORS[error.code] ?? messageForCode(error.code))) || error.message
   }
   return error instanceof Error ? error.message : 'Đã xảy ra lỗi. Vui lòng thử lại.'
+}
+
+/**
+ * Lỗi gia hạn kỳ: kỳ đã tới / qua ngày kết thúc thì phải mua mới (409 AFTER_SALES_INVALID_STATE), kỳ đã được gia hạn (409
+ * SERVICE_SUBSCRIPTION_OVERLAP). Không bao giờ tự bỏ `renewsSubscriptionId` để gửi lại thành đơn mua mới
+ */
+export function renewalErrorMessage(error: unknown, kind: string) {
+  if (error instanceof ApiError) {
+    if (error.code === 'AFTER_SALES_INVALID_STATE')
+      return 'Kỳ này không còn gia hạn được (đã tới hoặc đã qua ngày kết thúc, hoặc không còn đủ điều kiện). Mua gói mới ở Gói đang bán nếu vẫn cần.'
+    if (error.code === 'SERVICE_SUBSCRIPTION_OVERLAP')
+      return 'Kỳ này đã được gia hạn: đang có đơn gia hạn chờ thanh toán hoặc đã trả. Xem ở Gói của tôi.'
+    if (error.code === 'SERVICE_PANEL_SELECTION_VALIDATION_FAILED' && kind === WARRANTY_EXTENSION_KIND)
+      return 'Tấm pin của kỳ này không còn gia hạn bảo hành được. Thông tin đã được tải lại.'
+  }
+  return kind === WARRANTY_EXTENSION_KIND ? warrantyErrorMessage(error) : packageErrorMessage(error)
 }
 
 /** Câu khi gửi đơn mua mà không rõ kết quả: không tự gửi lại để tránh tạo hai đơn */

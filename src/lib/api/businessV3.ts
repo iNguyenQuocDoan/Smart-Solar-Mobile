@@ -55,6 +55,16 @@ export type ContractWarrantyItemView = {
   sourceReference: string | null
   coveredFaults: SnapshotFaultView[]
   excludedFaults: SnapshotFaultView[]
+  /**
+   * Đổi mới miễn phí (backend 97b8329, chỉ thiết bị của hãng). INDEPENDENT: thời hạn riêng `replacementDurationMonths` (null là không
+   * áp dụng), lỗi được đổi mới, điều kiện, loại trừ. LEGACY_REMEDY_SCOPE: không có thời hạn, chỉ thay qua phương thức "Thay thế".
+   * Hợp đồng cũ có thể thiếu các trường này
+   */
+  replacementTermsModel?: string | null
+  replacementDurationMonths?: number | null
+  replacementEligibleFaults?: SnapshotFaultView[] | null
+  replacementConditions?: string | null
+  replacementExclusions?: string | null
 }
 
 /** NOT_RECORDED: hợp đồng cũ hoặc chưa hoàn tất; INCOMPLETE: có dòng thiếu chính sách; COMPLETE */

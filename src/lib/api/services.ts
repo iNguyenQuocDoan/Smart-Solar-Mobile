@@ -248,7 +248,7 @@ export const installationService = {
       `/customers/me/installation-projects/${encode(id)}/evidence/${encode(evidenceId)}/url?disposition=inline`,
     ),
   getHandover: (id: string) => apiGet<ProjectHandover>(`/customers/me/installation-projects/${encode(id)}/handover`),
-  /** Nghiệm thu lượt đang chờ: đồng ý thì bàn giao (khoản 70% đến hạn trong 72 giờ), hoặc yêu cầu sửa lại kèm lý do */
+  /** Nghiệm thu lượt đang chờ: đồng ý thì bàn giao (rồi thanh toán khoản 70%), hoặc yêu cầu sửa lại kèm lý do */
   decideAcceptance: (id: string, body: CustomerAcceptanceRequest) =>
     apiPost<CustomerProject>(`/customers/me/installation-projects/${encode(id)}/acceptance`, body),
   getEnergy: (id: string) =>

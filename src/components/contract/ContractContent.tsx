@@ -2,10 +2,11 @@ import { StyleSheet, Text, View } from 'react-native'
 import { WarrantySchedule } from '@/components/contract/WarrantySchedule'
 import { KeyValue, Panel, SectionTitle } from '@/components/ui'
 import {
-  detailRows,
+  customerRows,
   paymentKindLabel,
   paymentTiming,
   pricingOf,
+  termsBlocks,
   type ContractContentData,
 } from '@/lib/contract/content'
 import { formatMoment, formatMoney } from '@/lib/format'
@@ -48,7 +49,7 @@ export function ContractContent({ content: c }: { content: ContractContentData }
       ) : null}
       <Panel>
         <SectionTitle>Thông tin khách hàng</SectionTitle>
-        {[...detailRows(c.customer), ...detailRows(c.supplement)].map((row) => (
+        {customerRows(c.customer, c.supplement).map((row) => (
           <KeyValue key={row.key} label={row.label} value={row.text} />
         ))}
       </Panel>
@@ -183,7 +184,13 @@ export function ContractContent({ content: c }: { content: ContractContentData }
       {c.terms ? (
         <Panel>
           <SectionTitle>Điều khoản</SectionTitle>
-          <Text style={[styles.body, { color: theme.text }]}>{c.terms}</Text>
+          <View style={styles.terms}>
+            {termsBlocks(c.terms).map((b, i) => (
+              <Text key={i} style={[b.heading ? styles.heading : styles.body, { color: theme.text }]}>
+                {b.text}
+              </Text>
+            ))}
+          </View>
         </Panel>
       ) : null}
     </>
@@ -192,6 +199,8 @@ export function ContractContent({ content: c }: { content: ContractContentData }
 
 const styles = StyleSheet.create({
   body: { fontSize: 14, lineHeight: 21 },
+  heading: { fontSize: 14, lineHeight: 21, fontWeight: '700', marginTop: 4 },
+  terms: { gap: 6 },
   label: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   meta: { fontSize: 13, lineHeight: 18 },
   line: { flexDirection: 'row', gap: 12 },

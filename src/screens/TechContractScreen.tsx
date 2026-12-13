@@ -25,7 +25,7 @@ import { techJobKeys, useContract, useSignatureSets, useTechQuotations } from '@
 import type { SigningPackageView } from '@/lib/api/businessV3'
 import { techSigningService } from '@/lib/api/services'
 import type { ContractView, SignatureSetView } from '@/lib/api/types'
-import { contentOfReview, contentOfSigning } from '@/lib/contract/content'
+import { contentOfReview, contentOfSigning, signatoryTitleText } from '@/lib/contract/content'
 import { techBlockerText, techSigningState, usesPaperFlow } from '@/lib/contract/signing'
 import { formatMoment } from '@/lib/format'
 import { canStartSignature, currentSignatureSet, vnDate } from '@/lib/payment/signature'
@@ -195,7 +195,7 @@ function InAppSigning({
         >
           {signatures.map((s) => (
             <Text key={s.signatureId} style={[styles.body, { color: theme.text }]}>
-              {s.party === 'COMPANY' ? `Smart Solar${s.signatoryTitle ? `, ${s.signatoryTitle}` : ''}` : 'Khách'} ký lúc{' '}
+              {s.party === 'COMPANY' ? `Smart Solar, ${signatoryTitleText(s.signatoryTitle)}` : 'Khách'} ký lúc{' '}
               {formatMoment(s.signedAt)}
             </Text>
           ))}
@@ -233,7 +233,6 @@ function InAppSigning({
             : contentOfReview(pkg.contract)
         }
       />
-      <Note>{pkg.signingContent?.disclaimer ?? pkg.disclaimer}</Note>
     </View>
   )
 }

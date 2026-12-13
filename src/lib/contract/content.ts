@@ -66,7 +66,7 @@ export const contentOfSigning = (
 
 // Nhãn tiếng Việt như PDF của backend (ContractPresentation.cs, eaea35b); khớp không phân biệt hoa thường, "_" hay "-"
 const LABELS: Record<string, string> = {
-  customerName: 'Tên khách hàng',
+  customerName: 'Họ và tên khách hàng',
   customerPhone: 'Số điện thoại khách hàng',
   customerEmail: 'Email khách hàng',
   propertyName: 'Tên công trình',
@@ -84,14 +84,14 @@ const LABELS: Record<string, string> = {
   authorizationDocument: 'Giấy ủy quyền',
   authorizationNumber: 'Số giấy ủy quyền',
   identityDocumentType: 'Loại giấy tờ tùy thân',
-  identityDocumentNumber: 'Số giấy tờ tùy thân',
-  identityNumber: 'Số giấy tờ tùy thân',
+  identityDocumentNumber: 'Số định danh cá nhân/CCCD',
+  identityNumber: 'Số định danh cá nhân/CCCD',
   identityIssuedAt: 'Ngày cấp giấy tờ tùy thân',
   identityIssuedDate: 'Ngày cấp giấy tờ tùy thân',
   identityIssuedBy: 'Nơi cấp giấy tờ tùy thân',
-  idNumber: 'Số CCCD',
-  citizenId: 'Số CCCD',
-  citizenIdNumber: 'Số CCCD',
+  idNumber: 'Số định danh cá nhân/CCCD',
+  citizenId: 'Số định danh cá nhân/CCCD',
+  citizenIdNumber: 'Số định danh cá nhân/CCCD',
   passportNumber: 'Số hộ chiếu',
   dateOfBirth: 'Ngày sinh',
   birthDate: 'Ngày sinh',
@@ -192,4 +192,50 @@ export function pricingOf(value: unknown): Pricing {
     lines: Array.isArray(raw.lines) ? raw.lines : [],
     servicePackages: Array.isArray(raw.servicePackages) ? raw.servicePackages : [],
   }
+}
+
+/** Khoá số định danh trong phần bổ sung (khoá chuẩn trước, rồi khoá cũ), như ContractCustomerIdentity của backend */
+const IDENTITY_KEYS = ['identityNumber', 'identityDocumentNumber', 'idNumber', 'citizenId', 'citizenIdNumber']
+
+/**
+ * Bên mua trong bản xem trước: thông tin khách hàng của hợp đồng và đúng một dòng Số định danh cá nhân/CCCD lấy từ phần bổ sung. Như
+ * PDF của backend 97b8329: không còn mục "Thông tin bổ sung" hay bảng "Người đại diện"; phần bổ sung vẫn nằm nguyên trong nội dung ký
+ */
+export function customerRows(customer: unknown, supplement: unknown) {
+  const rows = detailRows(customer)
+  if (rows.some((r) => IDENTITY_KEYS.some((k) => k.toLowerCase() === r.key.toLowerCase()))) return rows
+  const entries = supplement && typeof supplement === 'object' ? Object.entries(supplement) : []
+  for (const key of IDENTITY_KEYS) {
+    const hit = entries.find(([k, v]) => k.toLowerCase() === key.toLowerCase() && typeof v === 'string' && v.trim())
+    if (hit)
+      return [...rows, { key: 'identityNumber', label: 'Số định danh cá nhân/CCCD', text: String(hit[1]).trim() }]
+  }
+  return rows
+}
+
+const SIGNATORY_TITLES: Record<string, string> = {
+  'technical manager': 'Quản lý kỹ thuật',
+  manager: 'Quản lý',
+  director: 'Giám đốc',
+  'general director': 'Tổng giám đốc',
+  administrator: 'Quản trị viên',
+}
+
+/** Chức danh người ký của SmartSolar bằng tiếng Việt (ContractPresentation.SignatoryTitle); chức danh khác giữ nguyên như đã nhập */
+export function signatoryTitleText(title: string | null | undefined) {
+  const key = (title ?? '').trim().split(/\s+/).join(' ')
+  if (!key) return 'Đại diện SmartSolar'
+  return SIGNATORY_TITLES[key.toLowerCase()] ?? key
+}
+
+/**
+ * Điều khoản thành các đoạn: dòng viết hoa toàn bộ (vd. "CĂN CỨ PHÁP LÝ") là tiêu đề; chữ giữ nguyên như backend gửi, không thêm
+ * hay bớt câu nào
+ */
+export function termsBlocks(terms: string | null | undefined): { heading: boolean; text: string }[] {
+  return (terms ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((text) => ({ heading: /\p{L}/u.test(text) && text === text.toLocaleUpperCase('vi-VN'), text }))
 }
