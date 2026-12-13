@@ -15,7 +15,7 @@ import {
 import { useServiceRequests } from '@/hooks/queries'
 import { formatMoment } from '@/lib/format'
 import { projectTitle } from '@/lib/installation'
-import { byRank, requestKindLabel, requestStatus } from '@/lib/serviceRequest'
+import { byRank, requestKindLabel, requestStatus, stageText } from '@/lib/serviceRequest'
 import { useAppTheme } from '@/theme/theme'
 
 // Yêu cầu bảo hành, sửa chữa, bảo trì của khách, việc khách cần làm lên đầu
@@ -57,6 +57,11 @@ export function ServiceRequestsScreen() {
                     <Text style={[styles.meta, { color: theme.textMuted }]} numberOfLines={1}>
                       {r.description}
                     </Text>
+                    {stageText(r) ? (
+                      <Text style={[styles.meta, { color: theme.textMuted }]} numberOfLines={1}>
+                        {stageText(r)}
+                      </Text>
+                    ) : null}
                     <StatusText tone={status.tone}>{status.label}</StatusText>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />

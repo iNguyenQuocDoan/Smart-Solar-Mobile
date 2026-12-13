@@ -1,10 +1,11 @@
 import type { ServiceItemDiagnosisView } from '@/lib/api/businessV3'
-import type { AfterSalesVisit } from '@/lib/api/types'
+import type { AfterSalesVisit, ServiceItem } from '@/lib/api/types'
 import type { Tone } from '@/lib/status'
 import { diagnosisError, diagnosisFields, emptyDiagnosis, type DiagnosisDraft } from './diagnosis.ts'
 
-// Buổi hẹn bảo hành, sửa chữa, bảo trì của kỹ thuật viên. Bám TechnicianServiceHandlers của backend và luật trên web.
-// Kiểm tra kèm mã lỗi, ở lại sửa luôn, mang thiết bị đi sửa, thay thiết bị; báo giá và thu tiền ở serviceQuotation.ts
+// Buổi hẹn bảo hành, sửa chữa, bảo trì của kỹ thuật viên. Bám TechnicianServiceHandlers của backend 9b9a1c5 và luật trên web.
+// Kiểm tra kèm mã lỗi, ở lại rồi "Bắt đầu làm", mang thiết bị đi sửa, thay thiết bị; báo giá và thu tiền ở serviceQuotation.ts.
+// Kỹ thuật viên ghi dữ kiện, backend tự quyết định bảo hành và đổi mới miễn phí: không có bước chờ quản lý duyệt
 
 type Visit = AfterSalesVisit
 
@@ -140,7 +141,7 @@ export function inspectionError(d: InspectionDraft): string | null {
   return null
 }
 
-/** `stayOnSite`: chờ tại công trình để sửa luôn khi được duyệt; không phát hiện lỗi thì không có gì để chờ */
+/** `stayOnSite`: ở lại công trình để bắt đầu làm ngay khi mọi hạng mục được phép làm; không phát hiện lỗi thì không có gì để chờ */
 export const inspectionBody = (d: InspectionDraft) => ({
   report: d.report.trim(),
   noFaultFound: d.noFault,
@@ -156,34 +157,49 @@ export const canAddItem = (v: Pick<Visit, 'purpose' | 'status' | 'requestKind'>)
     (v.purpose === 'MAINTENANCE' && v.requestKind === 'ONE_TIME_MAINTENANCE'))
 
 const WAIT_TEXT: Record<string, string> = {
-  AWAITING_DECISION: 'Chờ quản lý xét chi phí từng hạng mục.',
-  AWAITING_QUOTATION: 'Quản lý đã xét xong. Lập báo giá phần khách phải trả.',
-  AWAITING_CUSTOMER: 'Chờ khách trả lời hoặc trả tiền báo giá.',
-  READY_FOR_WORK: 'Mọi hạng mục đã được làm. Ghi thời gian dự kiến rồi sửa luôn.',
+  AWAITING_DECISION: 'Còn hạng mục cần bổ sung thông tin bảo hành. Ghi dữ kiện ở phần Hạng mục; hệ thống tự xét lại.',
+  AWAITING_QUOTATION: 'Có hạng mục không thuộc bảo hành. Lập báo giá phần khách phải trả.',
+  AWAITING_CUSTOMER: 'Chờ khách đồng ý và trả tiền báo giá.',
+  READY_FOR_WORK: 'Mọi hạng mục đã được phép làm. Xác nhận đủ vật tư rồi bấm Bắt đầu làm.',
 }
 /** Đang chờ tại công trình: việc tiếp theo theo trạng thái yêu cầu */
 export const waitText = (requestStatus: string | undefined) =>
-  (requestStatus && WAIT_TEXT[requestStatus]) ?? 'Đã gửi kết quả kiểm tra, đang chờ tại công trình để sửa luôn.'
+  (requestStatus && WAIT_TEXT[requestStatus]) ?? 'Đã gửi kết quả kiểm tra, đang ở lại công trình.'
 
-export const CONTINUE_MAX_MINUTES = 480
-
-/** Sửa luôn trong buổi: việc phải xong trước giờ kết thúc buổi hẹn */
-export function continueError(minutes: string, visit: Pick<Visit, 'endsAt'>, now: number): string | null {
-  const n = Number(minutes.trim())
-  if (!Number.isInteger(n) || n < 1 || n > CONTINUE_MAX_MINUTES)
-    return `Ghi số phút dự kiến, từ 1 đến ${CONTINUE_MAX_MINUTES}.`
-  if (now + n * 60_000 > Date.parse(visit.endsAt))
-    return 'Thời gian còn lại của buổi không đủ để sửa. Kết thúc buổi, quản lý sẽ hẹn buổi sửa.'
+/**
+ * "Bắt đầu làm" trong buổi kiểm tra (backend 9b9a1c5): không ghi thời gian dự kiến; chỉ cần đủ vật tư và buổi hẹn chưa hết giờ. Giờ
+ * bắt đầu và giờ xong thực tế do backend ghi lúc bấm và lúc báo hoàn thành
+ */
+export function continueError(partsAvailable: boolean, visit: Pick<Visit, 'endsAt'>, now: number): string | null {
+  if (now >= Date.parse(visit.endsAt))
+    return 'Đã hết giờ của buổi hẹn này. Kết thúc buổi, Smart Solar sẽ hẹn buổi sửa riêng.'
+  if (!partsAvailable) return 'Xác nhận có đủ vật tư, hoặc kết thúc buổi.'
   return null
 }
 
-export type ResultDraft = { workResult: string; partsUsed: string }
+/** Nhãn nút báo kết quả theo mục đích buổi */
+export const finishLabel = (purpose: string) =>
+  purpose === 'INSPECTION'
+    ? 'Hoàn thành kiểm tra'
+    : purpose === 'MAINTENANCE'
+      ? 'Hoàn thành bảo trì'
+      : 'Hoàn thành sửa chữa'
+
+/**
+ * Kết quả một hạng mục được phép làm. `done`: đã làm xong thật trong buổi này. Hoàn thành buổi không có nghĩa là sửa được: hạng mục chưa
+ * xong không gửi trong `results`, vẫn AUTHORIZED và yêu cầu quay lại chờ làm (buổi khác hoặc mang đi sửa)
+ */
+export type ResultDraft = { workResult: string; partsUsed: string; done?: boolean | null }
 
 /** Hạng mục được phép làm cần báo kết quả; hạng mục có thiết bị đang mang đi sửa báo ở buổi lắp lại */
 export const reportableItems = (v: Pick<Visit, 'items'>, offSite: Set<string>) =>
   v.items.filter((i) => i.status === 'AUTHORIZED' && !offSite.has(i.itemId))
 
-/** `productId`: sản phẩm danh mục khách đã mua, để thiết bị mới có bảo hành của chính nó; thay theo bảo hành thì không cần */
+/**
+ * Thiết bị mới lắp thay thiết bị hỏng. Thay miễn phí (bảo hành): luôn đúng sản phẩm danh mục của thiết bị cũ, chỉ ghi serial (backend lấy
+ * sản phẩm, hãng, model của thiết bị cũ). Thay có trả tiền: `productId` là sản phẩm khách mua (cùng loại thiết bị), hãng / model theo
+ * danh mục; không chọn sản phẩm thì ghi tay hãng, model
+ */
 export type ReplacementDraft = {
   manufacturer: string
   model: string
@@ -195,7 +211,7 @@ export type ReplacementDraft = {
 export const DEVICE_TEXT_MAX = 100
 export const SPECIFICATIONS_MAX = 500
 
-/** Hạng mục quản lý đã duyệt thay thiết bị: báo cáo phải ghi thiết bị mới đã lắp */
+/** Hạng mục được phép thay thiết bị (cách sửa REPLACEMENT đã được chấp nhận khi xét bảo hành): báo cáo phải ghi thiết bị mới đã lắp */
 export function replaceableItems(
   v: Pick<Visit, 'items'>,
   diagnoses: Pick<ServiceItemDiagnosisView, 'itemId' | 'repairMethod' | 'repairMethodApproved'>[],
@@ -207,17 +223,25 @@ export function replaceableItems(
   return reportableItems(v, offSite).filter((i) => i.assetId && approved.has(i.itemId))
 }
 
-/** Thiết bị mới lắp: đủ hãng, model, serial; serial không trùng nhau */
+/** Thay có trả tiền (chi phí khách trả hoặc gói thiên tai hỗ trợ): chọn sản phẩm khách mua; còn lại là thay miễn phí đúng sản phẩm cũ */
+export const purchasedReplacement = (item: Pick<ServiceItem, 'coverage'>) =>
+  item.coverage === 'CHARGEABLE' || item.coverage === 'DISASTER_PROTECTION'
+
+/** Thiết bị mới lắp: có serial (và hãng, model khi thay có trả tiền mà không chọn sản phẩm); serial không trùng nhau */
 export function replacementError(
-  items: { itemId: string; description: string }[],
+  items: { itemId: string; description: string; coverage: string }[],
   drafts: Record<string, ReplacementDraft>,
 ): string | null {
   const serials = new Set<string>()
   for (const item of items) {
     const d = drafts[item.itemId]
     if (!d) return `Ghi thiết bị mới đã lắp cho "${item.description}". Chưa lắp xong thì chưa gửi báo cáo.`
-    const parts = [d.manufacturer, d.model, d.serialNumber].map((x) => x.trim())
-    if (parts.some((x) => !x)) return `Ghi đủ hãng, model và serial thiết bị mới của "${item.description}".`
+    const typed = purchasedReplacement(item) && !d.productId
+    const parts = (typed ? [d.manufacturer, d.model, d.serialNumber] : [d.serialNumber]).map((x) => x.trim())
+    if (parts.some((x) => !x))
+      return typed
+        ? `Ghi đủ hãng, model và serial thiết bị mới của "${item.description}", hoặc chọn sản phẩm khách mua.`
+        : `Ghi serial thiết bị mới của "${item.description}".`
     if (parts.some((x) => x.length > DEVICE_TEXT_MAX)) return `Hãng, model, serial tối đa ${DEVICE_TEXT_MAX} ký tự.`
     if (d.specifications.trim().length > SPECIFICATIONS_MAX) return `Thông số tối đa ${SPECIFICATIONS_MAX} ký tự.`
     const serial = d.serialNumber.trim().toUpperCase()
@@ -227,7 +251,32 @@ export function replacementError(
   return null
 }
 
-/** Kết quả từng hạng mục được phép làm, kèm thiết bị mới của hạng mục được duyệt thay */
+/** Hạng mục đã chọn xong hay chưa xong; null là chưa chọn */
+export const itemDone = (results: Record<string, ResultDraft>, itemId: string) => results[itemId]?.done ?? null
+
+/** Hạng mục được phép làm đã đánh dấu làm xong trong buổi này */
+export const completedItems = (v: Pick<Visit, 'items'>, results: Record<string, ResultDraft>, offSite: Set<string>) =>
+  reportableItems(v, offSite).filter((i) => itemDone(results, i.itemId) === true)
+
+/** Mỗi hạng mục được phép làm phải chọn đã xong hay chưa; có hạng mục chưa xong thì ghi lý do vào phần phát hiện */
+export function workResultError(
+  v: Pick<Visit, 'items'>,
+  results: Record<string, ResultDraft>,
+  findingNote: string,
+  offSite: Set<string>,
+): string | null {
+  const open = reportableItems(v, offSite)
+  const pending = open.find((i) => itemDone(results, i.itemId) === null)
+  if (pending) return `Chọn "${pending.description}" đã làm xong hay chưa xong.`
+  if (open.some((i) => itemDone(results, i.itemId) === false) && !findingNote.trim())
+    return 'Có hạng mục chưa xong: ghi lý do và việc còn lại vào ô Chưa xong vì sao.'
+  return null
+}
+
+/**
+ * Thân báo cáo công việc: `results` chỉ gồm hạng mục đã làm xong thật (có thể rỗng); hạng mục chưa xong vẫn được phép làm ở buổi sau.
+ * Thiết bị mới chỉ ghi cho hạng mục đã xong. Thay miễn phí không gửi sản phẩm, hãng, model (backend lấy của thiết bị cũ)
+ */
 export const workReportBody = (
   v: Pick<Visit, 'items'>,
   report: string,
@@ -237,25 +286,37 @@ export const workReportBody = (
   replacements: Record<string, ReplacementDraft> = {},
 ) => ({
   report: report.trim(),
-  results: reportableItems(v, offSite).map((i) => ({
+  results: completedItems(v, results, offSite).map((i) => ({
     itemId: i.itemId,
     workResult: results[i.itemId]?.workResult.trim() || null,
     partsUsed: results[i.itemId]?.partsUsed.trim() || null,
   })),
-  replacements: reportableItems(v, offSite).flatMap((i) => {
+  replacements: completedItems(v, results, offSite).flatMap((i) => {
     const d = replacements[i.itemId]
-    return i.assetId && d
-      ? [
-          {
-            replacedAssetId: i.assetId,
-            manufacturer: d.manufacturer.trim(),
-            model: d.model.trim(),
-            serialNumber: d.serialNumber.trim(),
-            specifications: d.specifications.trim() || null,
-            productId: d.productId,
-          },
-        ]
-      : []
+    if (!i.assetId || !d) return []
+    const purchased = purchasedReplacement(i)
+    const typed = purchased && !d.productId
+    return [
+      {
+        replacedAssetId: i.assetId,
+        manufacturer: typed ? d.manufacturer.trim() : null,
+        model: typed ? d.model.trim() : null,
+        serialNumber: d.serialNumber.trim(),
+        specifications: d.specifications.trim() || null,
+        productId: purchased ? d.productId : null,
+      },
+    ]
   }),
   findingNote: findingNote.trim() || null,
 })
+
+/** AFTER_SALES_REPLACEMENT_PRODUCT_BLOCKED: `details.reason` thành câu báo; null khi không phải lỗi này */
+export function replacementBlockedText(code: string | null | undefined, details: unknown): string | null {
+  if (code !== 'AFTER_SALES_REPLACEMENT_PRODUCT_BLOCKED') return null
+  const reason = details && typeof details === 'object' ? (details as { reason?: unknown }).reason : null
+  if (reason === 'ORIGINAL_PRODUCT_UNKNOWN')
+    return 'Thiết bị cũ không gắn sản phẩm danh mục nên không xác định được thiết bị thay miễn phí. Báo văn phòng Smart Solar; không thay bằng sản phẩm khác.'
+  if (reason === 'ORIGINAL_PRODUCT_UNAVAILABLE')
+    return 'Sản phẩm của thiết bị cũ không còn trong danh mục nên chưa thay miễn phí được. Báo văn phòng Smart Solar; không thay bằng sản phẩm khác.'
+  return null
+}

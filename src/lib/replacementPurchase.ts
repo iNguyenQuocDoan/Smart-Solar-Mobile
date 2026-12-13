@@ -13,7 +13,7 @@ export const isOpenPurchase = (p: ReplacementPurchaseFact | null | undefined): p
 
 /**
  * Hiện "Khách mua thiết bị thay thế": buổi sửa / sửa lại đã nhận và đang làm, phiếu nhận khách đã xác nhận, thiết bị không sửa được,
- * quản lý đã cho trả nguyên trạng, không có thiết bị thay được duyệt, đang được trả hoặc đã trả. Backend vẫn là bên quyết định
+ * không thuộc diện đổi mới miễn phí và đã được cho trả nguyên trạng, không có thiết bị thay, đang được trả hoặc đã trả. Backend vẫn là bên quyết định
  */
 export function canStartReplacementPurchase(
   visit: VisitLike,
@@ -86,7 +86,7 @@ const START_ERRORS: Record<string, string> = {
   SERVICE_VISIT_NOT_FOUND: 'Buổi này không còn là của bạn. Kéo xuống để tải lại.',
   EQUIPMENT_PICKUP_ITEM_NOT_FOUND: 'Thiết bị này không thuộc yêu cầu của buổi này. Kéo xuống để tải lại.',
   AFTER_SALES_INVALID_STATE:
-    'Chưa mở được: buổi chưa bắt đầu, không phải buổi sửa, hoặc thiết bị chưa được quản lý cho trả nguyên trạng. Đã tải lại.',
+    'Chưa mở được: buổi chưa bắt đầu, không phải buổi sửa, hoặc thiết bị chưa được cho trả nguyên trạng (còn đang xét đổi mới miễn phí). Đã tải lại.',
   AFTER_SALES_REPLACEMENT_PURCHASE_EXISTS:
     'Thiết bị này đã được mua thay thế theo cách cũ (báo giá thay thế đã trả tiền).',
   AFTER_SALES_TECHNICIAN_UNAVAILABLE:

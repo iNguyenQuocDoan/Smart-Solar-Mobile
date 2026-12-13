@@ -37,9 +37,11 @@ test('thân lệnh: đồng ý không gửi lý do, yêu cầu sửa gửi lý d
 })
 
 test('lỗi nghiệm thu: câu cho khách, dữ liệu cũ thì tải lại', () => {
-  assert.match(acceptanceErrorText('INSTALLATION_SUBSTITUTION_APPROVAL_REQUIRED'), /chưa duyệt/)
+  assert.match(acceptanceErrorText('INSTALLATION_CONTRACTED_EQUIPMENT_MISMATCH'), /hợp đồng/)
+  // Mã cũ đã bỏ ở backend 9b9a1c5: không còn câu riêng
+  assert.equal(acceptanceErrorText('INSTALLATION_SUBSTITUTION_APPROVAL_REQUIRED'), null)
   assert.equal(acceptanceErrorText('VALIDATION_FAILED'), null)
   assert.equal(acceptanceNeedsReload('INSTALLATION_STALE_REVISION'), true)
   assert.equal(acceptanceNeedsReload('INSTALLATION_INVALID_STATE'), true)
-  assert.equal(acceptanceNeedsReload('INSTALLATION_SUBSTITUTION_APPROVAL_REQUIRED'), false)
+  assert.equal(acceptanceNeedsReload('INSTALLATION_CONTRACTED_EQUIPMENT_MISMATCH'), false)
 })

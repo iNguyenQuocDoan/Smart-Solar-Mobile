@@ -233,6 +233,43 @@ export function subscriptionMeta(
   return subscriptionStatusMeta(s.status)
 }
 
+const ENTITLEMENT_STATES: Record<string, { label: string; tone: Tone }> = {
+  PENDING_PAYMENT: { label: 'Chờ thanh toán', tone: 'warning' },
+  NOT_YET_EFFECTIVE: { label: 'Đã mua, chưa hiệu lực', tone: 'info' },
+  WAITING_PERIOD: { label: 'Trong thời gian chờ', tone: 'info' },
+  ACTIVE: { label: 'Đang hiệu lực', tone: 'success' },
+  EXPIRED: { label: 'Hết hạn', tone: 'neutral' },
+  INACTIVE: { label: 'Không hiệu lực', tone: 'neutral' },
+}
+
+/**
+ * Gói có đang bảo vệ không, theo `entitlementState` backend tính (9b9a1c5); chỉ ACTIVE là đang hiệu lực. Thời gian chờ ghi kèm ngày hết
+ * chờ. Máy chủ cũ không gửi thì theo trạng thái của kỳ
+ */
+export function entitlementStateMeta(
+  s: Pick<
+    PackageSubscriptionView,
+    'kind' | 'status' | 'startsAt' | 'endsAt' | 'entitlementState' | 'waitingPeriodEndsAt'
+  >,
+  now = Date.now(),
+): { label: string; tone: Tone } {
+  const meta = s.entitlementState ? ENTITLEMENT_STATES[s.entitlementState] : undefined
+  if (!meta) return subscriptionMeta(s, now)
+  if (s.entitlementState === 'WAITING_PERIOD' && s.waitingPeriodEndsAt)
+    return { ...meta, label: `Trong thời gian chờ đến ${formatMoment(s.waitingPeriodEndsAt)}` }
+  return meta
+}
+
+/** Tên loại gói đã mua */
+export const purchasedKindLabel = (kind: string) =>
+  kind === WARRANTY_EXTENSION_KIND
+    ? WARRANTY_EXTENSION_LABEL
+    : kind === DISASTER_KIND
+      ? DISASTER_LABEL
+      : kind === MAINTENANCE_KIND
+        ? 'Bảo trì định kỳ (đã ngừng)'
+        : kind
+
 const range = (s: Pick<PackageSubscriptionView, 'startsAt' | 'endsAt'>) =>
   `${formatMoment(s.startsAt)} đến ${formatMoment(s.endsAt)}`
 

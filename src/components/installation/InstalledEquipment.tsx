@@ -21,7 +21,9 @@ import {
   cardCanRegister,
   correctionQuantityError,
   equipmentCards,
-  typeQuota,
+  hasSignedEquipment,
+  isTrackedAsset,
+  productQuota,
   type EquipmentCard,
   type TypeQuota,
 } from '@/lib/techInstallation'
@@ -36,8 +38,11 @@ type Asset = InstallationProject['assets'][number]
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Vui lòng thử lại.')
 
-function cardStatus(card: EquipmentCard): { text: string; tone: Tone } {
-  if (card.contracted === null) return { text: 'Ngoài hợp đồng', tone: 'warning' }
+function cardStatus(card: EquipmentCard, signed: boolean): { text: string; tone: Tone } {
+  if (card.contracted === null)
+    return signed && isTrackedAsset(card.assetType)
+      ? { text: 'Không có trong hợp đồng', tone: 'danger' }
+      : { text: 'Ngoài hợp đồng', tone: 'neutral' }
   const text = `${formatQuantity(card.registered)}/${formatQuantity(card.contracted)}`
   if (card.registered > card.contracted) return { text, tone: 'warning' }
   if (card.registered === card.contracted && (!serialRequired(card.assetType) || card.unidentified === 0))
@@ -69,10 +74,7 @@ export function InstalledEquipment({
   const editable = work && (data ? data.canModifyAssets : true)
   const blocked = work && data && !data.canModifyAssets ? modifyBlockedText(data.modifyBlockedReason) : null
   const cards = equipmentCards(view.assets, data, products.data?.items ?? [])
-  const items = data?.items ?? null
-  const quotas = new Map(
-    (['PANEL', 'INVERTER'] as const).map((type) => [type, typeQuota(view.assets, items, type)] as const),
-  )
+  const signed = hasSignedEquipment(data)
 
   useEffect(() => {
     if (sheetOpen) return
@@ -134,25 +136,14 @@ export function InstalledEquipment({
           <Button label="Thử lại" variant="secondary" compact onPress={() => void query.refetch()} />
         </View>
       ) : null}
-      {(['PANEL', 'INVERTER'] as const).map((type) => {
-        const q = quotas.get(type)!
-        // Nhiều sản phẩm cùng loại (đổi model): giới hạn tính theo loại, không theo từng sản phẩm
-        if (q.authorized === null || cards.filter((c) => c.assetType === type).length < 2) return null
-        return (
-          <Text key={type} style={[styles.meta, { color: theme.textMuted }]}>
-            {assetTypeLabel(type)} cả công trình: hợp đồng {q.authorized}, đã ghi {q.registered}, có serial{' '}
-            {q.serialized}.
-          </Text>
-        )
-      })}
       {cards.length === 0 ? (
         <Text style={[styles.meta, { color: theme.textMuted }]}>Chưa ghi thiết bị nào.</Text>
       ) : (
         cards.map((card) => {
-          const status = cardStatus(card)
+          const status = cardStatus(card, signed)
           const needsSerial = serialRequired(card.assetType)
           const lots = card.rows.filter((a) => !a.serialNumber)
-          const remaining = quotas.get(card.assetType as 'PANEL')?.remaining ?? null
+          const remaining = card.contracted === null ? null : Math.max(0, Math.floor(card.contracted) - card.registered)
           return (
             <View key={card.key} style={[styles.card, { borderBottomColor: theme.border }]}>
               <View style={styles.cardHead}>
@@ -164,6 +155,7 @@ export function InstalledEquipment({
                   assetTypeLabel(card.assetType),
                   card.contracted !== null ? `hợp đồng ${formatQuantity(card.contracted)} ${card.unit}`.trim() : null,
                   `đã ghi ${card.registered}`,
+                  remaining !== null ? `còn ${remaining}` : null,
                   needsSerial ? `có serial ${card.serialized}` : null,
                 ]
                   .filter(Boolean)
@@ -172,6 +164,11 @@ export function InstalledEquipment({
               {needsSerial && card.unidentified > 0 ? (
                 <Text style={[styles.meta, styles.strong, { color: theme.warning }]}>
                   Thiếu serial {card.unidentified}
+                </Text>
+              ) : null}
+              {card.contracted === null && signed && isTrackedAsset(card.assetType) ? (
+                <Text style={[styles.meta, { color: theme.danger }]}>
+                  Không phải sản phẩm của hợp đồng đã ký. Lắp đúng thiết bị hợp đồng rồi sửa hoặc xoá các dòng này.
                 </Text>
               ) : null}
               {!card.registrable && card.contracted !== null ? (
@@ -188,7 +185,7 @@ export function InstalledEquipment({
                     onPress={() => onRegister({ kind: 'lot', card, lot: lots[0]! })}
                   />
                 ) : null}
-                {editable && cardCanRegister(card, remaining) ? (
+                {editable && cardCanRegister(card, signed) ? (
                   <Button
                     label="Ghi thiết bị"
                     icon="add"
@@ -225,7 +222,7 @@ export function InstalledEquipment({
           card={listed}
           contracted={data}
           editable={editable}
-          quota={listed ? (quotas.get(listed.assetType as 'PANEL') ?? null) : null}
+          quota={listed ? productQuota(view.assets, data, listed.assetType, listed.productId) : null}
           onClose={() => setListing(null)}
           onConvert={(card, lot) => {
             setListing(null)

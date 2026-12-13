@@ -25,7 +25,7 @@ import { assetTypeLabel } from '@/lib/installation'
 import { useAppTheme } from '@/theme/theme'
 
 // Phần chẩn đoán của một hạng mục: mã lỗi từ danh mục theo loại thiết bị (hoặc lỗi thi công), hoặc ghi chưa xác định kèm hiện trạng;
-// xem trước đánh giá bảo hành. Kỹ thuật viên không tự quyết định bảo hành: kết quả do backend đánh giá, quản lý quyết định
+// xem trước đánh giá bảo hành. Kỹ thuật viên ghi dữ kiện, không tự quyết định bảo hành: backend tự xét sau khi gửi
 
 const METHODS = Object.entries(REPAIR_METHODS).map(([value, label]) => ({ value, label }))
 const scopeLabel = (scope: string) => (scope === 'INSTALLATION' ? 'Lỗi thi công' : `Lỗi ${assetTypeLabel(scope)}`)
@@ -51,7 +51,7 @@ export function EvaluationSummary({ evaluation }: { evaluation: WarrantyEvaluati
       ) : null}
       {missing.map((m) => (
         <Text key={m} style={[styles.meta, { color: theme.text }]}>
-          Cần quản lý xác nhận. {m}
+          Cần bổ sung: {m}
         </Text>
       ))}
     </View>
@@ -155,7 +155,9 @@ function EvaluationPreview({
       />
       {preview.data ? <EvaluationSummary evaluation={preview.data} /> : null}
       {preview.data ? (
-        <Text style={[styles.meta, { color: theme.textMuted }]}>Chỉ để tham khảo. Quản lý quyết định chi phí.</Text>
+        <Text style={[styles.meta, { color: theme.textMuted }]}>
+          Chỉ để xem trước. Hệ thống xét bảo hành khi bạn gửi kết quả kiểm tra.
+        </Text>
       ) : null}
       {preview.error ? <Text style={[styles.error, { color: theme.danger }]}>{errorText(preview.error)}</Text> : null}
     </View>
@@ -238,7 +240,8 @@ export function DiagnosisFields({
       />
       {draft.repairMethod === 'OFF_SITE' || draft.repairMethod === 'REPLACEMENT' ? (
         <Text style={[styles.meta, { color: theme.textMuted }]}>
-          Quản lý duyệt cách này rồi mới mang thiết bị đi hoặc thay thiết bị.
+          Hệ thống xét bảo hành xong (phần không bảo hành thì khách đồng ý và trả tiền) rồi mới mang thiết bị đi hoặc
+          thay thiết bị.
         </Text>
       ) : null}
       {picking ? (

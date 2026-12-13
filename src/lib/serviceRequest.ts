@@ -1,5 +1,5 @@
-import type { ServiceRequest, ServiceVisit } from '@/lib/api/types'
-import { hasEquipmentAway } from './pickup.ts'
+import type { ServiceItem, ServiceRequest, ServiceRequestSummary, ServiceVisit } from '@/lib/api/types'
+import { RETURN_NOTE_MAX, hasEquipmentAway } from './pickup.ts'
 import { normalizeTime } from './payment/rules.ts'
 import type { DisasterClaimView } from '@/lib/api/businessV3'
 import type { Tone } from '@/lib/status'
@@ -22,7 +22,7 @@ const STATUSES: Record<string, string> = {
   SUBMITTED: 'Chờ xếp lịch',
   SCHEDULED: 'Đã có lịch hẹn',
   IN_PROGRESS: 'Kỹ thuật viên đang làm',
-  AWAITING_DECISION: 'Chờ xét bảo hành',
+  AWAITING_DECISION: 'Đang xét bảo hành',
   AWAITING_QUOTATION: 'Chờ báo giá',
   AWAITING_CUSTOMER: 'Chờ duyệt và thanh toán báo giá',
   READY_FOR_WORK: 'Chờ xếp lịch làm',
@@ -50,7 +50,7 @@ const PURPOSES: Record<string, string> = {
 }
 
 const COVERAGES: Record<string, string> = {
-  PENDING: 'Chờ xét',
+  PENDING: 'Đang xét bảo hành',
   INSTALLATION_WARRANTY: 'Bảo hành lắp đặt',
   REPAIR_WARRANTY: 'Bảo hành sửa chữa',
   DISASTER_PROTECTION: 'Gói bảo vệ thiên tai',
@@ -120,7 +120,7 @@ export function nextStep(r: ServiceRequest, formatAppointment: (start: string, e
   if (r.status === 'NOT_COMPLETED')
     return { tone: 'neutral', title: 'Không hoàn thành', body: r.outcome ? outcomeLabel(r.outcome) : undefined }
   if (r.status === 'CLOSED_DUPLICATE') return { tone: 'neutral', title: 'Đã gộp vào một yêu cầu khác của bạn' }
-  if (r.cancellationRequestedAt) return { tone: 'info', title: 'Quản lý đang xét yêu cầu huỷ của bạn' }
+  if (r.cancellationRequestedAt) return { tone: 'info', title: 'Smart Solar đang xét yêu cầu huỷ của bạn' }
   if ((r.equipmentPickups ?? []).some((p) => p.status === 'PENDING_ACKNOWLEDGEMENT'))
     return {
       tone: 'danger',
@@ -156,7 +156,9 @@ export function nextStep(r: ServiceRequest, formatAppointment: (start: string, e
     case 'IN_PROGRESS':
       return { tone: 'info', title: 'Kỹ thuật viên đang làm tại công trình' }
     case 'AWAITING_DECISION':
-      return { tone: 'info', title: 'Smart Solar đang xét lỗi nào được bảo hành' }
+      return r.items.some((i) => i.entitlementOutcome === 'INSUFFICIENT_INFORMATION')
+        ? { tone: 'info', title: INSUFFICIENT_TEXT }
+        : { tone: 'info', title: 'Smart Solar đang xét lỗi nào được bảo hành' }
     case 'AWAITING_QUOTATION':
       return { tone: 'info', title: 'Smart Solar đang lập báo giá' }
     case 'READY_FOR_WORK':
@@ -164,12 +166,88 @@ export function nextStep(r: ServiceRequest, formatAppointment: (start: string, e
         ? { tone: 'info', title: 'Thiết bị đang được sửa', body: 'Thiết bị về thì Smart Solar hẹn lịch lắp lại.' }
         : { tone: 'info', title: 'Smart Solar đang xếp lịch làm' }
     case 'DISPUTED':
-      return { tone: 'info', title: 'Quản lý đang xem ý kiến của bạn về kết quả' }
+      return { tone: 'info', title: 'Smart Solar đang xem ý kiến của bạn về kết quả' }
     case 'REWORK_REQUIRED':
       return { tone: 'info', title: 'Smart Solar sẽ hẹn lịch làm lại' }
     default:
       return { tone: 'neutral', title: requestStatus(r).label }
   }
+}
+
+export const INSUFFICIENT_TEXT = 'Kỹ thuật viên đang bổ sung thông tin bảo hành'
+
+/** Bảo hành của một hạng mục cho khách: đang bổ sung thông tin thì không hiện giá, không hiện "chờ duyệt" */
+export function itemCoverageText(item: Pick<ServiceItem, 'coverage' | 'entitlementOutcome'>): string {
+  if (item.coverage === 'PENDING' && item.entitlementOutcome === 'INSUFFICIENT_INFORMATION') return INSUFFICIENT_TEXT
+  return coverageLabel(item.coverage)
+}
+
+/** Hạng mục còn chờ xét (chưa có giá cho khách) */
+export const itemUndecided = (item: Pick<ServiceItem, 'coverage'>) => item.coverage === 'PENDING'
+
+const STAGES = [
+  { stage: 'INSPECTION', label: 'Kiểm tra' },
+  { stage: 'REPAIR', label: 'Sửa chữa' },
+  { stage: 'ACCEPTANCE', label: 'Nghiệm thu' },
+] as const
+
+const STAGE_DETAILS: Record<string, string> = {
+  ENTITLEMENT_EVALUATION: 'Đang xét bảo hành',
+  QUOTATION: 'Báo giá',
+  CUSTOMER_APPROVAL_AND_PAYMENT: 'Thanh toán',
+  READY_TO_START: 'Chờ xếp lịch làm',
+  REWORK: 'Làm lại',
+  DISPUTE: 'Đang xem ý kiến của bạn',
+}
+
+export type StageStep = { label: string; state: 'done' | 'current' | 'todo' }
+
+/**
+ * Tiến trình 1 Kiểm tra → 2 Sửa chữa → 3 Nghiệm thu theo `stage` / `stageStep` / `stageDetail` backend tính, không tự suy ra. Bước phụ
+ * (Báo giá, Thanh toán…) hiện dưới bước đang làm. null khi máy chủ không gửi hoặc yêu cầu đã đóng (CLOSED)
+ */
+export function stageProgress(
+  r: Pick<ServiceRequestSummary, 'stage' | 'stageStep' | 'stageDetail' | 'status'>,
+): { steps: StageStep[]; detail: string | null } | null {
+  const step = r.stageStep ?? 0
+  if (!r.stage || r.stage === 'CLOSED' || step < 1) return null
+  const finished = r.status === 'COMPLETED' || r.status === 'NOT_COMPLETED'
+  return {
+    steps: STAGES.map((s, i) => ({
+      label: s.label,
+      state: i + 1 < step || (finished && i + 1 === step) ? 'done' : i + 1 === step ? 'current' : 'todo',
+    })),
+    detail: r.stageDetail ? (STAGE_DETAILS[r.stageDetail] ?? null) : null,
+  }
+}
+
+/** Một dòng cho danh sách: "Bước 2/3: Sửa chữa, Báo giá"; null khi không có tiến trình */
+export function stageText(r: Pick<ServiceRequestSummary, 'stage' | 'stageStep' | 'stageDetail' | 'status'>) {
+  const progress = stageProgress(r)
+  if (!progress) return null
+  const step = r.stageStep ?? 0
+  const current = progress.steps[step - 1]?.label ?? ''
+  return `Bước ${step}/3: ${current}${progress.detail ? `, ${progress.detail}` : ''}`
+}
+
+/** Đặt lịch lắp lại thiết bị đã sửa / thiết bị thay thế: chọn ít nhất một thiết bị, giờ mong muốn ở tương lai, ghi chú ≤ 500 */
+export function returnBookingError(d: { pickupItemIds: string[]; preferredStartsAt: string | null; note: string }) {
+  if (d.pickupItemIds.length === 0) return 'Chọn thiết bị cần lắp lại.'
+  if (!d.preferredStartsAt) return 'Nhập ngày giờ mong muốn ở tương lai, ví dụ 20/12/2026 và 08:30.'
+  if (d.note.trim().length > RETURN_NOTE_MAX) return `Ghi chú tối đa ${RETURN_NOTE_MAX} ký tự.`
+  return null
+}
+
+/** "20/12/2026" và "08:30" thành giờ Việt Nam ở tương lai; null khi sai hoặc đã qua */
+export function futureMoment(date: string, time: string, now: number): string | null {
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(date.trim())
+  const clock = normalizeTime(time)
+  if (!match || !clock) return null
+  const [day, month, year] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  const check = new Date(Date.UTC(year, month - 1, day))
+  if (check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return null
+  const iso = `${check.toISOString().slice(0, 10)}T${clock}:00+07:00`
+  return Date.parse(iso) > now ? iso : null
 }
 
 export const DISASTERS: Record<string, string> = { STORM: 'Bão', FLOOD: 'Ngập lụt', LIGHTNING: 'Sét' }

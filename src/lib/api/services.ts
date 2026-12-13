@@ -6,6 +6,8 @@ import type {
   DiagnosisCorrectionRequest,
   DiagnosticFaultView,
   FinalDocumentView,
+  ItemEntitlementOutcomeView,
+  PolicyFactRequest,
   RepairWarrantyView,
   ServiceQuotationPaymentView,
   SigningPackageView,
@@ -179,12 +181,8 @@ export const assessmentService = {
     apiGet<ListPage<CustomerDraftItem>>(
       '/customers/me/pre-surveys?status=DRAFT&sortBy=updatedAt&sortDirection=desc&page=1&pageSize=20',
     ),
-  createProfile: (body: {
-    customerType: 1 | 2
-    companyName: string | null
-    taxCode: string | null
-    note: string | null
-  }) => apiPost<{ customerId: string }>('/customers/me', body),
+  /** Chỉ khách cá nhân (B2C): không còn loại khách, tên doanh nghiệp, mã số thuế */
+  createProfile: (body: { note: string | null }) => apiPost<{ customerId: string }>('/customers/me', body),
   createSite: (body: {
     name: string
     province: string
@@ -606,15 +604,27 @@ export const visitService = {
   /** Xem trước đánh giá bảo hành; không lưu gì, không phải quyết định */
   evaluateWarranty: (id: string, assetId: string | null, faultCode: string) =>
     apiPost<WarrantyEvaluationView>(`${visitPath(id)}/warranty-evaluation`, { assetId, faultCode }),
-  /** Chẩn đoán lại hạng mục quản lý trả về hoặc chưa xác định mã lỗi */
+  /** Sửa mã lỗi / cách sửa của hạng mục chưa quyết định (kể cả hạng mục cần sửa chẩn đoán); backend tự xét lại bảo hành */
   correctDiagnosis: (id: string, itemId: string, body: DiagnosisCorrectionRequest) =>
     apiPut<VisitWarrantyContextView>(`${visitPath(id)}/items/${encode(itemId)}/diagnosis`, body),
-  /** Lỗi phát hiện thêm khi đang sửa: quản lý xét chi phí như hạng mục khác */
+  /**
+   * Ghi một dữ kiện kiểm tra (điều kiện, loại trừ, bằng chứng, nguyên nhân lỗi, điều kiện đổi mới); backend tự quyết định bảo hành và trả
+   * lại bối cảnh bảo hành. 409 AFTER_SALES_STALE_REVISION (`details.currentRevision`), AFTER_SALES_REPLACEMENT_ENTITLEMENT_FINALIZED
+   */
+  recordFact: (id: string, itemId: string, body: PolicyFactRequest) =>
+    apiPost<VisitWarrantyContextView>(`${visitPath(id)}/items/${encode(itemId)}/facts`, body),
+  /** Xét lại bảo hành các hạng mục chưa quyết định theo dữ kiện đã có (sau khi kích hoạt bảo hành, hoặc yêu cầu lập trước bản này) */
+  reevaluateEntitlement: (id: string) =>
+    apiPost<ItemEntitlementOutcomeView[]>(`${visitPath(id)}/entitlement-evaluation`),
+  /** Lỗi phát hiện thêm khi đang sửa: backend tự xét bảo hành như hạng mục khác, việc sửa vẫn tiếp tục */
   addSupplementaryItem: (id: string, body: unknown) =>
     apiPost<AfterSalesVisit>(`${visitPath(id)}/supplementary-items`, body),
-  /** Đang chờ tại công trình, mọi hạng mục đã được làm: sửa luôn trong buổi này */
-  continueRepair: (id: string, estimatedMinutes: number, partsAvailable: boolean) =>
-    apiPost<AfterSalesVisit>(`${visitPath(id)}/continue-repair`, { estimatedMinutes, partsAvailable }),
+  /**
+   * "Bắt đầu làm" sau khi kiểm tra và ở lại công trình. Không còn thời gian dự kiến (backend 9b9a1c5 bỏ qua `estimatedMinutes`). 409
+   * AFTER_SALES_PAYMENT_REQUIRED (chưa READY_FOR_WORK), AFTER_SALES_PARTS_UNAVAILABLE, AFTER_SALES_REPAIR_TIME_INSUFFICIENT (hết giờ buổi hẹn)
+   */
+  continueRepair: (id: string, partsAvailable: boolean) =>
+    apiPost<AfterSalesVisit>(`${visitPath(id)}/continue-repair`, { partsAvailable }),
   /** Thôi chờ: kết thúc buổi, quản lý hẹn buổi sửa riêng */
   finishWaiting: (id: string, note: string | null) => apiPost<AfterSalesVisit>(`${visitPath(id)}/finish`, { note }),
   /** Khách vắng hoặc không làm được: không tính tiền, quản lý hẹn lại */
@@ -719,6 +729,12 @@ export const serviceRequestService = {
   acknowledgePickup: (receiptId: string, note: string | null) =>
     apiPost<PickupReceipt>(`${servicePath}/pickup-receipts/${encode(receiptId)}/acknowledge`, { note }),
   /** Khách xác nhận đã nhận lại thiết bị (đã sửa, đã thay, hoặc trả nguyên trạng). Gửi lại không đổi gì */
+  /**
+   * Đặt lịch trả / lắp lại thiết bị đã sẵn sàng (`canBookReturn`): giờ khách muốn, Smart Solar xếp buổi. 409 AFTER_SALES_RETURN_NOT_READY,
+   * AFTER_SALES_RETURN_ALREADY_BOOKED (đã có buổi hẹn đang mở). Trả lại các phiếu nhận của yêu cầu
+   */
+  bookReturn: (requestId: string, body: { pickupItemIds: string[]; preferredStartsAt: string; note: string | null }) =>
+    apiPost<PickupReceipt[]>(`${servicePath}/requests/${encode(requestId)}/equipment-return-booking`, body),
   acknowledgeReturn: (pickupItemId: string, note: string | null) =>
     apiPost<PickupReceipt>(`${servicePath}/pickup-items/${encode(pickupItemId)}/return-acknowledgement`, { note }),
   repairWarranties: (id: string) =>

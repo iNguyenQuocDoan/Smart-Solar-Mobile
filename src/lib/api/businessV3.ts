@@ -1,4 +1,9 @@
-import type { CashConfirmationFields, PaymentAttemptView, PreSurveyEstimate } from '@/lib/api/types'
+import type {
+  CashConfirmationFields,
+  PackageSubscriptionView,
+  PaymentAttemptView,
+  PreSurveyEstimate,
+} from '@/lib/api/types'
 
 // Duyệt kỹ thuật, ký hợp đồng trong app, bảo hành theo hợp đồng và chẩn đoán có mã lỗi (Business V3). Viết tay theo record C# của
 // backend a36a92c (Modules.CustomerContracts, Modules.Warranty, Modules.AfterSales), cùng hình dạng với types/res của web.
@@ -332,6 +337,35 @@ export type ServiceItemDiagnosisView = {
   repairWarrantyEndsAt: string | null
   requiredRemedies: string[] | null
   payableRemedies: string[] | null
+  /** Đổi mới miễn phí (thiết bị của hãng): ELIGIBLE | NOT_ELIGIBLE | REQUIRES_REVIEW */
+  replacementEligibilityResult?: string | null
+  replacementEvaluation?: ReplacementEligibilityView | null
+  /**
+   * Kết quả tự xét bảo hành (9b9a1c5): DECIDED (xem `coverage`) | INSUFFICIENT_INFORMATION (thiếu `missingInformation`) |
+   * DIAGNOSIS_UNRESOLVED | AWAITING_CLAIM_DECISION | LEGACY_DECISION_REQUIRED; null khi hạng mục đã đóng mà chưa từng xét
+   */
+  entitlementOutcome?: string | null
+  /** Thông tin kỹ thuật viên còn phải bổ sung, dạng "MANUFACTURER: CONDITIONS: …" hoặc "repairMethod" */
+  missingInformation?: string[] | null
+}
+
+/** Xét đổi mới miễn phí của một thiết bị; ngày tính từ ngày bắt đầu bảo hành gốc */
+export type ReplacementEligibilityView = {
+  result: string
+  reasonCodes: string[]
+  explanation: string
+  policySnapshotId: string | null
+  replacementDurationMonths: number | null
+  replacementStartsAt: string | null
+  replacementEndsAt: string | null
+  withinReplacementPeriod: boolean | null
+  faultReplacementEligible: boolean | null
+  replacementConditions: string | null
+  replacementExclusions: string | null
+  missingConditions: string[]
+  incidentAt: string
+  evaluatedAt: string
+  basis?: string
 }
 
 export type AssetWarrantyContextView = {
@@ -372,6 +406,34 @@ export type VisitWarrantyContextView = {
   assets: AssetWarrantyContextView[]
   disasterClaim: { claimId: string; status: string; disasterType: string } | null
   items: ServiceItemDiagnosisView[]
+  /** Gửi lại làm `expectedRevision` khi ghi một dữ kiện */
+  requestRevision?: number
+  /** Gói dịch vụ đã mua của công trình, tách riêng với bảo hành gốc */
+  purchasedPackages?: PackageSubscriptionView[] | null
+}
+
+/** POST …/visits/{visitId}/entitlement-evaluation: kết quả xét lại từng hạng mục chưa quyết định */
+export type ItemEntitlementOutcomeView = {
+  itemId: string
+  outcome: string
+  coverage: string | null
+  explanation: string
+  reasons: string[]
+  missingInformation: string[]
+}
+
+/**
+ * POST …/visits/{visitId}/items/{itemId}/facts: một dữ kiện kiểm tra cho loại bảo hành đang xét. CONDITIONS (SATISFIED | NOT_SATISFIED),
+ * EXCLUSIONS (NOT_APPLICABLE | APPLIES), EVIDENCE (SUFFICIENT | INSUFFICIENT, SUFFICIENT cần `evidenceIds`); đổi mới miễn phí:
+ * DEFECT_CAUSE (PRODUCT_DEFECT cần `evidenceIds` | NOT_PRODUCT_DEFECT), REPLACE_CONDITIONS, REPLACE_EXCLUSIONS
+ */
+export type PolicyFactRequest = {
+  warrantyType: string
+  fact: string
+  outcome: string
+  evidenceIds: string[]
+  reason: string
+  expectedRevision: number
 }
 
 export type RepairWarrantyView = {

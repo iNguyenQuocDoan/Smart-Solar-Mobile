@@ -35,8 +35,10 @@ import {
   canWork,
   completionChecklist,
   completionReady,
+  differenceText,
   equipmentCards,
   installationStatus,
+  mismatchDifferences,
   nextStep,
   showsWork,
   temporaryLots,
@@ -332,6 +334,12 @@ function CompletionReport({
           }))
           setUnidentified(rows[0]?.assetId ?? null)
           return setError(`Còn ${unitsText(counts) || 'thiết bị'} chưa có serial. Bổ sung serial rồi gửi lại.`)
+        }
+        if (e instanceof ApiError && e.code === 'INSTALLATION_CONTRACTED_EQUIPMENT_MISMATCH') {
+          const differences = mismatchDifferences(e.details)
+          return setError(
+            differences.length > 0 ? `${errorText(e)} ${differences.map(differenceText).join('; ')}.` : errorText(e),
+          )
         }
         setError(errorText(e))
       })

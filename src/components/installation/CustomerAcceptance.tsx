@@ -6,9 +6,11 @@ import { useDecideAcceptance } from '@/hooks/queries'
 import { ApiError } from '@/lib/api/errors'
 import type { CustomerProject } from '@/lib/api/types'
 import {
+  CONTRACT_MISMATCH_TEXT,
   acceptanceBody,
   acceptanceErrorText,
   acceptanceNeedsReload,
+  equipmentMismatch,
   REWORK_REASON_MAX,
   reworkReasonError,
 } from '@/lib/customerAcceptance'
@@ -62,6 +64,9 @@ export function CustomerAcceptance({ project, reload }: { project: CustomerProje
       <Text style={[styles.body, { color: theme.text }]}>
         Kỹ thuật viên đã báo lắp xong. Kiểm tra công trình, ảnh thi công và thiết bị rồi nghiệm thu.
       </Text>
+      {equipmentMismatch(project) ? (
+        <Text style={[styles.body, { color: theme.warning }]}>{CONTRACT_MISMATCH_TEXT}</Text>
+      ) : null}
       {rework ? (
         <View style={styles.stack}>
           <Field

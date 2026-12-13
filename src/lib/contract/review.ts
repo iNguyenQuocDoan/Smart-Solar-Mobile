@@ -109,7 +109,27 @@ const IDENTITY_ALIASES = ['identityNumber', 'identityDocumentNumber', 'idNumber'
 /** Khoá sẽ thay họ tên của tài khoản: backend từ chối, ứng dụng không bao giờ gửi */
 const NAME_KEYS = ['customerName', 'customerFullName', 'fullName', 'name'].map((k) => k.toLowerCase())
 
+/**
+ * Khoá thông tin doanh nghiệp: Smart Solar chỉ phục vụ khách cá nhân (B2C, backend 9b9a1c5), PUT …/supplement trả 400 VALIDATION_FAILED.
+ * Bảng nháp còn khoá này thì ứng dụng bỏ khỏi ô nhập (lần lưu sau gửi cả bảng nên khoá mất; backend cũng tự bỏ lúc hoàn tất). Hợp đồng
+ * đã ký không đổi
+ */
+const CORPORATE_KEYS = [
+  'companyName',
+  'businessName',
+  'enterpriseName',
+  'taxCode',
+  'taxNumber',
+  'businessRegistrationNumber',
+  'representativeName',
+  'representativeTitle',
+  'representativePosition',
+  'representativePhone',
+  'representativeEmail',
+].map((k) => k.toLowerCase())
+
 export const isIdentityKey = (key: string) => IDENTITY_ALIASES.includes(key.trim().toLowerCase())
+export const isCorporateKey = (key: string) => CORPORATE_KEYS.includes(key.trim().toLowerCase())
 export const isNameKey = (key: string) => NAME_KEYS.includes(key.trim().toLowerCase())
 
 export type SupplementRow = { key: string; value: string }
@@ -124,7 +144,7 @@ export function supplementRows(supplement: unknown): SupplementRow[] {
   let identity: string | null = null
   for (const [key, raw] of Object.entries(supplement)) {
     const value = typeof raw === 'string' ? raw : String(raw)
-    if (isNameKey(key)) continue
+    if (isNameKey(key) || isCorporateKey(key)) continue
     if (isIdentityKey(key)) {
       // Khoá chuẩn ưu tiên, rồi tới khoá cũ (như backend đọc)
       if (identity === null || key === IDENTITY_KEY) identity = value
@@ -177,6 +197,7 @@ export function supplementError(rows: SupplementRow[], customer: unknown): strin
     seen.add(key)
     if (isNameKey(key)) return 'Họ tên khách lấy từ tài khoản của khách, không ghi ở đây.'
     if (isIdentityKey(key)) return `Chỉ ghi ${IDENTITY_LABEL} một lần.`
+    if (isCorporateKey(key)) return 'Smart Solar chỉ ký với khách cá nhân: không ghi thông tin doanh nghiệp.'
     if (known.has(key.toLowerCase())) return `Hợp đồng đã có "${key}" nên không ghi lại được.`
     if (FORBIDDEN.has(key.replaceAll('_', '').toLowerCase()))
       return `Không ghi "${key}" ở đây được: giá, số lượng, bảo hành lấy từ báo giá và chính sách.`
@@ -199,7 +220,7 @@ export function customerFullName(customer: unknown) {
  */
 export function supplementBody(rows: SupplementRow[]) {
   const entries = rows
-    .filter((r) => !isNameKey(r.key))
+    .filter((r) => !isNameKey(r.key) && !isCorporateKey(r.key))
     .map((r) => [r.key.trim(), r.key === IDENTITY_KEY ? r.value.replaceAll(' ', '').trim() : r.value.trim()] as const)
     .filter(([key, value]) => key !== IDENTITY_KEY || value !== '')
   return entries.length ? Object.fromEntries(entries) : null

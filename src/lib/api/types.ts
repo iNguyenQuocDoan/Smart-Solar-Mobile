@@ -429,6 +429,8 @@ export type CustomerProject = {
   assets: ProjectAsset[]
   evidence?: ProjectEvidence[]
   acceptances?: ProjectAcceptance[]
+  /** So thiết bị đã lắp với hợp đồng đã ký; CONTRACT_MISMATCH: đang lắp khác hợp đồng, Smart Solar sẽ lắp đúng thiết bị đã ký */
+  equipment?: { status: string } | null
 }
 
 /** POST …/installation-projects/{id}/acceptance. Yêu cầu sửa lại thì `reason` bắt buộc (≤ 2000 ký tự) */
@@ -803,7 +805,8 @@ export type ContractedItem = {
   trackingKind: string
   actualQuantity: number | null
   quantityDifference: number | null
-  /** Chỉ tấm pin, inverter: lệch thì cần quản lý duyệt */
+  /** Tên giữ để tương thích (backend 9b9a1c5 không còn duyệt đổi thiết bị): lệch hợp đồng thì chặn báo hoàn thành. Đúng với tấm pin,
+   * inverter, pin lưu trữ, đồng hồ điện */
   approvalRelevant: boolean
   materialUsageId: string | null
 }
@@ -884,7 +887,10 @@ export type InstallationProject = {
     decidedBy: string | null
   }[]
   equipment?: {
-    /** MATCHES | SUBSTITUTION_APPROVAL_REQUIRED | SUBSTITUTION_APPROVED | ... */
+    /**
+     * MATCHES | NOT_COMPARABLE | CONTRACT_MISMATCH (đang lắp khác hợp đồng: phải lắp đúng thiết bị đã ký) | SUBSTITUTION_APPROVED (chỉ là lịch
+     * sử của công trình đã bàn giao) | NOT_CHECKED_AT_HANDOVER
+     */
     status: string
     differences: {
       productId: string
@@ -1315,6 +1321,11 @@ export type ServiceItem = {
   /** REPAIR | REPLACEMENT | PARTS | LABOR | TRANSPORT: phần bảo hành chịu và phần khách trả */
   coveredRemedies?: string[] | null
   payableRemedies?: string[] | null
+  /**
+   * Kết quả tự xét bảo hành của backend (9b9a1c5): DECIDED | INSUFFICIENT_INFORMATION | DIAGNOSIS_UNRESOLVED | AWAITING_CLAIM_DECISION |
+   * LEGACY_DECISION_REQUIRED; null khi hạng mục đã đóng mà chưa từng xét
+   */
+  entitlementOutcome?: string | null
 }
 
 /** `visitId`: buổi hẹn đã gắn ảnh; view buổi hẹn trả cả ảnh của các buổi trước trong cùng yêu cầu */
@@ -1375,8 +1386,19 @@ export type PickupItem = {
   originalDisposition: string | null
   /** Thiết bị về tới Smart Solar (chưa lắp lại) */
   receivedBackAt?: string | null
-  /** AWAITING_REPLACEMENT_DEVICE | FINANCIAL_ELIGIBILITY_UNRESOLVED */
+  /** AWAITING_REPLACEMENT_DEVICE | ENTITLEMENT_INFORMATION_REQUIRED | FINANCIAL_ELIGIBILITY_UNRESOLVED | RESOLUTION_REQUIRED */
   replacementBlocker?: string | null
+  /** WARRANTY: đổi mới miễn phí (backend đã xét); PURCHASED: thay có trả tiền theo cách cũ */
+  replacementFunding?: string | null
+  /** Kết quả xét đổi mới chốt lúc ghi sửa không được: ELIGIBLE | NOT_ELIGIBLE | REQUIRES_REVIEW */
+  replacementEligibilityResult?: string | null
+  /** Thiết bị (đã sửa, thiết bị thay, hoặc trả nguyên trạng) đã sẵn sàng trả */
+  returnReadyAt?: string | null
+  /** Khách đã đặt lịch trả / lắp lại, giờ khách muốn */
+  returnBookedAt?: string | null
+  returnPreferredStartsAt?: string | null
+  /** Khách đặt lịch trả / lắp lại được ngay */
+  canBookReturn?: boolean
   /** Quản lý đã cho trả thiết bị chưa sửa được */
   unrepairedReturnAuthorizedAt?: string | null
   handedBackAt?: string | null
@@ -1455,6 +1477,14 @@ export type ServiceRequestSummary = {
   projectId: string
   description: string
   createdAt: string
+  /**
+   * Tiến độ do backend tính (9b9a1c5), danh sách và chi tiết giống nhau; app không tự suy ra. INSPECTION (1 Kiểm tra) | REPAIR (2 Sửa
+   * chữa) | ACCEPTANCE (3 Nghiệm thu) | CLOSED (bước 0). Máy chủ cũ không gửi
+   */
+  stage?: string | null
+  stageStep?: number
+  /** Bước phụ: ENTITLEMENT_EVALUATION | QUOTATION | CUSTOMER_APPROVAL_AND_PAYMENT | READY_TO_START | REWORK | DISPUTE */
+  stageDetail?: string | null
 }
 
 export type ServiceVisit = {
@@ -1490,6 +1520,8 @@ export type ServiceRequest = ServiceRequestSummary & {
   claim?: DisasterClaimView | null
   evidence: ServiceEvidence[]
   equipmentPickups?: PickupReceipt[] | null
+  /** Gói dịch vụ đã mua của công trình, tách riêng với bảo hành gốc (mọi trạng thái; `entitlementState` cho biết gói nào đang bảo vệ) */
+  purchasedPackages?: PackageSubscriptionView[] | null
 }
 
 /** Hạn bảo hành lắp đặt và thiết bị của một công trình đã bàn giao */
@@ -1502,6 +1534,8 @@ export type WarrantyView = {
   /** NOT_HANDED_OVER | NOT_RECORDED | ACTIVE | EXPIRED */
   warrantyStatus: string
   assets: InstalledAsset[]
+  /** Gói dịch vụ đã mua của công trình (riêng với bảo hành gốc của thiết bị) */
+  subscriptions?: PackageSubscriptionView[] | null
 }
 
 // ---------- Gói bảo vệ thiên tai mua riêng của khách (luồng 4, CustomerAfterSales) ----------
@@ -1663,6 +1697,13 @@ export type PackageSubscriptionView = {
   contractServicePackageId?: string | null
   /** Có khi kỳ này gia hạn một kỳ PANEL trước đó */
   renewsSubscriptionId?: string | null
+  /**
+   * Gói có đang bảo vệ không, backend tính theo trạng thái và kỳ của chính gói (9b9a1c5): PENDING_PAYMENT | NOT_YET_EFFECTIVE |
+   * WAITING_PERIOD | ACTIVE | EXPIRED | INACTIVE. Chỉ ACTIVE là đang hiệu lực; máy chủ cũ không gửi
+   */
+  entitlementState?: string | null
+  /** Hết thời gian chờ (gói thiên tai), null khi kỳ không có thời gian chờ */
+  waitingPeriodEndsAt?: string | null
 }
 
 /** POST /customers/me/after-sales/purchases. Gói theo tấm pin: `includeContract` luôn false, 100% trả trước */

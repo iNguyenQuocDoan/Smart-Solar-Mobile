@@ -192,14 +192,16 @@ const messages: Record<string, string> = {
   INSTALLATION_DUPLICATE_SERIAL:
     'Serial đã được ghi trên hệ thống (ở công trình này hoặc công trình khác). Không có gì được ghi, kiểm tra lại nhãn.',
   INSTALLATION_ASSET_PRODUCT_VALIDATION_FAILED:
-    'Sản phẩm đã chọn không đúng loại thiết bị hoặc đã ngừng bán. Chọn lại.',
+    'Sản phẩm không đúng loại thiết bị, hãng / model khác danh mục, hoặc thiết bị chưa chọn sản phẩm của hợp đồng. Chọn lại sản phẩm.',
   INSTALLATION_ASSET_QUANTITY_VALIDATION_FAILED: 'Số lượng chưa hợp lệ: ghi từ 1 đến 10.000 thiết bị.',
   INSTALLATION_SERIAL_BATCH_VALIDATION_FAILED: 'Danh sách hoặc dải serial chưa hợp lệ. Sửa ô được đánh dấu.',
   INSTALLATION_ASSET_QUANTITY_EXCEEDED:
-    'Vượt số lượng theo hợp đồng. Sửa hoặc xoá dòng ghi nhầm trước; thiết bị khác loại chỉ thay thế, không cộng thêm.',
+    'Vượt số lượng của sản phẩm theo hợp đồng đã ký. Sửa hoặc xoá dòng ghi nhầm trước.',
+  INSTALLATION_EQUIPMENT_NOT_CONTRACTED:
+    'Thiết bị này không phải sản phẩm trong hợp đồng đã ký. Chỉ lắp và ghi đúng sản phẩm của hợp đồng; thiếu thiết bị thì chờ, không đổi sang sản phẩm khác.',
+  INSTALLATION_CONTRACTED_EQUIPMENT_MISMATCH:
+    'Thiết bị đã ghi chưa đúng sản phẩm và số lượng của hợp đồng đã ký. Lắp đúng thiết bị hợp đồng và sửa các dòng ghi.',
   INSTALLATION_SERIALS_REQUIRED: 'Còn tấm pin hoặc inverter chưa có serial. Bổ sung serial rồi gửi lại báo cáo.',
-  INSTALLATION_SUBSTITUTION_APPROVAL_REQUIRED:
-    'Thiết bị đã ghi khác hợp đồng. Chờ quản lý duyệt thay đổi rồi mới gửi được báo cáo hoàn thành.',
   INSTALLATION_ASSET_NOT_FOUND: 'Dòng thiết bị này không còn (có thể đã xoá). Đã tải lại.',
   INSTALLATION_ASSET_UNCHANGED: 'Thông tin không đổi so với lúc ghi.',
   INSTALLATION_ASSET_PROTECTED: 'Thiết bị này đã có bảo hành hoặc lịch sử sau bán nên không sửa, xoá được.',
@@ -216,7 +218,8 @@ const messages: Record<string, string> = {
   AFTER_SALES_INVALID_STATE: 'Buổi hẹn vừa đổi trạng thái nên không làm được thao tác này. Đã tải lại.',
   AFTER_SALES_STALE_REVISION: 'Dữ liệu vừa được cập nhật ở nơi khác. Đã tải lại, kiểm tra rồi thử lại.',
   AFTER_SALES_REASON_REQUIRED: 'Ghi lý do.',
-  AFTER_SALES_PAYMENT_REQUIRED: 'Khách chưa thanh toán phần phải trả nên chưa làm được.',
+  AFTER_SALES_PAYMENT_REQUIRED:
+    'Chưa làm được: còn hạng mục thiếu thông tin bảo hành (bổ sung dữ kiện kiểm tra), hoặc khách chưa đồng ý và trả tiền báo giá.',
   AFTER_SALES_EVIDENCE_REQUIRED: 'Cần ít nhất một ảnh hiện trường của buổi này trước khi gửi báo cáo.',
   AFTER_SALES_ASSET_NOT_FOUND: 'Thiết bị đã chọn không thuộc công trình này.',
   AFTER_SALES_PROJECT_NOT_FOUND: 'Không tìm thấy công trình này trong tài khoản của bạn.',
@@ -241,25 +244,40 @@ const messages: Record<string, string> = {
   AFTER_SALES_DIAGNOSIS_UNRESOLVED:
     'Có hạng mục chưa xác định được lỗi hoặc đang chờ sửa chẩn đoán. Làm rõ trước khi báo giá hay sửa.',
   AFTER_SALES_REPAIR_METHOD_NOT_APPROVED:
-    'Quản lý chưa duyệt cách sửa này cho thiết bị (mang đi sửa hoặc thay thiết bị).',
+    'Cách sửa này chưa được chấp nhận cho thiết bị: hạng mục chưa được xét bảo hành xong hoặc chưa được phép làm.',
   AFTER_SALES_REPAIR_POLICY_MISSING:
     'Chưa có chính sách bảo hành sửa chữa đang áp dụng nên chưa báo giá được. Báo quản lý.',
   AFTER_SALES_PARTIAL_REMEDY_UNDETERMINED:
-    'Chưa tách được phần bảo hành chịu và phần khách trả của một hạng mục. Nhờ quản lý xem lại quyết định của hạng mục đó.',
+    'Chưa tách được phần bảo hành chịu và phần khách trả của một hạng mục. Báo văn phòng Smart Solar.',
   AFTER_SALES_COVERED_COMPONENT_CHARGED: 'Báo giá đang tính tiền phần bảo hành đã chịu. Bỏ phần đó rồi gửi lại.',
   AFTER_SALES_REPLACEMENT_FUNDING_UNRESOLVED:
-    'Chưa xác định thiết bị thay thế do bảo hành chịu hay khách trả. Chờ quản lý quyết định.',
+    'Chưa xác định thiết bị thay thế do bảo hành chịu hay khách trả. Báo văn phòng Smart Solar.',
+  AFTER_SALES_REPLACEMENT_ENTITLEMENT_FINALIZED:
+    'Quyền đổi mới của thiết bị đã được chốt khi ghi sửa không thành công; dữ kiện mới không làm thay đổi kết quả.',
+  AFTER_SALES_REPLACEMENT_PRODUCT_BLOCKED:
+    'Không xác định được sản phẩm gốc của thiết bị trong danh mục nên chưa thay miễn phí được. Báo văn phòng Smart Solar, không thay bằng sản phẩm khác.',
+  AFTER_SALES_REPLACEMENT_PRODUCT_INCOMPATIBLE:
+    'Thiết bị thay miễn phí phải đúng sản phẩm của thiết bị cũ (hãng, model theo danh mục). Kiểm tra lại thiết bị mới.',
+  AFTER_SALES_RETURN_NOT_READY: 'Thiết bị chưa sẵn sàng để trả. Smart Solar sẽ báo khi thiết bị về.',
+  AFTER_SALES_RETURN_ALREADY_BOOKED:
+    'Yêu cầu đã có buổi hẹn đang mở; kỹ thuật viên sẽ trả thiết bị trong buổi đó. Xác nhận giờ hẹn hoặc liên hệ Smart Solar để đổi giờ.',
+  AFTER_SALES_COVERAGE_DECIDED_AUTOMATICALLY: 'Hạng mục này được hệ thống tự xét bảo hành theo dữ kiện kiểm tra.',
   AFTER_SALES_FINANCIAL_RESOLUTION_PENDING: 'Còn khoản thanh toán đang được đối soát nên chưa kết thúc yêu cầu được.',
   AFTER_SALES_PAID_CANCELLATION_UNSUPPORTED:
     'Việc đã thanh toán không huỷ được trên ứng dụng. Smart Solar không xử lý hoàn tiền trong ứng dụng; liên hệ Smart Solar.',
-  AFTER_SALES_EVALUATION_FACTS_MISSING: 'Còn thông tin cần quản lý xác nhận trước khi quyết định bảo hành.',
+  AFTER_SALES_EVALUATION_FACTS_MISSING: 'Còn dữ kiện kiểm tra chưa ghi nên chưa xét xong bảo hành.',
   AFTER_SALES_COVERAGE_NOT_SUPPORTED: 'Kết quả đánh giá bảo hành không cho phép cách tính chi phí này.',
   AFTER_SALES_REPAIR_TIME_INSUFFICIENT:
-    'Thời gian còn lại của buổi không đủ để sửa. Kết thúc buổi, quản lý sẽ hẹn buổi sửa.',
-  AFTER_SALES_PARTS_UNAVAILABLE: 'Chưa có đủ vật tư. Kết thúc buổi, quản lý sẽ hẹn khi có vật tư.',
+    'Đã hết giờ của buổi hẹn này. Kết thúc buổi, Smart Solar sẽ hẹn buổi sửa riêng.',
+  AFTER_SALES_PARTS_UNAVAILABLE: 'Chưa có đủ vật tư. Kết thúc buổi, Smart Solar sẽ hẹn buổi sửa khi có vật tư.',
   SERVICE_QUOTATION_NOT_FOUND: 'Không tìm thấy báo giá sửa chữa này, hoặc bạn không phụ trách yêu cầu.',
   SERVICE_QUOTATION_EXPIRED: 'Báo giá sửa chữa đã hết hạn. Lập báo giá mới.',
-  SERVICE_QUOTATION_PRODUCT_UNAVAILABLE: 'Có sản phẩm đã ngừng bán hoặc không bán bằng VND. Chọn sản phẩm khác.',
+  SERVICE_QUOTATION_PRODUCT_UNAVAILABLE:
+    'Có sản phẩm đã ngừng bán, không bán bằng VND, hoặc khác loại với thiết bị được thay. Chọn sản phẩm khác.',
+  QUOTATION_EQUIPMENT_REQUIRED:
+    'Báo giá lắp đặt cần ít nhất một thiết bị trong danh mục (tấm pin, inverter, pin lưu trữ hoặc đồng hồ điện). Nhân công, vận chuyển, vật tư không đủ để lắp đặt.',
+  CONTRACT_EQUIPMENT_REQUIRED:
+    'Báo giá của hợp đồng không có thiết bị trong danh mục (tấm pin, inverter, pin lưu trữ hoặc đồng hồ điện). Sửa báo giá trong giỏ hàng rồi hoàn tất lại.',
   SERVICE_QUOTATION_PRICE_MISSING: 'Có sản phẩm chưa có giá trong danh mục. Đổi sản phẩm hoặc nhờ quản trị ghi giá.',
   SERVICE_ITEM_NOT_FOUND: 'Không tìm thấy hạng mục này. Đã tải lại.',
   SERVICE_VISIT_NOT_FOUND: 'Không tìm thấy buổi hẹn này, hoặc buổi không còn giao cho bạn.',

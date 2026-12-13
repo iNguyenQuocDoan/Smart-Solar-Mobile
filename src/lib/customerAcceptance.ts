@@ -30,9 +30,14 @@ export function acceptanceBody(
   }
 }
 
+/** Câu cho khách khi thiết bị đang lắp khác hợp đồng đã ký (backend 9b9a1c5 không còn duyệt đổi thiết bị) */
+export const CONTRACT_MISMATCH_TEXT = 'Thiết bị lắp đặt khác hợp đồng — SmartSolar sẽ lắp đúng thiết bị đã ký.'
+
+/** Công trình đang lắp khác hợp đồng đã ký */
+export const equipmentMismatch = (p: Pick<CustomerProject, 'equipment'>) => p.equipment?.status === 'CONTRACT_MISMATCH'
+
 const ERRORS: Record<string, string> = {
-  INSTALLATION_SUBSTITUTION_APPROVAL_REQUIRED:
-    'Thiết bị đã lắp khác hợp đồng và Smart Solar chưa duyệt thay đổi. Bạn nghiệm thu được sau khi Smart Solar duyệt.',
+  INSTALLATION_CONTRACTED_EQUIPMENT_MISMATCH: `${CONTRACT_MISMATCH_TEXT} Bạn nghiệm thu được khi thiết bị đúng hợp đồng.`,
   INSTALLATION_INVALID_STATE: 'Công trình vừa đổi trạng thái nên chưa nghiệm thu được. Đã tải lại.',
   INSTALLATION_STALE_REVISION: 'Công trình vừa được cập nhật. Đã tải lại, xem lại rồi nghiệm thu.',
 }

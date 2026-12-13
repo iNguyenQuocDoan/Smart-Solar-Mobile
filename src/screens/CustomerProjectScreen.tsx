@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { StyleSheet, Text, View } from 'react-native'
 import { WarrantySchedule } from '@/components/contract/WarrantySchedule'
 import { CustomerAcceptance } from '@/components/installation/CustomerAcceptance'
+import { PurchasedPackages } from '@/components/packages/PurchasedPackages'
 import { PhotoGrid } from '@/components/Photos'
 import { ProjectAssetRows } from '@/components/ProjectAssets'
 import { EnergyRows } from '@/components/ProjectEnergy'
@@ -152,6 +153,18 @@ function WarrantyCommitments({ contractId }: { contractId: string }) {
   )
 }
 
+/** Gói đã mua tách riêng khỏi bảo hành gốc và đổi mới miễn phí: kỳ gói không cộng vào bảo hành của hãng */
+function ProjectPackages({ projectId }: { projectId: string }) {
+  const subscriptions = useWarranty(projectId).data?.subscriptions
+  if (!subscriptions) return null
+  return (
+    <Panel>
+      <SectionTitle>Gói dịch vụ đã mua</SectionTitle>
+      <PurchasedPackages packages={subscriptions} />
+    </Panel>
+  )
+}
+
 export function CustomerProjectScreen() {
   const router = useRouter()
   const { id = '' } = useLocalSearchParams<{ id: string }>()
@@ -186,6 +199,7 @@ export function CustomerProjectScreen() {
           ) : null}
           {p.handoverAt ? <Replacements projectId={p.projectId} /> : null}
           <WarrantyCommitments contractId={p.contractId} />
+          {p.handoverAt ? <ProjectPackages projectId={p.projectId} /> : null}
           {evidence.length > 0 ? (
             <Panel>
               <SectionTitle detail={`${evidence.length} ảnh`}>Ảnh thi công</SectionTitle>

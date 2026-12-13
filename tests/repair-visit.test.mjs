@@ -3,12 +3,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   continueError,
+  finishLabel,
   inspectionBody,
   inspectionError,
   newItem,
   replaceableItems,
+  replacementBlockedText,
   replacementError,
   workReportBody,
+  workResultError,
 } from '../src/lib/afterSalesVisit.ts'
 import { canCorrect, correctionBody, faultScopes, missingConditions, needsCorrection } from '../src/lib/diagnosis.ts'
 import {
@@ -77,12 +80,15 @@ test('missingConditions: giữ nguyên nội dung chính sách', () => {
   ])
 })
 
-test('sửa luôn: số phút hợp lệ và xong trước giờ kết thúc buổi', () => {
+test('sửa luôn: không còn ô ước tính phút; cần đủ vật tư và buổi chưa hết giờ (9b9a1c5)', () => {
   const visit = { endsAt: '2026-12-11T12:00:00+07:00' }
   const now = Date.parse('2026-12-11T11:00:00+07:00')
-  assert.equal(continueError('60', visit, now), null)
-  assert.match(continueError('61', visit, now), /không đủ/)
-  for (const bad of ['', '0', '481', '1.5', 'abc']) assert.match(continueError(bad, visit, now), /số phút/)
+  assert.equal(continueError(true, visit, now), null)
+  assert.match(continueError(false, visit, now), /vật tư/)
+  assert.match(continueError(true, visit, Date.parse('2026-12-11T12:00:00+07:00')), /hết giờ/)
+  assert.equal(finishLabel('INSPECTION'), 'Hoàn thành kiểm tra')
+  assert.equal(finishLabel('REPAIR'), 'Hoàn thành sửa chữa')
+  assert.equal(finishLabel('MAINTENANCE'), 'Hoàn thành bảo trì')
 })
 
 const service = (itemId, extra = {}) => ({
@@ -94,7 +100,7 @@ const service = (itemId, extra = {}) => ({
   ...extra,
 })
 
-test('thay thiết bị: chỉ hạng mục quản lý đã duyệt, đủ serial và không trùng', () => {
+test('thay thiết bị: chỉ hạng mục có cách thay đã chấp nhận, đủ serial và không trùng', () => {
   const visit = { items: [service('i1'), service('i2', { assetId: 'a2' })] }
   const diagnoses = [
     { itemId: 'i1', repairMethod: 'REPLACEMENT', repairMethodApproved: true },
@@ -109,17 +115,77 @@ test('thay thiết bị: chỉ hạng mục quản lý đã duyệt, đủ seria
   assert.match(replacementError(items, {}), /thiết bị mới/)
   assert.equal(replacementError(items, { i1: device }), null)
   assert.match(replacementError(visit.items, { i1: device, i2: { ...device, serialNumber: 'SN1' } }), /cùng serial/)
-  const body = workReportBody(visit, 'xong', {}, '', new Set(), { i1: device })
+  // Chưa đánh dấu xong thì không gửi kết quả, không gửi thiết bị mới
+  assert.deepEqual(workReportBody(visit, 'xong', {}, '', new Set(), { i1: device }).replacements, [])
+  const done = { workResult: ' ok ', partsUsed: '', done: true }
+  const body = workReportBody(visit, 'xong', { i1: done }, '', new Set(), { i1: device })
+  assert.deepEqual(body.results, [{ itemId: 'i1', workResult: 'ok', partsUsed: null }])
+  // Khách mua, đã chọn sản phẩm: hãng, model lấy theo sản phẩm ở backend
   assert.deepEqual(body.replacements, [
     {
       replacedAssetId: 'a1',
-      manufacturer: 'Sungrow',
-      model: 'SG10',
+      manufacturer: null,
+      model: null,
       serialNumber: 'sn1',
       specifications: null,
       productId: 'p1',
     },
   ])
+  const typed = { ...device, productId: null }
+  assert.deepEqual(workReportBody(visit, 'xong', { i1: done }, '', new Set(), { i1: typed }).replacements[0], {
+    replacedAssetId: 'a1',
+    manufacturer: 'Sungrow',
+    model: 'SG10',
+    serialNumber: 'sn1',
+    specifications: null,
+    productId: null,
+  })
+  assert.match(replacementError(items, { i1: { ...typed, model: ' ' } }), /hãng, model và serial/)
+})
+
+test('thay miễn phí: chỉ serial; không gửi sản phẩm, hãng, model (backend lấy của thiết bị cũ)', () => {
+  const visit = { items: [service('i1', { coverage: 'MANUFACTURER_WARRANTY' })] }
+  const free = { manufacturer: '', model: '', serialNumber: 'NEW1', specifications: '', productId: 'other' }
+  assert.equal(replacementError(visit.items, { i1: free }), null)
+  assert.match(replacementError(visit.items, { i1: { ...free, serialNumber: '' } }), /serial/)
+  const body = workReportBody(visit, 'xong', { i1: { workResult: '', partsUsed: '', done: true } }, '', new Set(), {
+    i1: free,
+  })
+  assert.deepEqual(body.replacements, [
+    {
+      replacedAssetId: 'a1',
+      manufacturer: null,
+      model: null,
+      serialNumber: 'NEW1',
+      specifications: null,
+      productId: null,
+    },
+  ])
+  assert.match(
+    replacementBlockedText('AFTER_SALES_REPLACEMENT_PRODUCT_BLOCKED', { reason: 'ORIGINAL_PRODUCT_UNKNOWN' }),
+    /không thay/,
+  )
+  assert.match(
+    replacementBlockedText('AFTER_SALES_REPLACEMENT_PRODUCT_BLOCKED', { reason: 'ORIGINAL_PRODUCT_UNAVAILABLE' }),
+    /không còn trong danh mục/,
+  )
+  assert.equal(replacementBlockedText('AFTER_SALES_DUPLICATE_SERIAL', null), null)
+})
+
+test('hoàn thành sửa chữa: mỗi hạng mục chọn xong / chưa xong; chưa xong thì ghi lý do', () => {
+  const visit = { items: [service('i1'), service('i2', { assetId: 'a2' })] }
+  const done = { workResult: '', partsUsed: '', done: true }
+  const open = { workResult: '', partsUsed: '', done: false }
+  assert.match(workResultError(visit, { i1: done }, '', new Set()), /Inverter/)
+  assert.match(workResultError(visit, { i1: done, i2: open }, ' ', new Set()), /Chưa xong vì sao/)
+  assert.equal(workResultError(visit, { i1: done, i2: open }, 'thiếu linh kiện', new Set()), null)
+  assert.equal(workResultError(visit, { i1: done }, '', new Set(['i2'])), null)
+  const body = workReportBody(visit, 'xong', { i1: done, i2: open }, 'thiếu linh kiện', new Set())
+  assert.deepEqual(
+    body.results.map((r) => r.itemId),
+    ['i1'],
+  )
+  assert.equal(body.findingNote, 'thiếu linh kiện')
 })
 
 const part = (extra = {}) => ({

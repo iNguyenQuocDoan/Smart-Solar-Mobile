@@ -91,21 +91,31 @@ test('bước Lắp đặt: trả lời phân công, bắt đầu, đang làm, c
   assert.deepEqual([done.detail, done.done], ['Khách đã nghiệm thu lúc 22/11 09:00.', true])
 })
 
-test('ghi thiết bị: chọn sản phẩm đúng loại, hãng và model lấy từ danh mục', () => {
+test('ghi thiết bị: hợp đồng có thiết bị danh mục thì chỉ chọn đúng sản phẩm đã ký; hãng và model lấy từ danh mục', () => {
   const products = [
     { id: 'inv', productType: 'INVERTER', status: 'ACTIVE' },
     { id: 'p1', productType: 'SOLAR_PANEL', status: 'ACTIVE' },
     { id: 'p2', productType: 'SOLAR_PANEL', status: 'ACTIVE' },
     { id: 'p3', productType: 'SOLAR_PANEL', status: 'INACTIVE' },
+    { id: 'bat', productType: 'BATTERY', status: 'ACTIVE' },
+    { id: 'cab', productType: 'CABLE', status: 'ACTIVE' },
     { id: 'lab', productType: 'INSTALLATION_LABOR', status: 'ACTIVE' },
   ]
+  const signed = { items: [{ productId: 'p2', productType: 'SOLAR_PANEL', trackingKind: 'EQUIPMENT' }] }
   assert.deepEqual(
-    productsForAsset(products, 'PANEL', ['p2']).map((p) => p.id),
-    ['p2', 'p1'],
+    productsForAsset(products, 'PANEL', signed).map((p) => p.id),
+    ['p2'],
+  )
+  // Loại không có trong hợp đồng đã ký: không có sản phẩm nào để ghi
+  assert.deepEqual(productsForAsset(products, 'BATTERY', signed), [])
+  // Hợp đồng cũ không có thiết bị danh mục: mọi sản phẩm đang bán đúng loại
+  assert.deepEqual(
+    productsForAsset(products, 'PANEL', null).map((p) => p.id),
+    ['p1', 'p2'],
   )
   assert.deepEqual(
-    productsForAsset(products, 'OTHER', []).map((p) => p.id),
-    ['inv', 'p1', 'p2'],
+    productsForAsset(products, 'OTHER', null).map((p) => p.id),
+    ['cab'],
   )
   assert.deepEqual(catalogIdentity({ brand: ' JA ', model: null, name: 'Tấm JA 600W', sku: 'JA' }), {
     manufacturer: 'JA',
@@ -261,10 +271,18 @@ test('báo hoàn thành: đủ ảnh, tấm pin, inverter có serial và đúng 
   assert.equal(completionReady(checks), true)
 })
 
+const invItem = item({
+  productId: 'p-inv',
+  name: 'Inverter Huawei',
+  productType: 'INVERTER',
+  assetType: 'INVERTER',
+  contractedQuantity: 1,
+})
+
 test('báo hoàn thành: còn lô đếm số thì chặn và nói rõ bao nhiêu thiết bị thiếu serial', () => {
   const lot = asset({ quantity: 4 })
   const view = { ...working, assets: [...panels(8), lot, inverter] }
-  const checks = completionChecklist(view, contract([item()]))
+  const checks = completionChecklist(view, contract([item(), invItem]))
   assert.deepEqual(keys(checks), ['serials'])
   assert.equal(checks.find((c) => c.key === 'serials').text, 'Còn 4 tấm pin chưa có serial')
   assert.equal(completionReady(checks), false)
@@ -278,45 +296,57 @@ test('báo hoàn thành: còn lô đếm số thì chặn và nói rõ bao nhiê
   )
 })
 
-test('báo hoàn thành: thiếu ảnh, thiếu inverter, ghi quá hợp đồng, chờ duyệt thiết bị thay đều chặn', () => {
+test('báo hoàn thành: thiếu ảnh, lệch sản phẩm / số lượng hợp đồng đã ký đều chặn (9b9a1c5)', () => {
+  const signed = contract([item(), invItem])
   const noPhoto = completionChecklist(
     { ...working, evidence: [{ round: 0 }], currentRound: 1, assets: [...panels(12), inverter] },
-    contract([item()]),
+    signed,
   )
   assert.deepEqual(keys(noPhoto), ['photos'])
-  assert.deepEqual(keys(completionChecklist({ ...working, assets: panels(12) }, contract([item()]))), ['assets'])
-  const over = completionChecklist({ ...working, assets: [...panels(13), inverter] }, contract([item()]))
-  assert.deepEqual(keys(over), ['quantity:PANEL'])
-  assert.match(over.find((c) => c.key === 'quantity:PANEL').text, /Ghi 13 tấm pin, hợp đồng 12/)
-  const substitution = completionChecklist(
-    {
-      ...working,
-      equipment: { status: 'SUBSTITUTION_APPROVAL_REQUIRED', differences: [] },
-      assets: [...panels(12), inverter],
-    },
-    contract([item()]),
+  // Thiếu inverter đã ký: báo theo dòng hợp đồng, không còn kiểm "tấm pin và inverter" chung
+  const noInverter = completionChecklist({ ...working, assets: panels(12) }, signed)
+  assert.deepEqual(keys(noInverter), ['contract'])
+  assert.match(noInverter.find((c) => c.key === 'contract').text, /Inverter Huawei: hợp đồng 1, đã ghi 0/)
+  const over = completionChecklist({ ...working, assets: [...panels(13), inverter] }, signed)
+  assert.deepEqual(keys(over), ['contract'])
+  assert.match(over.find((c) => c.key === 'contract').text, /hợp đồng 12, đã ghi 13/)
+  // Sản phẩm không có trong hợp đồng
+  const other = completionChecklist(
+    { ...working, assets: [...panels(12), inverter, asset({ productId: 'p-longi', serialNumber: 'LG1' })] },
+    signed,
   )
-  assert.deepEqual(keys(substitution), ['substitution'])
-  assert.equal(completionReady(substitution), false)
+  assert.deepEqual(keys(other), ['contract'])
+  assert.equal(completionReady(other), false)
+  // Hợp đồng cũ không có thiết bị danh mục: vẫn cần tấm pin và inverter; trạng thái CONTRACT_MISMATCH của backend chặn
+  assert.deepEqual(keys(completionChecklist({ ...working, assets: panels(12) }, contract([]))), ['assets'])
+  const mismatch = completionChecklist(
+    { ...working, equipment: { status: 'CONTRACT_MISMATCH', differences: [] }, assets: [...panels(12), inverter] },
+    contract([]),
+  )
+  assert.deepEqual(keys(mismatch), ['contract'])
 })
 
 test('báo hoàn thành: vật tư chưa ghi số dùng chỉ nhắc, không chặn', () => {
-  const contracted = contract([item(), item({ productId: 'p-cable', productType: 'CABLE', trackingKind: 'MATERIAL' })])
+  const contracted = contract([
+    item(),
+    invItem,
+    item({ productId: 'p-cable', productType: 'CABLE', trackingKind: 'MATERIAL' }),
+  ])
   const checks = completionChecklist({ ...working, assets: [...panels(12), inverter] }, contracted)
   const materials = checks.find((c) => c.key === 'materials')
   assert.deepEqual([materials.ok, materials.blocking], [false, false])
   assert.equal(completionReady(checks), true)
 })
 
-test('thẻ thiết bị: đủ số hợp đồng thì ẩn nút ghi, kể cả loại không giới hạn như pin lưu trữ', () => {
-  const card = (extra = {}) => ({ registrable: true, contracted: 1, registered: 0, ...extra })
-  assert.equal(cardCanRegister(card(), null), true)
-  assert.equal(cardCanRegister(card({ registered: 1 }), null), false)
-  assert.equal(cardCanRegister(card({ registered: 2 }), null), false)
-  assert.equal(cardCanRegister(card({ contracted: null, registered: 3 }), null), true)
-  assert.equal(cardCanRegister(card({ contracted: 5, registered: 2 }), 0), false)
-  assert.equal(cardCanRegister(card({ contracted: 5, registered: 2 }), 3), true)
-  assert.equal(cardCanRegister(card({ registrable: false }), null), false)
+test('thẻ thiết bị: đủ số hợp đồng thì ẩn nút ghi; hợp đồng đã ký thì không ghi thiết bị ngoài hợp đồng', () => {
+  const card = (extra = {}) => ({ registrable: true, contracted: 1, registered: 0, assetType: 'PANEL', ...extra })
+  assert.equal(cardCanRegister(card(), true), true)
+  assert.equal(cardCanRegister(card({ registered: 1 }), true), false)
+  assert.equal(cardCanRegister(card({ registered: 2 }), false), false)
+  assert.equal(cardCanRegister(card({ contracted: null, registered: 3 }), false), true)
+  assert.equal(cardCanRegister(card({ contracted: null }), true), false)
+  assert.equal(cardCanRegister(card({ contracted: null, assetType: 'OTHER' }), true), true)
+  assert.equal(cardCanRegister(card({ registrable: false }), false), false)
 })
 
 test('bắt đầu thi công: chỉ theo canStart của backend, lý do chặn theo mã', () => {

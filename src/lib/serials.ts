@@ -324,15 +324,41 @@ export function batchFieldErrors(details: unknown): SerialErrors {
   return errors
 }
 
-export type QuantityProblem = { assetType: string; authorized: number; registered: number; requested: number }
+/** `name`: tên sản phẩm hợp đồng (khoá `product:{id}` của backend 9b9a1c5); null với khoá cũ theo loại `type:PANEL` */
+export type QuantityProblem = {
+  assetType: string
+  authorized: number
+  registered: number
+  requested: number
+  name?: string | null
+}
 
-/** INSTALLATION_ASSET_QUANTITY_EXCEEDED: `{ "type:PANEL": ["Authorized 12, already registered 12, requested 1."] }` */
+/**
+ * INSTALLATION_ASSET_QUANTITY_EXCEEDED. Backend 9b9a1c5 tính theo từng sản phẩm hợp đồng:
+ * `{ "product:{id}": ["Tấm pin 550W: contracted 12, already registered 12, requested 1."] }`; bản cũ theo loại:
+ * `{ "type:PANEL": ["Authorized 12, already registered 12, requested 1."] }`
+ */
 export function quantityProblems(details: unknown): QuantityProblem[] {
   const found = asDetails(details)
   const problems: QuantityProblem[] = []
   for (const [key, value] of Object.entries(found ?? {})) {
-    if (!key.startsWith('type:')) continue
     const text = Array.isArray(value) ? String(value[0] ?? '') : String(value ?? '')
+    if (key.startsWith('product:')) {
+      const match =
+        /^(.*): contracted (\d+), (?:already )?registered (\d+)(?:, (?:requested|after the correction) (\d+))?/.exec(
+          text,
+        )
+      if (!match) continue
+      problems.push({
+        assetType: '',
+        name: match[1]!.trim(),
+        authorized: Number(match[2]),
+        registered: Number(match[3]),
+        requested: match[4] ? Number(match[4]) : 0,
+      })
+      continue
+    }
+    if (!key.startsWith('type:')) continue
     const numbers = [...text.matchAll(/\d+/g)].map((m) => Number(m[0]))
     problems.push({
       assetType: key.slice(5),
@@ -376,7 +402,7 @@ export const quantityProblemText = (problems: readonly QuantityProblem[]) =>
   problems
     .map(
       (p) =>
-        `${TYPE_LABELS[p.assetType] ?? p.assetType}: hợp đồng cho phép ${p.authorized}, đã ghi ${p.registered}${p.requested ? `, lần này ${p.requested}` : ''}.`,
+        `${p.name || TYPE_LABELS[p.assetType] || p.assetType}: hợp đồng cho phép ${p.authorized}, đã ghi ${p.registered}${p.requested ? `, lần này ${p.requested}` : ''}.`,
     )
     .join(' ')
 

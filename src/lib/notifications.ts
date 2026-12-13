@@ -5,7 +5,7 @@ const TYPES: Record<string, string> = {
   VISIT_SCHEDULED: 'Đã có lịch hẹn kỹ thuật viên',
   // Thông báo cũ của buổi bảo trì định kỳ (đã ngừng): chỉ để đọc, không mời đặt lại
   VISIT_MISSED: 'Buổi hẹn kỹ thuật viên chưa làm được',
-  COVERAGE_DECIDED: 'Đã xét xong lỗi nào được bảo hành',
+  COVERAGE_DECIDED: 'Đã có kết quả bảo hành của các hạng mục',
   CLAIM_DECIDED: 'Đã có kết quả xét hỗ trợ thiên tai',
   QUOTATION_ISSUED: 'Có báo giá mới chờ bạn duyệt',
   QUOTATION_PAID: 'Đã nhận tiền báo giá',
@@ -60,13 +60,19 @@ const TYPES: Record<string, string> = {
   INSTALLATION_COMPLETED: 'Công trình đã nghiệm thu và bàn giao',
   INSTALLATION_REWORK_REQUIRED: 'Công trình được làm lại theo yêu cầu',
   INSTALLATION_CANCELLED: 'Công trình lắp đặt đã bị huỷ',
-  EQUIPMENT_SUBSTITUTION_APPROVAL_REQUIRED: 'Có đề xuất đổi thiết bị',
-  EQUIPMENT_SUBSTITUTION_RECORDED: 'Thiết bị lắp khác hợp đồng đã được Smart Solar duyệt',
+  // Thông báo cũ: từ backend 9b9a1c5 không còn đổi thiết bị sau khi ký, chỉ còn đọc trong lịch sử
+  EQUIPMENT_SUBSTITUTION_APPROVAL_REQUIRED: 'Thông báo cũ về thiết bị lắp khác hợp đồng',
+  EQUIPMENT_SUBSTITUTION_RECORDED: 'Thông báo cũ: thiết bị lắp khác hợp đồng đã được ghi nhận',
   EQUIPMENT_PICKUP_ACKNOWLEDGEMENT_REQUESTED: 'Kỹ thuật viên mang thiết bị đi sửa, mời bạn xác nhận phiếu nhận',
   EQUIPMENT_RETURNED_TO_COMPANY: 'Thiết bị đã sửa xong, Smart Solar sẽ hẹn lắp lại',
   EQUIPMENT_REPLACEMENT_INITIATED: 'Thiết bị không sửa được, Smart Solar đang thay thiết bị khác',
-  EQUIPMENT_REPLACEMENT_APPROVED: 'Đã có thiết bị thay thế, Smart Solar sẽ hẹn lắp',
-  REPLACEMENT_PROPOSED: 'Thiết bị không sửa được, có đề xuất thay thiết bị khác',
+  // Mã giữ để tương thích: không phải "đã duyệt", mà là thiết bị thay thế đã có, mời đặt lịch lắp
+  EQUIPMENT_REPLACEMENT_APPROVED: 'Đã có thiết bị thay thế — đặt lịch lắp đặt',
+  EQUIPMENT_READY_FOR_RETURN: 'Thiết bị đã sẵn sàng, mời bạn đặt lịch lắp lại',
+  FREE_REPLACEMENT_ENTITLED: 'Thiết bị không sửa được, bạn được đổi mới miễn phí',
+  EQUIPMENT_NOT_REPAIRED: 'Thiết bị không sửa được và không thuộc diện đổi mới miễn phí',
+  // Thông báo cũ (đã ngừng): đề xuất thay thiết bị có phí
+  REPLACEMENT_PROPOSED: 'Thông báo cũ: thiết bị không sửa được',
   UNREPAIRED_RETURN_AUTHORIZED: 'Thiết bị không sửa được, Smart Solar sẽ trả lại nguyên trạng',
   // Thông báo cũ (trước 2026-12-12) vẫn còn trong lịch sử; ứng dụng không xử lý hoàn tiền nên không hứa hoàn tiền
   FAILED_REPAIR_REFUND_DUE: 'Sửa không thành công, Smart Solar sẽ liên hệ về khoản đã thanh toán',

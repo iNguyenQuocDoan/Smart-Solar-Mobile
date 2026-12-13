@@ -92,15 +92,23 @@ export const startBlockedText = (code: string | null | undefined) =>
 /** Câu báo khi POST …/start bị từ chối; null với lỗi không thuộc điều kiện bắt đầu */
 export const startErrorText = (code: string | null | undefined) => (code ? (START_BLOCKED[code] ?? null) : null)
 
-/** Báo cáo cần ít nhất một tấm pin và một inverter (trừ khi công trình không bắt buộc) */
-export const missingAssetTypes = (v: Pick<View, 'assets' | 'requiresPanelAndInverterAssets'>) =>
-  v.requiresPanelAndInverterAssets === false
+/**
+ * Báo cáo cần ít nhất một tấm pin và một inverter (trừ khi công trình không bắt buộc). Từ backend 9b9a1c5 luật này chỉ còn cho hợp đồng cũ
+ * không có thiết bị danh mục: hợp đồng có thiết bị thì hoàn thành đúng thiết bị đã ký (có thể chỉ một thiết bị, như mua thay thế)
+ */
+export const missingAssetTypes = (
+  v: Pick<View, 'assets' | 'requiresPanelAndInverterAssets'>,
+  contracted?: Pick<ContractedEquipment, 'items'> | null,
+) =>
+  v.requiresPanelAndInverterAssets === false || hasSignedEquipment(contracted)
     ? []
     : ['PANEL', 'INVERTER'].filter((type) => !v.assets.some((a) => a.assetType === type))
 
-/** Thiết bị lắp khác hợp đồng chưa được quản lý duyệt thì backend chưa nhận báo cáo */
-export const awaitsSubstitutionApproval = (v: Pick<View, 'equipment'>) =>
-  v.equipment?.status === 'SUBSTITUTION_APPROVAL_REQUIRED'
+/**
+ * Đang lắp khác hợp đồng đã ký (backend 9b9a1c5 bỏ duyệt đổi thiết bị): phải lắp và ghi đúng sản phẩm, số lượng của hợp đồng. Duyệt cũ
+ * (SUBSTITUTION_APPROVED) chỉ còn là lịch sử của công trình đã bàn giao
+ */
+export const contractMismatch = (v: Pick<View, 'equipment'>) => v.equipment?.status === 'CONTRACT_MISMATCH'
 
 /** Lần sửa lại gần nhất */
 export const latestRework = (v: Pick<View, 'acceptances'>) =>
@@ -118,8 +126,8 @@ export function nextStep(v: View, now: number): { text: string; tone: Tone } {
     return code === null ? { text: '', tone: 'danger' } : { text: startBlockedText(code)!, tone: 'info' }
   }
   const ready = roundPhotoCount(v) > 0 && missingAssetTypes(v).length === 0
-  if (canWork(v) && ready && awaitsSubstitutionApproval(v))
-    return { text: 'Thiết bị chưa khớp hợp đồng: ghi đủ hoặc chờ quản lý duyệt.', tone: 'info' }
+  if (canWork(v) && ready && contractMismatch(v))
+    return { text: 'Thiết bị chưa khớp hợp đồng: lắp và ghi đúng sản phẩm, số lượng đã ký.', tone: 'info' }
   if (v.status === 'REWORK_REQUIRED') {
     const rework = latestRework(v)
     const who = rework?.decidedBy === 'STAFF' ? 'Quản lý trả về' : 'Khách yêu cầu sửa'
@@ -182,24 +190,51 @@ export function installationStepText(v: View): InstallationStep {
 
 const SERVICE_TYPES = new Set(['INSTALLATION_LABOR', 'TRANSPORT', 'OTHER_SERVICE'])
 
-/** Sản phẩm hợp với loại thiết bị: tấm pin là SOLAR_PANEL, inverter là INVERTER, loại khác là hàng không phải dịch vụ */
+/** Loại thiết bị theo dõi từng chiếc và mã loại sản phẩm danh mục của nó (AssetMatchesProduct của backend) */
+const TRACKED_PRODUCT: Record<string, string> = {
+  PANEL: 'SOLAR_PANEL',
+  INVERTER: 'INVERTER',
+  BATTERY: 'BATTERY',
+  METER: 'METER',
+}
+export const isTrackedAsset = (assetType: string) => assetType in TRACKED_PRODUCT
+
+/**
+ * Sản phẩm hợp với loại thiết bị: tấm pin là SOLAR_PANEL, inverter là INVERTER, pin lưu trữ là BATTERY, đồng hồ điện là METER; thiết bị
+ * khác không được là dịch vụ hay một loại thiết bị theo dõi
+ */
 export function productFitsAsset(assetType: string, productType: string | null | undefined) {
   const type = (productType ?? '').trim().toUpperCase()
   if (!type) return false
-  if (assetType === 'PANEL') return type === 'SOLAR_PANEL'
-  if (assetType === 'INVERTER') return type === 'INVERTER'
-  return !SERVICE_TYPES.has(type)
+  const tracked = TRACKED_PRODUCT[assetType]
+  if (tracked) return type === tracked
+  return !SERVICE_TYPES.has(type) && !Object.values(TRACKED_PRODUCT).includes(type)
 }
 
-/** Sản phẩm đang bán hợp loại, thiết bị trong hợp đồng lên đầu */
-export function productsForAsset(products: readonly Product[], assetType: string, contractedIds: readonly string[]) {
-  const contracted = new Set(contractedIds)
-  return products
-    .filter(
-      (p) =>
-        p.id && (!p.status || p.status.trim().toUpperCase() === 'ACTIVE') && productFitsAsset(assetType, p.productType),
-    )
-    .sort((a, b) => Number(!contracted.has(a.id!)) - Number(!contracted.has(b.id!)))
+/** Hợp đồng đã ký có thiết bị danh mục: thiết bị lắp phải đúng sản phẩm, số lượng đó (không đổi sang sản phẩm khác) */
+export const hasSignedEquipment = (contracted: Pick<ContractedEquipment, 'items'> | null | undefined) =>
+  (contracted?.items ?? []).some((i) => i.trackingKind !== 'MATERIAL' && limitedAssetType(i.productType) !== null)
+
+/**
+ * Sản phẩm chọn được khi ghi thiết bị. Hợp đồng có thiết bị danh mục thì tấm pin / inverter / pin lưu trữ / đồng hồ điện chỉ là sản phẩm
+ * hợp đồng cùng loại (backend 409 INSTALLATION_EQUIPMENT_NOT_CONTRACTED); hợp đồng cũ không có thiết bị danh mục thì mọi sản phẩm đang
+ * bán hợp loại. Thiết bị khác: hàng đang bán không phải dịch vụ hay thiết bị theo dõi
+ */
+export function productsForAsset(
+  products: readonly Product[],
+  assetType: string,
+  contracted: Pick<ContractedEquipment, 'items'> | null | undefined,
+) {
+  const signed = isTrackedAsset(assetType) && hasSignedEquipment(contracted)
+  const allowed = new Set(
+    (contracted?.items ?? []).filter((i) => limitedAssetType(i.productType) === assetType).map((i) => i.productId),
+  )
+  return products.filter(
+    (p) =>
+      p.id &&
+      productFitsAsset(assetType, p.productType) &&
+      (signed ? allowed.has(p.id) : !p.status || p.status.trim().toUpperCase() === 'ACTIVE'),
+  )
 }
 
 /** Hãng và model của một sản phẩm danh mục khi ghi thiết bị, như web: model trống thì lấy tên, rồi mã */
@@ -216,14 +251,19 @@ export function catalogIdentity(product: {
 }
 
 // ---------- Số lượng theo hợp đồng, serial, điều kiện báo hoàn thành ----------
-// Bám AuthorizedQuantityProblemAsync và ReportCompletionAsync của backend 0ff75df: mỗi loại tấm pin / inverter có trong hợp đồng
-// không được ghi quá tổng số của loại đó (đổi model chỉ là thay thế, không cộng thêm); hợp đồng không có loại đó thì không giới hạn.
-// Báo hoàn thành cần mọi tấm pin, inverter có serial riêng; lô đếm số chỉ là ghi tạm
+// Bám AuthorizedQuantityProblemAsync, SignedEquipmentDifferencesAsync và ReportCompletionAsync của backend 9b9a1c5: hợp đồng đã ký cố
+// định sản phẩm và số lượng của tấm pin, inverter, pin lưu trữ, đồng hồ điện; mỗi sản phẩm không ghi quá số hợp đồng, không ghi sản
+// phẩm ngoài hợp đồng, báo hoàn thành cần đúng đủ số. Báo hoàn thành cần mọi tấm pin, inverter có serial riêng; lô đếm số chỉ là ghi tạm
 
 type Asset = View['assets'][number]
 
 const SERIAL_TYPES = ['PANEL', 'INVERTER'] as const
-const PRODUCT_ASSET_TYPE: Record<string, string> = { SOLAR_PANEL: 'PANEL', INVERTER: 'INVERTER' }
+const PRODUCT_ASSET_TYPE: Record<string, string> = {
+  SOLAR_PANEL: 'PANEL',
+  INVERTER: 'INVERTER',
+  BATTERY: 'BATTERY',
+  METER: 'METER',
+}
 
 /** Loại thiết bị bị giới hạn theo hợp đồng của một mã loại sản phẩm; null với loại khác */
 export const limitedAssetType = (productType: string | null | undefined) =>
@@ -265,7 +305,40 @@ export function typeQuota(
 }
 
 /**
- * Sửa một dòng thiết bị: backend chỉ từ chối khi làm tổng của loại vượt hợp đồng và lớn hơn trước khi sửa (giảm số ghi quá của dữ
+ * Số ghi của một sản phẩm hợp đồng (CorrectionQuantityProblemAsync / AuthorizedQuantityProblemAsync tính theo từng sản phẩm). Hợp đồng
+ * cũ không có thiết bị danh mục, hoặc thiết bị khác (không theo dõi) thì không giới hạn; thiết bị theo dõi mà sản phẩm không có trong
+ * hợp đồng thì không ghi thêm được (`authorized` 0)
+ */
+export function productQuota(
+  assets: readonly Pick<Asset, 'assetType' | 'serialNumber' | 'quantity' | 'productId'>[],
+  contracted: Pick<ContractedEquipment, 'items'> | null | undefined,
+  assetType: string,
+  productId: string | null,
+): TypeQuota {
+  const mine = productId ? assets.filter((a) => a.productId === productId) : []
+  const registered = mine.reduce((sum, a) => sum + a.quantity, 0)
+  const serialized = mine.filter((a) => a.serialNumber).reduce((sum, a) => sum + a.quantity, 0)
+  const line = productId
+    ? (contracted?.items ?? []).find((i) => i.productId === productId && limitedAssetType(i.productType) === assetType)
+    : undefined
+  const authorized =
+    !isTrackedAsset(assetType) || !hasSignedEquipment(contracted)
+      ? null
+      : line
+        ? Math.floor(line.contractedQuantity)
+        : 0
+  return {
+    assetType,
+    authorized,
+    registered,
+    serialized,
+    unidentified: registered - serialized,
+    remaining: authorized === null ? null : authorized - registered,
+  }
+}
+
+/**
+ * Sửa một dòng thiết bị: backend chỉ từ chối khi làm tổng của sản phẩm vượt hợp đồng và lớn hơn trước khi sửa (giảm số ghi quá của dữ
  * liệu cũ luôn được). Trả câu báo lỗi hoặc null
  */
 export function correctionQuantityError(quota: TypeQuota, before: number, after: number) {
@@ -297,17 +370,85 @@ export type EquipmentCard = {
 }
 
 /**
- * Hiện nút "Ghi thiết bị" trên thẻ: sản phẩm còn ghi mới được, loại chưa hết số hợp đồng (`remaining` của tấm pin / inverter; null là
- * loại không giới hạn) và thẻ chưa đủ số hợp đồng của chính sản phẩm đó. Thiết bị ghi thêm ngoài số hợp đồng (pin lưu trữ dự phòng…)
- * vẫn ghi được bằng "Ghi thiết bị khác"; backend chỉ chặn vượt số với tấm pin và inverter
+ * Hiện nút "Ghi thiết bị" trên thẻ: sản phẩm còn ghi mới được và chưa đủ số hợp đồng của chính sản phẩm đó. Thẻ ngoài hợp đồng chỉ ghi
+ * thêm được khi là thiết bị khác (không theo dõi) hoặc hợp đồng cũ không có thiết bị danh mục
  */
 export function cardCanRegister(
-  card: Pick<EquipmentCard, 'registrable' | 'contracted' | 'registered'>,
-  remaining: number | null,
+  card: Pick<EquipmentCard, 'registrable' | 'contracted' | 'registered' | 'assetType'>,
+  signed: boolean,
 ) {
   if (!card.registrable) return false
-  if (remaining !== null && remaining <= 0) return false
-  return card.contracted === null || card.registered < card.contracted
+  if (card.contracted !== null) return card.registered < Math.floor(card.contracted)
+  return !signed || !isTrackedAsset(card.assetType)
+}
+
+/** Một chênh lệch với hợp đồng đã ký (`details.differences[]` của INSTALLATION_CONTRACTED_EQUIPMENT_MISMATCH) */
+export type EquipmentDifference = {
+  productId: string
+  productType: string
+  name: string | null
+  contractedQuantity: number
+  installedQuantity: number
+}
+
+/**
+ * Chênh lệch giữa thiết bị đã ghi và hợp đồng đã ký, như SignedEquipmentDifferencesAsync: sản phẩm hợp đồng ghi khác số, hoặc thiết bị
+ * theo dõi không phải sản phẩm hợp đồng. Hợp đồng cũ không có thiết bị danh mục thì không so
+ */
+export function signedDifferences(
+  assets: readonly Pick<Asset, 'assetType' | 'quantity' | 'productId' | 'model'>[],
+  contracted: Pick<ContractedEquipment, 'items'> | null | undefined,
+): EquipmentDifference[] {
+  if (!hasSignedEquipment(contracted)) return []
+  const lines = (contracted?.items ?? []).filter((i) => limitedAssetType(i.productType) !== null)
+  const tracked = assets.filter((a) => isTrackedAsset(a.assetType))
+  const differences: EquipmentDifference[] = lines
+    .map((i) => ({
+      productId: i.productId,
+      productType: i.productType,
+      name: i.name,
+      contractedQuantity: Math.floor(i.contractedQuantity),
+      installedQuantity: tracked.filter((a) => a.productId === i.productId).reduce((sum, a) => sum + a.quantity, 0),
+    }))
+    .filter((d) => d.installedQuantity !== d.contractedQuantity)
+  const outside = new Map<string, EquipmentDifference>()
+  for (const a of tracked) {
+    if (a.productId && lines.some((i) => i.productId === a.productId)) continue
+    const key = `${a.productId ?? ''}|${a.assetType}`
+    const d = outside.get(key) ?? {
+      productId: a.productId ?? '',
+      productType: a.assetType,
+      name: a.model,
+      contractedQuantity: 0,
+      installedQuantity: 0,
+    }
+    outside.set(key, { ...d, installedQuantity: d.installedQuantity + a.quantity })
+  }
+  return [...differences, ...outside.values()]
+}
+
+/** "Tấm pin 550W: hợp đồng 10, đã ghi 8" cho từng chênh lệch */
+export const differenceText = (d: EquipmentDifference) =>
+  `${d.name?.trim() || d.productType}: hợp đồng ${d.contractedQuantity.toLocaleString('vi-VN')}, đã ghi ${d.installedQuantity.toLocaleString('vi-VN')}`
+
+/** `details.differences` của lỗi INSTALLATION_CONTRACTED_EQUIPMENT_MISMATCH; rỗng khi không đọc được */
+export function mismatchDifferences(details: unknown): EquipmentDifference[] {
+  const list = details && typeof details === 'object' ? (details as { differences?: unknown }).differences : null
+  if (!Array.isArray(list)) return []
+  return list.flatMap((x: unknown) => {
+    if (!x || typeof x !== 'object') return []
+    const d = x as Record<string, unknown>
+    if (typeof d.contractedQuantity !== 'number' || typeof d.installedQuantity !== 'number') return []
+    return [
+      {
+        productId: typeof d.productId === 'string' ? d.productId : '',
+        productType: typeof d.productType === 'string' ? d.productType : '',
+        name: typeof d.name === 'string' ? d.name : null,
+        contractedQuantity: d.contractedQuantity,
+        installedQuantity: d.installedQuantity,
+      },
+    ]
+  })
 }
 
 function cardFromRows(
@@ -403,8 +544,8 @@ export function unitsText(counts: readonly { assetType: string; units: number }[
 }
 
 /**
- * Điều kiện báo hoàn thành, theo thứ tự backend kiểm: ảnh lượt này, có tấm pin và inverter, thiết bị khác hợp đồng đã được duyệt,
- * không vượt số lượng, mọi tấm pin / inverter có serial. Vật tư không chặn (backend không bắt), chỉ nhắc
+ * Điều kiện báo hoàn thành, theo thứ tự backend kiểm: ảnh lượt này, có tấm pin và inverter (chỉ hợp đồng cũ), đúng sản phẩm và số lượng
+ * của hợp đồng đã ký, mọi tấm pin / inverter có serial. Vật tư không chặn (backend không bắt), chỉ nhắc
  */
 export function completionChecklist(view: View, contracted: ContractedEquipment | null | undefined): CompletionCheck[] {
   const checks: CompletionCheck[] = []
@@ -415,28 +556,30 @@ export function completionChecklist(view: View, contracted: ContractedEquipment 
     blocking: true,
     text: photos > 0 ? `Ảnh lượt ${view.currentRound}: ${photos}` : `Chưa có ảnh lượt ${view.currentRound}`,
   })
-  const missing = missingAssetTypes(view)
-  if (view.requiresPanelAndInverterAssets !== false)
+  const missing = missingAssetTypes(view, contracted)
+  if (view.requiresPanelAndInverterAssets !== false && !hasSignedEquipment(contracted))
     checks.push({
       key: 'assets',
       ok: missing.length === 0,
       blocking: true,
       text: missing.length === 0 ? 'Đã ghi tấm pin và inverter' : `Chưa ghi ${missing.map(typeWord).join(', ')}`,
     })
-  if (view.equipment?.status === 'SUBSTITUTION_APPROVAL_REQUIRED')
-    checks.push({ key: 'substitution', ok: false, blocking: true, text: 'Thiết bị khác hợp đồng, chờ quản lý duyệt' })
-  else if (view.equipment?.status === 'SUBSTITUTION_APPROVED')
-    checks.push({ key: 'substitution', ok: true, blocking: true, text: 'Quản lý đã duyệt thiết bị thay' })
   const items = contracted?.items ?? null
+  if (hasSignedEquipment(contracted)) {
+    const differences = signedDifferences(view.assets, contracted)
+    checks.push(
+      differences.length === 0
+        ? { key: 'contract', ok: true, blocking: true, text: 'Thiết bị đúng sản phẩm và số lượng hợp đồng' }
+        : {
+            key: 'contract',
+            ok: false,
+            blocking: true,
+            text: `Chưa khớp hợp đồng. ${differences.map(differenceText).join('; ')}`,
+          },
+    )
+  } else if (contractMismatch(view))
+    checks.push({ key: 'contract', ok: false, blocking: true, text: 'Thiết bị chưa khớp hợp đồng đã ký' })
   const quotas = SERIAL_TYPES.map((type) => typeQuota(view.assets, items, type))
-  for (const q of quotas)
-    if (q.remaining !== null && q.remaining < 0)
-      checks.push({
-        key: `quantity:${q.assetType}`,
-        ok: false,
-        blocking: true,
-        text: `Ghi ${q.registered} ${typeWord(q.assetType)}, hợp đồng ${q.authorized}: sửa hoặc xoá dòng ghi nhầm`,
-      })
   const unidentified = unitsText(quotas.map((q) => ({ assetType: q.assetType, units: q.unidentified })))
   if (unidentified)
     checks.push({ key: 'serials', ok: false, blocking: true, text: `Còn ${unidentified} chưa có serial` })

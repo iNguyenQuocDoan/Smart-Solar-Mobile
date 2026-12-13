@@ -155,7 +155,8 @@ export function PickupSection({
                   </Text>
                   {isUnrepairedReturn(item) ? (
                     <Text style={[styles.meta, { color: theme.textMuted }]}>
-                      Chỉ trả nguyên trạng khi quản lý đã cho phép (khách không nhận thiết bị thay).
+                      Không thuộc diện đổi mới miễn phí: trả lại nguyên trạng. Khách muốn thiết bị mới thì mở khảo sát
+                      mua thay thế.
                     </Text>
                   ) : null}
                   <Button
@@ -222,7 +223,9 @@ function StartPurchase({ visitId, item }: { visitId: string; item: PickupItem })
       void client.invalidateQueries({ queryKey: keys.visit(visitId) })
       void client.invalidateQueries({ queryKey: keys.techJobs })
       if (!hasAppointment(done.appointmentId))
-        return setError('Lần mua thay thế đã mở nhưng chưa có lịch khảo sát cho bạn. Liên hệ quản lý để xếp lịch.')
+        return setError(
+          'Lần mua thay thế đã mở nhưng chưa có lịch khảo sát cho bạn. Liên hệ văn phòng Smart Solar để xếp lịch.',
+        )
       if (!done.created) Alert.alert('Đã có khảo sát mua thay thế', 'Mở lại khảo sát đã tạo trước đó.')
       router.push({ pathname: '/tech/job/[id]/survey', params: { id: done.appointmentId } })
     } catch (e) {

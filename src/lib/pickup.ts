@@ -4,7 +4,7 @@ import type { InstalledAsset, PickupItem, PickupReceipt, ServiceItem } from '@/l
 import type { Tone } from '@/lib/status'
 
 // Thiết bị mang đi sửa / bảo hành, chép luật từ web (smart-solar pickupRules.ts): kỹ thuật viên lập phiếu nhận trong buổi sửa,
-// khách xác nhận, quản lý ghi kết quả trên web, kỹ thuật viên lắp lại trong buổi sau. Giới hạn chữ theo backend
+// khách xác nhận, Smart Solar ghi kết quả sửa trên web, backend tự xét đổi mới miễn phí, khách đặt lịch và kỹ thuật viên lắp lại. Giới hạn chữ theo backend
 
 export const PICKUP_MAX_ITEMS = 50
 export const DESTINATION_NAME_MAX = 200
@@ -43,14 +43,33 @@ export function pickupItemState(
       : { label: 'Đã lắp lại', tone: 'success' }
   if (item.status === 'REPLACED') return { label: 'Đã lắp thiết bị thay thế', tone: 'success' }
   if (receipt.status === 'PENDING_ACKNOWLEDGEMENT') return { label: 'Chờ khách xác nhận giao', tone: 'warning' }
-  if (item.repairOutcome === 'REPAIRED') return { label: 'Đã sửa xong, chờ lắp lại', tone: 'info' }
-  if (item.repairOutcome === 'REPLACED_BY_MANUFACTURER') return { label: 'Có thiết bị thay thế, chờ lắp', tone: 'info' }
-  if (item.repairOutcome === 'NOT_REPAIRED')
-    return { label: 'Không sửa được, đang thay thiết bị khác', tone: 'warning' }
+  const booked = item.returnBookedAt ? ', đã đặt lịch lắp' : ''
+  if (item.repairOutcome === 'REPAIRED') return { label: `Đã sửa xong, chờ lắp lại${booked}`, tone: 'info' }
+  if (item.repairOutcome === 'REPLACED_BY_MANUFACTURER' || item.replacement)
+    return { label: `Đã có thiết bị thay thế, chờ lắp${booked}`, tone: 'info' }
+  if (item.repairOutcome === 'NOT_REPAIRED') return notRepairedState(item)
   return { label: item.label ?? 'Đang ở nơi sửa', tone: 'info' }
 }
 
-/** Serial phải thấy trên thiết bị mang về: serial cũ, hoặc serial thiết bị thay thế quản lý đã duyệt */
+/**
+ * Không sửa được, theo `replacementBlocker` backend tự tính: được đổi mới miễn phí (chờ thiết bị thay cùng sản phẩm), đang xác minh
+ * điều kiện đổi mới (kỹ thuật viên ghi dữ kiện), hoặc không được đổi mới (trả nguyên trạng, khách mua thiết bị mới qua khảo sát)
+ */
+export function notRepairedState(item: Pick<PickupItem, 'replacementBlocker' | 'unrepairedReturnAuthorizedAt'>): {
+  label: string
+  tone: Tone
+} {
+  if (item.replacementBlocker === 'AWAITING_REPLACEMENT_DEVICE')
+    return { label: 'Được đổi mới miễn phí, chờ thiết bị thay thế', tone: 'info' }
+  if (item.replacementBlocker === 'ENTITLEMENT_INFORMATION_REQUIRED')
+    return { label: 'Không sửa được, đang xác minh điều kiện đổi mới', tone: 'warning' }
+  if (item.unrepairedReturnAuthorizedAt) return { label: 'Không sửa được, sẽ trả lại nguyên trạng', tone: 'warning' }
+  if (item.replacementBlocker === 'RESOLUTION_REQUIRED')
+    return { label: 'Không sửa được, không thuộc diện đổi mới miễn phí', tone: 'warning' }
+  return { label: 'Không sửa được, Smart Solar đang xử lý', tone: 'warning' }
+}
+
+/** Serial phải thấy trên thiết bị mang về: serial cũ, hoặc serial thiết bị thay thế đã ghi nhận */
 export const expectedReturnSerial = (
   item: Pick<PickupItem, 'repairOutcome' | 'replacement' | 'originalSerialNumber'>,
 ) =>
@@ -95,7 +114,7 @@ export type PickupCandidate = { item: ServiceItem; devices: InstalledAsset[] }
 /**
  * Hạng mục đã được phép làm và thiết bị có serial mang đi được cho từng hạng mục. Hạng mục gắn một lô thì là các thiết bị cùng
  * loại, hãng, model đã tách khỏi lô; không gắn thiết bị thì mọi thiết bị có serial. Hạng mục chẩn đoán theo mã lỗi chỉ mang đi khi
- * quản lý đã duyệt cách mang đi sửa hoặc thay thiết bị
+ * cách sửa đã được chấp nhận là mang đi sửa hoặc thay thiết bị
  */
 export function pickupCandidates(
   v: VisitLike & { items: ServiceItem[]; assets: InstalledAsset[] },
@@ -128,8 +147,8 @@ export function pickupCandidates(
 }
 
 /**
- * Trả thiết bị cũ chưa sửa được vì khách không nhận thiết bị thay. Quản lý phải cho phép trước; API không trả cờ này nên app chỉ nhắc,
- * backend chặn
+ * Trả thiết bị cũ chưa sửa được khi không thuộc diện đổi mới miễn phí. Smart Solar cho phép trước
+ * (`unrepairedReturnAuthorizedAt`); backend vẫn chặn nếu chưa
  */
 export const isUnrepairedReturn = (item: Pick<PickupItem, 'repairOutcome' | 'replacement'>) =>
   item.repairOutcome === 'NOT_REPAIRED' && !item.replacement

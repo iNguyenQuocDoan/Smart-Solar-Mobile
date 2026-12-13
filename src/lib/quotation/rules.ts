@@ -71,8 +71,21 @@ export function cartIssueBlockers(
   const reasons: string[] = []
   if (surveyBlocksQuotation(feasibility)) reasons.push('Khảo sát chưa đủ điều kiện lắp đặt.')
   if (q.lines.length === 0) reasons.push('Thêm ít nhất một sản phẩm.')
+  else if (!hasInstallationEquipment(q.lines))
+    reasons.push('Thêm ít nhất một thiết bị trong danh mục: tấm pin, inverter, pin lưu trữ hoặc đồng hồ điện.')
   return reasons
 }
+
+/** Loại sản phẩm là thiết bị theo dõi từng chiếc (TrackedEquipmentTypes của backend) */
+const EQUIPMENT_TYPES = ['SOLAR_PANEL', 'INVERTER', 'BATTERY', 'METER']
+
+/**
+ * Báo giá lắp đặt phải có ít nhất một dòng thiết bị trong danh mục (backend 9b9a1c5: chốt giỏ trả 409 QUOTATION_EQUIPMENT_REQUIRED, hoàn
+ * tất hợp đồng trả 409 CONTRACT_EQUIPMENT_REQUIRED). Giỏ ghi mã loại sản phẩm vào `description`; dòng tự ghi (không có sản phẩm) không tính
+ */
+export const hasInstallationEquipment = (
+  lines: readonly Pick<QuotationView['lines'][number], 'productId' | 'description'>[],
+) => lines.some((l) => l.productId && EQUIPMENT_TYPES.includes((l.description ?? '').trim().toUpperCase()))
 
 const CART_SERVICE_TYPES = ['INSTALLATION_LABOR', 'TRANSPORT', 'OTHER_SERVICE']
 

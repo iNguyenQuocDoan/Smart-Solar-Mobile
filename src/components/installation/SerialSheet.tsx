@@ -32,7 +32,15 @@ import {
   type SerialErrors,
   type SerialMode,
 } from '@/lib/serials'
-import { ASSET_TYPES, catalogIdentity, productsForAsset, typeQuota, type EquipmentCard } from '@/lib/techInstallation'
+import {
+  ASSET_TYPES,
+  catalogIdentity,
+  hasSignedEquipment,
+  isTrackedAsset,
+  productQuota,
+  productsForAsset,
+  type EquipmentCard,
+} from '@/lib/techInstallation'
 import { useAppTheme } from '@/theme/theme'
 
 // Ghi thiết bị đã lắp theo serial thật, một màn như web: chọn cách ghi (từng thiết bị, danh sách, dải, số lượng tạm), nhập, xem
@@ -210,8 +218,7 @@ export function SerialSheet({
   }, [draft, loading])
 
   const current = live.data ?? view
-  const items = contracted?.items ?? null
-  const quota = typeQuota(current.assets, items, draft.product.assetType)
+  const quota = productQuota(current.assets, contracted, draft.product.assetType, draft.product.productId)
   const liveRegistered = useMemo(() => savedKeys(current.assets), [current.assets])
   // Đang gửi / vừa ghi xong: so với danh sách thiết bị lúc bấm ghi. Backend trả danh sách mới (có serial vừa ghi) trước khi hộp kịp
   // báo đã ghi, nên không so với danh sách đó để serial vừa ghi không bị báo đỏ "Đã ghi ở công trình này"
@@ -460,7 +467,7 @@ export function SerialSheet({
           ) : null}
           {quota.authorized !== null ? (
             <Text style={[styles.meta, { color: theme.textMuted }]}>
-              Hợp đồng {quota.authorized} {typeWord(quota.assetType)}, đã ghi {quota.registered}
+              Hợp đồng {quota.authorized} {unit}, đã ghi {quota.registered}
               {required ? ` (có serial ${quota.serialized})` : ''}. Còn được ghi {Math.max(0, quota.remaining ?? 0)}.
             </Text>
           ) : null}
@@ -535,7 +542,7 @@ export function SerialSheet({
               <Text style={[styles.preview, { color: theme.text }]}>{preview}</Text>
               {after !== null ? (
                 <Text style={[styles.meta, { color: over ? theme.danger : theme.textMuted }]}>
-                  Sau khi ghi: {after}/{quota.authorized} {typeWord(quota.assetType)}
+                  Sau khi ghi: {after}/{quota.authorized} {unit}
                   {required && draft.mode !== 'lot' ? `, có serial ${quota.serialized + units}` : ''}.
                 </Text>
               ) : null}
@@ -588,8 +595,8 @@ function ProductPicker({
 }) {
   const theme = useAppTheme()
   const products = useProducts('')
-  const contractedIds = (contracted?.items ?? []).filter((i) => i.trackingKind !== 'MATERIAL').map((i) => i.productId)
-  const options = productsForAsset(products.data?.items ?? [], draft.product.assetType, contractedIds)
+  const options = productsForAsset(products.data?.items ?? [], draft.product.assetType, contracted)
+  const signed = isTrackedAsset(draft.product.assetType) && hasSignedEquipment(contracted)
   return (
     <View style={styles.summary}>
       <ChoiceGroup
@@ -607,7 +614,11 @@ function ProductPicker({
       <Text style={[styles.label, { color: theme.text }]}>Sản phẩm</Text>
       <QueryState loading={products.isPending} error={products.error} onRetry={() => void products.refetch()} />
       {products.isSuccess && options.length === 0 ? (
-        <Text style={[styles.meta, { color: theme.textMuted }]}>Danh mục chưa có sản phẩm loại này.</Text>
+        <Text style={[styles.meta, { color: theme.textMuted }]}>
+          {signed
+            ? 'Hợp đồng đã ký không có sản phẩm loại này, nên không ghi được.'
+            : 'Danh mục chưa có sản phẩm loại này.'}
+        </Text>
       ) : null}
       {options.map((p, i) => (
         <ListRow
@@ -625,7 +636,7 @@ function ProductPicker({
           <View style={styles.flex}>
             <Text style={[styles.name, { color: theme.text }]}>{p.name}</Text>
             <Text style={[styles.meta, { color: theme.textMuted }]}>
-              {[contractedIds.includes(p.id!) ? 'Theo hợp đồng' : null, p.brand, p.model].filter(Boolean).join(', ')}
+              {[signed ? 'Theo hợp đồng' : null, p.brand, p.model].filter(Boolean).join(', ')}
             </Text>
           </View>
         </ListRow>

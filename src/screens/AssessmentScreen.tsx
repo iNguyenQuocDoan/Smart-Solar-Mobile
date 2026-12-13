@@ -37,7 +37,8 @@ import {
 import { wardCenter } from '@/lib/hcmWardCenters'
 import { useAppTheme } from '@/theme/theme'
 
-type ProfileForm = { customerType: 1 | 2; companyName: string; taxCode: string; note: string }
+/** Khách cá nhân (B2C): hồ sơ chỉ còn ghi chú; tên, CCCD, điện thoại lấy theo tài khoản */
+type ProfileForm = { note: string }
 type SiteForm = {
   name: string
   ward: string
@@ -65,7 +66,7 @@ type SurfaceForm = {
 }
 type Errors = Record<string, string>
 
-const emptyProfile: ProfileForm = { customerType: 2, companyName: '', taxCode: '', note: '' }
+const emptyProfile: ProfileForm = { note: '' }
 const emptySite: SiteForm = {
   name: '',
   ward: '',
@@ -387,12 +388,7 @@ export function AssessmentScreen() {
     setFormError('')
     try {
       try {
-        await assessmentService.createProfile({
-          customerType: profile.customerType,
-          companyName: profile.customerType === 2 ? profile.companyName.trim() || null : null,
-          taxCode: profile.taxCode.trim() || null,
-          note: profile.note.trim() || null,
-        })
+        await assessmentService.createProfile({ note: profile.note.trim() || null })
       } catch (reason) {
         if (!(reason instanceof ApiError && reason.code === 'CUSTOMER_ALREADY_EXISTS')) throw reason
       }
@@ -643,32 +639,6 @@ export function AssessmentScreen() {
     content = (
       <Panel>
         <SectionTitle>Thông tin khách hàng</SectionTitle>
-        <ChoiceGroup
-          label="Bạn lắp đặt cho"
-          value={profile.customerType}
-          options={[
-            { value: 1 as const, label: 'Cá nhân' },
-            { value: 2 as const, label: 'Doanh nghiệp' },
-          ]}
-          onChange={(customerType) => updateProfile({ customerType })}
-        />
-        {profile.customerType === 2 ? (
-          <>
-            <Field
-              label="Tên doanh nghiệp"
-              value={profile.companyName}
-              onChangeText={(companyName) => updateProfile({ companyName })}
-              placeholder="Không bắt buộc"
-            />
-            <Field
-              label="Mã số thuế"
-              value={profile.taxCode}
-              onChangeText={(taxCode) => updateProfile({ taxCode })}
-              placeholder="Không bắt buộc"
-              keyboardType="number-pad"
-            />
-          </>
-        ) : null}
         <Field
           label="Ghi chú"
           value={profile.note}

@@ -9,32 +9,29 @@ import type { AfterSalesVisit } from '@/lib/api/types'
 import { formatTime } from '@/lib/format'
 import { useAppTheme } from '@/theme/theme'
 
-// Đã gửi kết quả kiểm tra và ở lại công trình: được làm thì sửa luôn trong buổi, không thì kết thúc buổi để quản lý hẹn buổi sửa
+// Đã gửi kết quả kiểm tra và ở lại công trình: mọi hạng mục được phép làm thì "Bắt đầu làm" ngay trong buổi (không ghi thời gian dự
+// kiến), không thì kết thúc buổi để Smart Solar hẹn buổi sửa
 
 export function OnSiteWait({ visit, requestStatus }: { visit: AfterSalesVisit; requestStatus: string | undefined }) {
   const theme = useAppTheme()
-  const [minutes, setMinutes] = useState('')
   const [parts, setParts] = useState(false)
   const [ending, setEnding] = useState(false)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
-  const proceed = useVisitWrite(visit.visitId, () =>
-    visitService.continueRepair(visit.visitId, Number(minutes.trim()), parts),
-  )
+  const proceed = useVisitWrite(visit.visitId, () => visitService.continueRepair(visit.visitId, parts))
   const finish = useVisitWrite(visit.visitId, () => visitService.finishWaiting(visit.visitId, note.trim() || null))
   const busy = proceed.isPending || finish.isPending
   const ready = requestStatus === 'READY_FOR_WORK'
 
   function start() {
-    const problem =
-      continueError(minutes, visit, Date.now()) ?? (parts ? null : 'Xác nhận có đủ vật tư, hoặc kết thúc buổi.')
+    const problem = continueError(parts, visit, Date.now())
     if (problem) return setError(problem)
     setError('')
     proceed.mutateAsync(undefined).catch((e: unknown) => setError(errorText(e)))
   }
 
   function stop() {
-    Alert.alert('Kết thúc buổi?', 'Quản lý sẽ hẹn một buổi sửa khác.', [
+    Alert.alert('Kết thúc buổi?', 'Smart Solar sẽ hẹn một buổi sửa khác.', [
       { text: 'Xem lại', style: 'cancel' },
       {
         text: 'Kết thúc buổi',
@@ -52,17 +49,6 @@ export function OnSiteWait({ visit, requestStatus }: { visit: AfterSalesVisit; r
       <Text style={[styles.body, { color: theme.text }]}>{waitText(requestStatus)}</Text>
       {ready ? (
         <>
-          <Field
-            label="Thời gian sửa dự kiến (phút)"
-            value={minutes}
-            onChangeText={(value) => {
-              setMinutes(value)
-              setError('')
-            }}
-            keyboardType="number-pad"
-            maxLength={3}
-            editable={!busy}
-          />
           <ChoiceGroup
             label="Vật tư"
             value={parts ? 'yes' : null}
@@ -74,7 +60,7 @@ export function OnSiteWait({ visit, requestStatus }: { visit: AfterSalesVisit; r
             }}
           />
           <Button
-            label="Sửa luôn"
+            label="Bắt đầu làm"
             icon="construct-outline"
             loading={proceed.isPending}
             disabled={busy}

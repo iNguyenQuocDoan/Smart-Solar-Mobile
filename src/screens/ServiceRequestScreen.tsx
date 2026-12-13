@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Alert, StyleSheet, Text, View } from 'react-native'
 import { PhotoGrid } from '@/components/Photos'
 import { PickupReceipts } from '@/components/PickupReceipts'
+import { PurchasedPackages } from '@/components/packages/PurchasedPackages'
 import {
   BackButton,
   Button,
@@ -23,15 +24,19 @@ import type { PickupItem, PickupReceipt, ServiceItem, ServiceRequest } from '@/l
 import { remediesText } from '@/lib/contract/warranty'
 import { dateOf, formatAppointment, formatDate, formatMoment, formatMoney } from '@/lib/format'
 import { projectTitle } from '@/lib/installation'
-import { ACK_NOTE_MAX, hasEquipmentAway } from '@/lib/pickup'
+import { ACK_NOTE_MAX, RETURN_NOTE_MAX, hasEquipmentAway } from '@/lib/pickup'
 import { quotationStatus, visibleQuotations } from '@/lib/serviceQuotation'
 import {
   DISASTERS,
   REASON_MAX,
   claimStatus,
-  coverageLabel,
+  futureMoment,
+  itemCoverageText,
+  itemUndecided,
   lastReport,
   nextStep,
+  returnBookingError,
+  stageProgress,
   requestKindLabel,
   requestStatus,
   visitAwaitingCustomer,
@@ -40,8 +45,9 @@ import {
 import { itemStatus } from '@/lib/afterSalesVisit'
 import { useAppTheme } from '@/theme/theme'
 
-// Một yêu cầu bảo hành / sửa chữa của khách: tình hình, xác nhận lịch hẹn, xác nhận phiếu nhận thiết bị mang đi sửa, nghiệm
-// thu, hạng mục, báo giá, bảo hành phần sửa, buổi hẹn, ảnh. Nút chỉ hiện khi trạng thái cho phép; backend vẫn kiểm lại
+// Một yêu cầu bảo hành / sửa chữa của khách: tình hình và tiến trình Kiểm tra → Sửa chữa → Nghiệm thu (backend tính), xác nhận
+// lịch hẹn, xác nhận phiếu nhận thiết bị mang đi sửa, đặt lịch lắp lại, nghiệm thu, hạng mục, báo giá, bảo hành phần sửa, gói dịch
+// vụ đã mua, buổi hẹn, ảnh. Nút chỉ hiện khi trạng thái cho phép; backend vẫn kiểm lại
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Vui lòng thử lại.')
 
@@ -72,6 +78,7 @@ export function ServiceRequestScreen() {
           </View>
           <Panel>
             <SectionTitle>Tình hình</SectionTitle>
+            <StageBar request={r} />
             <Text style={[styles.title, { color: tone }]}>{next.title}</Text>
             {next.body ? <Text style={[styles.body, { color: theme.textMuted }]}>{next.body}</Text> : null}
           </Panel>
@@ -103,6 +110,12 @@ export function ServiceRequestScreen() {
           <Claim request={r} />
           {/* Chỉ phần đã làm xong mới có bảo hành phần sửa */}
           {r.items.some((i) => i.status === 'DONE') ? <RepairWarranties requestId={r.requestId} /> : null}
+          {r.purchasedPackages ? (
+            <Panel>
+              <SectionTitle>Gói dịch vụ đã mua</SectionTitle>
+              <PurchasedPackages packages={r.purchasedPackages} />
+            </Panel>
+          ) : null}
           {r.visits.length > 0 ? (
             <Panel>
               <SectionTitle>Buổi hẹn</SectionTitle>
@@ -156,12 +169,16 @@ function Items({ title, items }: { title: string; items: ServiceItem[] }) {
             <View style={styles.flex}>
               <Text style={[styles.name, { color: theme.text }]}>{item.description}</Text>
               <Text style={[styles.meta, { color: theme.textMuted }]}>{item.diagnosis}</Text>
-              <Text style={[styles.meta, { color: theme.textMuted }]}>{coverageLabel(item.coverage)}</Text>
-              {item.coverageReason ? (
+              <Text style={[styles.meta, { color: theme.textMuted }]}>{itemCoverageText(item)}</Text>
+              {item.coverageReason && !itemUndecided(item) ? (
                 <Text style={[styles.meta, { color: theme.textMuted }]}>{item.coverageReason}</Text>
               ) : null}
-              {covered ? <Text style={[styles.meta, { color: theme.textMuted }]}>Bảo hành chịu: {covered}</Text> : null}
-              {payable ? <Text style={[styles.meta, { color: theme.text }]}>Bạn trả: {payable}</Text> : null}
+              {covered && !itemUndecided(item) ? (
+                <Text style={[styles.meta, { color: theme.textMuted }]}>Bảo hành chịu: {covered}</Text>
+              ) : null}
+              {payable && !itemUndecided(item) ? (
+                <Text style={[styles.meta, { color: theme.text }]}>Bạn trả: {payable}</Text>
+              ) : null}
               {item.workResult ? (
                 <Text style={[styles.meta, { color: theme.textMuted }]}>Kết quả: {item.workResult}</Text>
               ) : null}
@@ -171,6 +188,30 @@ function Items({ title, items }: { title: string; items: ServiceItem[] }) {
         )
       })}
     </Panel>
+  )
+}
+
+/** Ba bước do backend tính; bước phụ (Báo giá, Thanh toán…) ghi dưới. Máy chủ cũ không gửi thì không hiện */
+function StageBar({ request }: { request: ServiceRequest }) {
+  const theme = useAppTheme()
+  const progress = stageProgress(request)
+  if (!progress) return null
+  return (
+    <View style={styles.form}>
+      <View style={styles.actions}>
+        {progress.steps.map((step, i) => (
+          <StatusText
+            key={step.label}
+            tone={step.state === 'done' ? 'success' : step.state === 'current' ? 'info' : 'neutral'}
+          >
+            {`${i + 1}. ${step.label}${step.state === 'done' ? ' ✓' : ''}`}
+          </StatusText>
+        ))}
+      </View>
+      {progress.detail ? (
+        <Text style={[styles.meta, { color: theme.textMuted }]}>Đang ở bước: {progress.detail}</Text>
+      ) : null}
+    </View>
   )
 }
 
@@ -282,8 +323,10 @@ function ConfirmVisit({ request }: { request: ServiceRequest }) {
 
 function Pickups({ request }: { request: ServiceRequest }) {
   const router = useRouter()
+  const theme = useAppTheme()
   const receipts = request.equipmentPickups ?? []
   const [confirming, setConfirming] = useState<string | null>(null)
+  const bookable = receipts.flatMap((r) => r.items.filter((i) => i.canBookReturn))
   if (receipts.length === 0) return null
   return (
     <Panel>
@@ -304,6 +347,12 @@ function Pickups({ request }: { request: ServiceRequest }) {
         itemActions={(_, item) =>
           item.status === 'RETURNED' || item.status === 'REPLACED' ? (
             <AcknowledgeReturn request={request} item={item} />
+          ) : item.returnBookedAt ? (
+            <Text style={[styles.meta, { color: theme.textMuted }]}>
+              Đã đặt lịch lắp lại
+              {item.returnPreferredStartsAt ? `, bạn chọn ${formatMoment(item.returnPreferredStartsAt)}` : ''}. Smart
+              Solar sẽ xác nhận giờ hẹn.
+            </Text>
           ) : null
         }
         purchaseAction={(purchase) =>
@@ -320,7 +369,105 @@ function Pickups({ request }: { request: ServiceRequest }) {
           ) : null
         }
       />
+      {bookable.length > 0 ? <ReturnBooking request={request} items={bookable} /> : null}
     </Panel>
+  )
+}
+
+/**
+ * Thiết bị đã sửa xong hoặc đã có thiết bị thay thế (`canBookReturn`): khách chọn thiết bị và giờ mong muốn để Smart Solar hẹn buổi
+ * lắp. Lỗi AFTER_SALES_RETURN_NOT_READY / AFTER_SALES_RETURN_ALREADY_BOOKED thì tải lại
+ */
+function ReturnBooking({ request, items }: { request: ServiceRequest; items: PickupItem[] }) {
+  const theme = useAppTheme()
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState<string[]>(() => items.map((i) => i.pickupItemId))
+  const [date, setDate] = useState('')
+  const [time, setTime] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+  const book = useServiceRequestWrite(
+    request.requestId,
+    (body: { pickupItemIds: string[]; preferredStartsAt: string; note: string | null }) =>
+      serviceRequestService.bookReturn(request.requestId, body),
+  )
+  if (!open)
+    return (
+      <View style={styles.form}>
+        <Text style={[styles.meta, { color: theme.text }]}>
+          {items.length} thiết bị đã sẵn sàng lắp lại. Chọn giờ bạn muốn để Smart Solar hẹn lịch.
+        </Text>
+        <Button label="Đặt lịch lắp lại" icon="calendar-outline" onPress={() => setOpen(true)} />
+      </View>
+    )
+
+  function submit() {
+    const preferredStartsAt = futureMoment(date, time, Date.now())
+    const problem = returnBookingError({ pickupItemIds: picked, preferredStartsAt, note })
+    if (problem || !preferredStartsAt) return setError(problem ?? 'Vui lòng thử lại.')
+    setError('')
+    book
+      .mutateAsync({ pickupItemIds: picked, preferredStartsAt, note: note.trim() || null })
+      .then(() => setOpen(false))
+      .catch((e: unknown) => setError(errorText(e)))
+  }
+
+  return (
+    <View style={styles.form}>
+      <Text style={[styles.name, { color: theme.text }]}>Đặt lịch lắp lại</Text>
+      <View style={styles.actions}>
+        {items.map((item) => {
+          const on = picked.includes(item.pickupItemId)
+          return (
+            <Button
+              key={item.pickupItemId}
+              label={`${item.manufacturer} ${item.model}, ${item.replacement?.serialNumber ?? item.originalSerialNumber}`}
+              icon={on ? 'checkmark-circle' : 'ellipse-outline'}
+              variant={on ? 'primary' : 'secondary'}
+              compact
+              disabled={book.isPending}
+              onPress={() => {
+                setPicked((all) => (on ? all.filter((x) => x !== item.pickupItemId) : [...all, item.pickupItemId]))
+                setError('')
+              }}
+            />
+          )
+        })}
+      </View>
+      <Field
+        label="Ngày (dd/mm/yyyy)"
+        value={date}
+        onChangeText={(v) => {
+          setDate(v)
+          setError('')
+        }}
+        keyboardType="numbers-and-punctuation"
+        editable={!book.isPending}
+      />
+      <Field
+        label="Giờ (hh:mm)"
+        value={time}
+        onChangeText={(v) => {
+          setTime(v)
+          setError('')
+        }}
+        keyboardType="numbers-and-punctuation"
+        editable={!book.isPending}
+      />
+      <Field
+        label="Ghi chú (không bắt buộc)"
+        value={note}
+        onChangeText={setNote}
+        multiline
+        maxLength={RETURN_NOTE_MAX}
+        editable={!book.isPending}
+      />
+      {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
+      <View style={styles.actions}>
+        <Button label="Thôi" variant="secondary" compact disabled={book.isPending} onPress={() => setOpen(false)} />
+        <Button label="Gửi lịch mong muốn" icon="send-outline" compact loading={book.isPending} onPress={submit} />
+      </View>
+    </View>
   )
 }
 
@@ -458,7 +605,7 @@ function Acceptance({ request }: { request: ServiceRequest }) {
               variant="danger"
               compact
               loading={decide.isPending}
-              onPress={() => (reason.trim() ? send(false) : setError('Ghi điều chưa đạt để quản lý xem.'))}
+              onPress={() => (reason.trim() ? send(false) : setError('Ghi điều chưa đạt để Smart Solar xem.'))}
             />
           </View>
         </>
