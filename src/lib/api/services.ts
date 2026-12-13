@@ -52,6 +52,7 @@ import type {
   PackageDisclosureView,
   PackageSubscriptionView,
   PanelEligibilityView,
+  TechnicianPackageOrderRequest,
   EnergyMonitoring,
   FileView,
   InstallationProject,
@@ -501,6 +502,19 @@ export const techPackagePaymentService = {
     apiGet<PackagePaymentView>(`${packagePayments(projectId)}/${encode(attemptId)}`),
   confirmCash: (projectId: string, attemptId: string, body: CashConfirmRequest) =>
     apiPost<PackagePaymentView>(`${packagePayments(projectId)}/${encode(attemptId)}/cash/confirm`, body),
+}
+
+const techAfterSalesProject = (projectId: string) => `/technicians/me/after-sales/projects/${encode(projectId)}`
+
+/**
+ * Kỹ thuật viên đặt gói theo tấm pin cho khách của công trình mình phụ trách: tấm pin, số tấm còn mua được và gói đang bán do backend
+ * tính; giá là đơn giá backend nhân số tấm. Người không phụ trách công trình nhận 404
+ */
+export const techPackageOrderService = {
+  panelCoverage: (projectId: string) =>
+    apiGet<PanelEligibilityView>(`${techAfterSalesProject(projectId)}/panel-coverage`),
+  order: (projectId: string, body: TechnicianPackageOrderRequest) =>
+    apiPost<PackagePurchaseView>(`${techAfterSalesProject(projectId)}/package-orders`, body),
 }
 
 /** Công trình lắp đặt được giao; chỉ kỹ thuật viên của phân công đang hiệu lực làm được, người khác nhận 404 */

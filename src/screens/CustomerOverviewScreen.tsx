@@ -62,7 +62,7 @@ function ProjectPanel({ project }: { project: CustomerProject }) {
         <Button label="Xem chi tiết" icon="document-text-outline" variant="secondary" compact onPress={open} />
         {project.handoverAt ? (
           <Button
-            label="Gói bảo vệ thiên tai"
+            label="Gói dịch vụ tấm pin"
             icon="umbrella-outline"
             variant="secondary"
             compact

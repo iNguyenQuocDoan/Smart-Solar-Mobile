@@ -209,7 +209,7 @@ export function CustomerProjectScreen() {
                 onPress={() => router.push({ pathname: '/customer/service/new', params: { projectId: p.projectId } })}
               />
               <Button
-                label="Gói bảo vệ thiên tai"
+                label="Gói dịch vụ tấm pin"
                 icon="umbrella-outline"
                 variant="secondary"
                 compact

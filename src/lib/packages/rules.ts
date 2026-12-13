@@ -1,5 +1,6 @@
 import type {
   CustomerContractSummary,
+  TechnicianPackageOrderRequest,
   CustomerPackageView,
   KindCapacityView,
   PackagePurchaseRequest,
@@ -8,17 +9,34 @@ import type {
   PanelEligibilityView,
 } from '@/lib/api/types'
 
-// Gói bảo vệ thiên tai mua riêng của khách (luồng 4). Port từ features/after-sales/panelCoverageRules.ts, afterSalesDisplay.ts và
+// Gói theo tấm pin mua riêng của khách (luồng 4). Port từ features/after-sales/panelCoverageRules.ts, afterSalesDisplay.ts và
 // common/afterSales.ts của web, giữ nguyên hành vi. Số tấm còn mua được, gia hạn được hay không là số backend trả (panel-coverage);
 // máy chỉ cộng số tấm khách chọn. Gói chỉ có hiệu lực khi backend báo lần thanh toán PAID, không bao giờ tự coi là đã kích hoạt.
-// Ứng dụng chỉ bán gói bảo vệ thiên tai; gói bảo trì đã mua trước đây chỉ để xem. Không import giá trị qua "@/" để chạy được bằng
-// node --test
+// Ứng dụng bán hai loại: bảo vệ thiên tai (nhiều tấm, gia hạn được) và gia hạn bảo hành (đúng một tấm có serial mỗi đơn, không gia
+// hạn được vì backend từ chối `warrantyExtensionPackageId` cùng `renewsSubscriptionId`). Gói bảo trì đã mua trước đây chỉ để xem.
+// Không import giá trị qua "@/" để chạy được bằng node --test
 
 export const DISASTER_KIND = 'DISASTER_PROTECTION'
 /** Gói bảo trì định kỳ: đã ngừng bán, không còn lượt hay đặt lịch; kỳ đã mua chỉ để xem */
 export const MAINTENANCE_KIND = 'MAINTENANCE'
-/** Gia hạn bảo hành theo tấm pin: ứng dụng không bán, kỳ đã mua (trên web / qua kỹ thuật viên) chỉ để xem */
+/** Gia hạn bảo hành theo tấm pin: mỗi đơn đúng một tấm có serial còn bảo hành nhà sản xuất; không gia hạn kỳ */
 export const WARRANTY_EXTENSION_KIND = 'WARRANTY_EXTENSION'
+
+/** Hai loại gói khách mua được trên ứng dụng, theo thứ tự hiện */
+export const SELLABLE_KINDS = [DISASTER_KIND, WARRANTY_EXTENSION_KIND] as const
+export type SellableKind = (typeof SELLABLE_KINDS)[number]
+
+export const isSellableKind = (kind: string | null | undefined): kind is SellableKind =>
+  kind === DISASTER_KIND || kind === WARRANTY_EXTENSION_KIND
+
+/** Loại gói trong tham số đường dẫn; thiếu hoặc lạ thì là bảo vệ thiên tai (đường dẫn cũ không có `kind`) */
+export const sellableKind = (param: string | string[] | null | undefined): SellableKind => {
+  const value = Array.isArray(param) ? param[0] : param
+  return isSellableKind(value) ? value : DISASTER_KIND
+}
+
+/** Chỉ gói bảo vệ thiên tai gia hạn được kỳ; gia hạn bảo hành không có đường gia hạn ở backend */
+export const canRenewKind = (kind: string) => kind === DISASTER_KIND
 
 export type PaymentMethod = 'ONLINE' | 'CASH'
 
@@ -34,9 +52,15 @@ export const CANCEL_REASON_MAX = 500
 
 export const isPerPanelPackage = (p: { pricingUnit?: string | null }) => p.pricingUnit === 'PER_PANEL'
 
-/** Gói bảo vệ thiên tai đang bán, theo đúng danh sách backend trả (không thêm, không đổi giá) */
+/** Gói đang bán của một loại, theo đúng danh sách backend trả (không thêm, không đổi giá) */
+export const kindCatalog = <T extends Pick<CustomerPackageView, 'kind' | 'isActive'>>(
+  kind: string,
+  list: readonly T[],
+) => list.filter((p) => p.kind === kind && p.isActive)
+
+/** Gói bảo vệ thiên tai đang bán */
 export const disasterCatalog = <T extends Pick<CustomerPackageView, 'kind' | 'isActive'>>(list: readonly T[]) =>
-  list.filter((p) => p.kind === DISASTER_KIND && p.isActive)
+  kindCatalog(DISASTER_KIND, list)
 
 // ---------- Hợp đồng chọn để mua ----------
 
@@ -125,12 +149,82 @@ export function selectionErrors(
 
 export const hasSelectionErrors = (e: SelectionErrors) => Object.keys(e.rows).length > 0 || e.total !== null
 
+// ---------- Gia hạn bảo hành: đúng một tấm ----------
+
+/**
+ * Tấm chọn được để gia hạn bảo hành: tấm có serial (không phải lô) mà backend báo còn mua được loại này. Backend chỉ để
+ * `availableUnits` > 0 cho tấm còn bảo hành nhà sản xuất; máy không tự đoán hạn bảo hành
+ */
+export const isExtendablePanel = (panel: Pick<PanelAssetView, 'isLot' | 'serialNumber' | 'quantity' | 'coverage'>) =>
+  !panel.isLot &&
+  Boolean(panel.serialNumber) &&
+  panel.quantity === 1 &&
+  panelAvailable(panel, WARRANTY_EXTENSION_KIND) > 0
+
+/** Lý do một lựa chọn gia hạn bảo hành không gửi được; null là đúng một tấm hợp lệ */
+export function singlePanelError(
+  panels: readonly Pick<PanelAssetView, 'assetId' | 'isLot' | 'serialNumber' | 'quantity' | 'coverage'>[],
+  assetId: string | null | undefined,
+): string | null {
+  if (!assetId) return 'Chọn một tấm pin cần gia hạn bảo hành.'
+  const panel = panels.find((p) => p.assetId === assetId)
+  if (!panel) return 'Tấm pin này không còn trong danh sách của công trình. Chọn lại.'
+  if (!isExtendablePanel(panel)) return 'Tấm pin này không gia hạn bảo hành được. Chọn tấm khác.'
+  return null
+}
+
+/** Lựa chọn một tấm dưới dạng PanelSelection (dùng chung bản công bố tấm ở ngoài công trình) */
+export const singlePanelSelection = (assetId: string | null | undefined): PanelSelection =>
+  assetId ? { [assetId]: 1 } : {}
+
 // ---------- Body gửi đi ----------
 
-/** Ứng dụng chỉ bán gói bảo vệ thiên tai; gói bảo trì định kỳ đã ngừng bán (backend bỏ `maintenancePackageId`) */
+/**
+ * Mã gói của đơn bảo vệ thiên tai (và mọi body cũ dùng chung hàm này). Gói bảo trì định kỳ đã ngừng bán (backend bỏ
+ * `maintenancePackageId`); gia hạn bảo hành có body riêng (`warrantyExtensionPurchaseBody`)
+ */
 const packageIds = (kind: string, packageId: string) => ({
   disasterPackageId: kind === DISASTER_KIND ? packageId : null,
 })
+
+/**
+ * Body mua gia hạn bảo hành cho đúng một tấm: không kèm hợp đồng, không gói khác, không gia hạn kỳ; `quantity` 1 và một dòng
+ * `targetAssets` 1 tấm. Trả null khi chưa chọn tấm, để không bao giờ gửi đơn mặc định "mọi tấm"
+ */
+export function warrantyExtensionPurchaseBody(input: {
+  contractId: string
+  packageId: string
+  assetId: string | null | undefined
+  paymentMethod: PaymentMethod
+}): PackagePurchaseRequest | null {
+  if (!input.contractId || !input.packageId || !input.assetId) return null
+  return {
+    contractId: input.contractId,
+    warrantyExtensionPackageId: input.packageId,
+    includeContract: false,
+    paymentMethod: input.paymentMethod,
+    quantity: 1,
+    targetAssets: [{ assetId: input.assetId, units: 1 }],
+  }
+}
+
+/**
+ * Body kỹ thuật viên đặt gia hạn bảo hành hộ khách: đúng một tấm, giá do backend tính, không có trường đồng ý công bố (khách phải
+ * tự xác nhận). Trả null khi chưa chọn tấm
+ */
+export function technicianWarrantyOrderBody(input: {
+  packageId: string
+  assetId: string | null | undefined
+  paymentMethod: PaymentMethod
+}): TechnicianPackageOrderRequest | null {
+  if (!input.packageId || !input.assetId) return null
+  return {
+    warrantyExtensionPackageId: input.packageId,
+    paymentMethod: input.paymentMethod,
+    quantity: 1,
+    targetAssets: [{ assetId: input.assetId, units: 1 }],
+  }
+}
 
 /**
  * Body mua gói PER_PANEL cho các tấm đã chọn: `includeContract` luôn false (không gộp với hợp đồng), `quantity` = tổng `units`,
@@ -286,13 +380,36 @@ const RANK: Record<string, number> = {
 export const bySubscriptionRank = <T extends { status: string }>(a: T, b: T) =>
   (RANK[a.status] ?? 7) - (RANK[b.status] ?? 7)
 
-/** Kỳ gói bảo vệ thiên tai (bán và thao tác được) và kỳ gói khác: bảo trì cũ, gia hạn bảo hành (chỉ xem); việc cần làm lên đầu */
+/**
+ * Kỳ gói bảo vệ thiên tai, kỳ gia hạn bảo hành (hai loại khách mua và thao tác được) và kỳ gói khác (bảo trì cũ, chỉ xem); việc cần
+ * làm lên đầu
+ */
 export function splitSubscriptions<T extends { kind: string; status: string }>(list: readonly T[]) {
   const sorted = [...list].sort(bySubscriptionRank)
   return {
     disaster: sorted.filter((s) => s.kind === DISASTER_KIND),
-    history: sorted.filter((s) => s.kind !== DISASTER_KIND),
+    warranty: sorted.filter((s) => s.kind === WARRANTY_EXTENSION_KIND),
+    history: sorted.filter((s) => !isSellableKind(s.kind)),
   }
+}
+
+/**
+ * Trạng thái hiện cho một kỳ gia hạn bảo hành theo ngày backend ghi: chỉ "đang hiệu lực" khi backend báo ACTIVE và đã tới ngày bắt
+ * đầu; đã trả mà chưa tới ngày là "đã thanh toán, chưa hiệu lực"; qua ngày kết thúc là hết hiệu lực. Không bao giờ coi là có hiệu
+ * lực trước khi thanh toán
+ */
+export function warrantyTermState(
+  s: Pick<PackageSubscriptionView, 'status' | 'startsAt' | 'endsAt'>,
+  now = Date.now(),
+): 'awaiting-payment' | 'paid-not-effective' | 'effective' | 'ended' | 'other' {
+  if (s.status === 'AWAITING_PAYMENT') return 'awaiting-payment'
+  const ends = s.endsAt ? Date.parse(s.endsAt) : Number.NaN
+  if (s.status === 'EXPIRED') return 'ended'
+  if (s.status !== 'PAID' && s.status !== 'ACTIVE') return 'other'
+  if (Number.isFinite(ends) && ends <= now) return 'ended'
+  const starts = s.startsAt ? Date.parse(s.startsAt) : Number.NaN
+  if (s.status === 'ACTIVE' && Number.isFinite(starts) && starts <= now) return 'effective'
+  return 'paid-not-effective'
 }
 
 // ---------- Thanh toán ----------

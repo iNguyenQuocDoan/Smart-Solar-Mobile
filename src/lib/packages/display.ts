@@ -1,6 +1,7 @@
 import type {
   CoverageAllocationView,
   CustomerPaymentAttemptView,
+  InstalledAsset,
   PackageSubscriptionView,
   PanelAssetView,
 } from '@/lib/api/types'
@@ -8,7 +9,16 @@ import { ApiError, messageForCode } from '../api/errors.ts'
 import { formatMoment, formatMoney, shortCode } from '../format.ts'
 import { bundledKindLabel, formatDurationMonths, formatPercent } from '../quotation/display.ts'
 import type { Tone } from '../status.ts'
-import { MAINTENANCE_KIND, WARRANTY_EXTENSION_KIND, type PurchaseBlock } from './rules.ts'
+import {
+  DISASTER_KIND,
+  MAINTENANCE_KIND,
+  WARRANTY_EXTENSION_KIND,
+  isExtendablePanel,
+  panelHeld,
+  warrantyTermState,
+  type PurchaseBlock,
+  type SellableKind,
+} from './rules.ts'
 
 // Nhãn và câu của gói bảo vệ thiên tai mua riêng. Port từ common/afterSales.ts, common/servicePackages.ts, afterSalesDisplay.ts,
 // servicePackageDisplay.ts, SubscriptionList.tsx và PaymentDialog.tsx của web. Chỉ import tương đối để chạy được bằng node --test
@@ -17,6 +27,22 @@ export { bundledKindLabel, formatDurationMonths }
 
 /** Tên chung của luồng 4 */
 export const DISASTER_LABEL = 'Gói bảo vệ thiên tai'
+export const WARRANTY_EXTENSION_LABEL = 'Gia hạn bảo hành'
+
+/** Hai nhóm gói khách mua được: tên nhóm, câu giới thiệu, câu khi chưa có gói đang bán */
+export const KIND_CATEGORIES: Record<SellableKind, { label: string; intro: string; empty: string }> = {
+  [DISASTER_KIND]: {
+    label: 'Bảo vệ thiên tai',
+    intro: 'Hỗ trợ chi phí sửa chữa tấm pin khi bão, lũ, sét. Mua theo từng tấm pin sau khi công trình đã bàn giao.',
+    empty: 'Chưa có gói bảo vệ thiên tai đang bán',
+  },
+  [WARRANTY_EXTENSION_KIND]: {
+    label: WARRANTY_EXTENSION_LABEL,
+    intro:
+      'Kéo dài bảo hành của nhà sản xuất cho một tấm pin có serial còn bảo hành. Kỳ gia hạn bắt đầu khi bảo hành của nhà sản xuất kết thúc.',
+    empty: 'Chưa có gói gia hạn bảo hành đang bán',
+  },
+}
 
 const DISASTER_TYPES: Record<string, string> = { STORM: 'Bão', FLOOD: 'Lũ lụt', LIGHTNING: 'Sét' }
 
@@ -46,6 +72,12 @@ type Benefits = {
 /** Quyền lợi của một gói (danh mục hoặc bản chụp lúc mua). Hạn mức là của cả kỳ, không nhân với số tấm pin */
 export function benefitFacts(p: Benefits): { label: string; value: string }[] {
   const term = { label: 'Thời hạn', value: formatDurationMonths(p.durationMonths) }
+  if (p.kind === WARRANTY_EXTENSION_KIND)
+    return [
+      { label: 'Thời hạn gia hạn', value: formatDurationMonths(p.durationMonths) },
+      { label: 'Bắt đầu', value: 'Khi bảo hành của nhà sản xuất của tấm pin kết thúc' },
+      { label: 'Áp dụng', value: 'Một tấm pin có serial, còn bảo hành của nhà sản xuất, mỗi đơn' },
+    ]
   if (p.kind === MAINTENANCE_KIND) {
     const months = [...p.visitMonths].sort((a, b) => a - b)
     return [
@@ -90,6 +122,23 @@ export function panelStatusText(p: Pick<PanelAssetView, 'isLot' | 'quantity'>, a
   return 'Chưa có gói loại này'
 }
 
+/** Tình trạng một tấm khi chọn gia hạn bảo hành (theo số backend trả, không tự đoán hạn bảo hành) */
+export function extendPanelStatusText(
+  p: Pick<PanelAssetView, 'isLot' | 'serialNumber' | 'quantity' | 'coverage'>,
+): string {
+  if (isExtendablePanel(p)) return 'Còn bảo hành của nhà sản xuất, gia hạn được'
+  if (p.isLot || !p.serialNumber) return 'Lô không ghi serial, không gia hạn bảo hành được'
+  if (panelHeld(p, WARRANTY_EXTENSION_KIND) > 0) return 'Đã gia hạn hoặc đang có đơn gia hạn chờ thanh toán'
+  return 'Không gia hạn được: không còn bảo hành của nhà sản xuất'
+}
+
+/** Hạn bảo hành của nhà sản xuất của một tấm, theo sổ thiết bị đã lắp; chưa ghi thì nói chưa có */
+export function manufacturerWarrantyText(asset: Pick<InstalledAsset, 'warrantyEndsAt'> | null | undefined) {
+  return asset?.warrantyEndsAt
+    ? `Bảo hành nhà sản xuất đến ${formatMoment(asset.warrantyEndsAt)}`
+    : 'Chưa đọc được hạn bảo hành của nhà sản xuất'
+}
+
 /** Câu cho việc chưa mua được gói (cờ backend trả, xem rules.purchaseBlock) */
 export function purchaseBlockText(block: PurchaseBlock, kind: string) {
   const label = bundledKindLabel(kind).toLowerCase()
@@ -105,7 +154,9 @@ export function purchaseBlockText(block: PurchaseBlock, kind: string) {
     case 'kind-blocked':
       return `Chưa mua thêm được ${label} lúc này: công trình đang có ${label} áp dụng cho toàn bộ hệ thống, hoặc ${label} đi kèm hợp đồng đang chờ đối soát.`
     case 'sold-out':
-      return `Mọi tấm pin của công trình đã có ${label} trong thời gian này.`
+      return kind === WARRANTY_EXTENSION_KIND
+        ? 'Không còn tấm pin nào gia hạn bảo hành được: tấm cần có serial, còn bảo hành của nhà sản xuất và chưa được gia hạn.'
+        : `Mọi tấm pin của công trình đã có ${label} trong thời gian này.`
   }
 }
 
@@ -146,11 +197,45 @@ const SUBSCRIPTION_STATUSES: Record<string, { label: string; tone: Tone }> = {
 export const subscriptionStatusMeta = (status: string) =>
   SUBSCRIPTION_STATUSES[status] ?? { label: status, tone: 'neutral' as Tone }
 
+const WARRANTY_TERM_STATES: Partial<Record<ReturnType<typeof warrantyTermState>, { label: string; tone: Tone }>> = {
+  'paid-not-effective': { label: 'Đã thanh toán, chưa hiệu lực', tone: 'info' },
+  effective: { label: 'Đang hiệu lực', tone: 'success' },
+  ended: { label: 'Hết hiệu lực', tone: 'neutral' },
+}
+
+/** Trạng thái hiện của một kỳ: gia hạn bảo hành theo ngày backend ghi (rules.warrantyTermState), loại khác theo trạng thái */
+export function subscriptionMeta(
+  s: Pick<PackageSubscriptionView, 'kind' | 'status' | 'startsAt' | 'endsAt'>,
+  now = Date.now(),
+) {
+  if (s.kind === WARRANTY_EXTENSION_KIND) {
+    const meta = WARRANTY_TERM_STATES[warrantyTermState(s, now)]
+    if (meta) return meta
+  }
+  return subscriptionStatusMeta(s.status)
+}
+
 const range = (s: Pick<PackageSubscriptionView, 'startsAt' | 'endsAt'>) =>
   `${formatMoment(s.startsAt)} đến ${formatMoment(s.endsAt)}`
 
+/** Câu kỳ gia hạn bảo hành: tách bảo hành của nhà sản xuất (tới ngày bắt đầu) và phần đã mua (từ ngày bắt đầu tới ngày kết thúc) */
+function warrantyTermText(s: PackageSubscriptionView, now: number) {
+  const state = warrantyTermState(s, now)
+  if (state === 'paid-not-effective')
+    return s.startsAt
+      ? `Đã thanh toán. Bảo hành của nhà sản xuất còn tới ${formatMoment(s.startsAt)}; phần gia hạn có hiệu lực ${range(s)}.`
+      : 'Đã thanh toán. Phần gia hạn chưa có ngày bắt đầu.'
+  if (state === 'effective') return `Phần gia hạn đang hiệu lực ${range(s)}. Bảo hành của nhà sản xuất đã kết thúc.`
+  if (state === 'ended') return `Phần gia hạn đã hết hiệu lực (${range(s)}).`
+  return null
+}
+
 /** Một câu về kỳ của gói, chỉ dùng ngày backend đã ghi; chưa có ngày thì nói điều kiện còn thiếu */
-export function termText(s: PackageSubscriptionView) {
+export function termText(s: PackageSubscriptionView, now = Date.now()) {
+  if (s.kind === WARRANTY_EXTENSION_KIND) {
+    const text = warrantyTermText(s, now)
+    if (text) return text
+  }
   switch (s.status) {
     case 'AWAITING_PAYMENT':
       return `Trả qua PayOS trước ${formatMoment(s.checkoutExpiresAt)}. Đã chọn tiền mặt thì kỹ thuật viên sẽ xác nhận khi nhận tiền.`
@@ -158,15 +243,10 @@ export function termText(s: PackageSubscriptionView) {
       return 'Link thanh toán đã hết hạn. Mua lại nếu bạn vẫn cần gói.'
     case 'PAID':
       // Đã trả nhưng kỳ chưa bắt đầu: không coi là đang hiệu lực. Ngày là của backend
-      if (s.kind === WARRANTY_EXTENSION_KIND)
-        return s.startsAt
-          ? `Gia hạn bảo hành ${range(s)}, ${s.renewsSubscriptionId ? 'nối tiếp kỳ gia hạn trước' : 'nối tiếp bảo hành của nhà sản xuất'}.`
-          : 'Kỳ gia hạn chưa bắt đầu.'
       return s.startsAt
         ? `Kỳ ${range(s)}, nối tiếp kỳ đang hiệu lực.`
         : 'Kỳ của gói bắt đầu khi công trình được bàn giao.'
     case 'ACTIVE':
-      if (s.kind === WARRANTY_EXTENSION_KIND) return `Gia hạn bảo hành ${range(s)}.`
       return s.kind === MAINTENANCE_KIND
         ? `Kỳ ${range(s)}.`
         : `Kỳ ${range(s)}. Bảo vệ từ ${formatMoment(s.coverageStartsAt)}.`
@@ -187,7 +267,7 @@ export function benefitText(s: PackageSubscriptionView) {
     return `${months.length} lượt bảo trì mỗi kỳ${months.length > 0 ? `, vào tháng ${months.join(', ')}` : ''}. Gói đã ngừng, chỉ còn để xem.`
   }
   if (s.kind === WARRANTY_EXTENSION_KIND)
-    return `Gia hạn bảo hành của nhà sản xuất ${formatDurationMonths(s.durationMonths)} cho tấm pin của kỳ này.`
+    return `Gia hạn bảo hành của nhà sản xuất ${formatDurationMonths(s.durationMonths)} cho một tấm pin, nối tiếp bảo hành của nhà sản xuất.`
   const parts = [`Hỗ trợ ${percentText(s.coveragePercent)} chi phí sửa chữa được duyệt`]
   if (s.perIncidentLimit != null) parts.push(`tối đa ${formatMoney(s.perIncidentLimit)} mỗi sự cố`)
   if (s.termLimit != null) parts.push(`${formatMoney(s.termLimit)} mỗi kỳ`)
@@ -203,11 +283,14 @@ export function originText(s: Pick<PackageSubscriptionView, 'contractServicePack
 
 /** Kỳ PANEL chỉ bảo vệ các tấm được phân bổ; kỳ cũ bảo vệ cả công trình */
 export function scopeText(
-  s: Pick<PackageSubscriptionView, 'coverageScope' | 'coveredUnits' | 'coveredPanels' | 'unitPrice'>,
+  s: Pick<PackageSubscriptionView, 'coverageScope' | 'coveredUnits' | 'coveredPanels' | 'unitPrice'> & {
+    kind?: string
+  },
 ) {
   if (s.coverageScope !== 'PANEL') return 'Áp dụng cho toàn bộ công trình.'
   const units = s.coveredUnits ?? (s.coveredPanels ?? []).reduce((sum, a) => sum + a.unitCount, 0)
-  return `Bảo vệ ${units} tấm pin, đơn giá ${unitPriceText(s.unitPrice, 'PER_PANEL')}.`
+  const verb = s.kind === WARRANTY_EXTENSION_KIND ? 'Gia hạn bảo hành' : 'Bảo vệ'
+  return `${verb} ${units} tấm pin, đơn giá ${unitPriceText(s.unitPrice, 'PER_PANEL')}.`
 }
 
 /** Hạn mức kỳ còn lại của gói đang hiệu lực; null khi không áp dụng */
@@ -308,6 +391,48 @@ export const CATALOG_CODES = new Set(['SERVICE_PACKAGE_NOT_FOUND', 'SERVICE_PACK
 /** Mất mạng, quá giờ, lỗi máy chủ: chưa biết đơn đã tạo chưa */
 export const isAmbiguousFailure = (error: unknown) =>
   error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status >= 500)
+
+const detailNumber = (details: unknown, key: string) => {
+  if (!details || typeof details !== 'object') return null
+  const value = (details as Record<string, unknown>)[key]
+  return typeof value === 'number' ? value : null
+}
+
+const detailString = (details: unknown, key: string) => {
+  if (!details || typeof details !== 'object') return null
+  const value = (details as Record<string, unknown>)[key]
+  return typeof value === 'string' ? value : null
+}
+
+/** Backend báo tấm đã chọn không còn bảo hành của nhà sản xuất (409 AFTER_SALES_INVALID_STATE kèm `details.assetId`) */
+export const isWarrantyIneligibleError = (error: unknown) =>
+  error instanceof ApiError &&
+  error.code === 'AFTER_SALES_INVALID_STATE' &&
+  detailString(error.details, 'assetId') !== null
+
+/** Lỗi mua gia hạn bảo hành làm danh sách tấm cũ không còn đúng: bỏ tấm đã chọn, tải lại tấm pin. Không tự chọn tấm khác */
+export const isWarrantyReselectError = (error: unknown) =>
+  (error instanceof ApiError && error.code != null && RESELECT_CODES.has(error.code)) ||
+  isWarrantyIneligibleError(error)
+
+/** Câu lỗi riêng của đơn gia hạn bảo hành; lỗi khác dùng câu chung của luồng mua gói */
+export function warrantyErrorMessage(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.code === 'SERVICE_PANEL_SELECTION_VALIDATION_FAILED') {
+      const requested = detailNumber(error.details, 'requestedPanels')
+      if (requested !== null && requested !== 1)
+        return `Mỗi đơn gia hạn bảo hành chỉ cho đúng một tấm pin (đơn vừa gửi có ${requested} tấm). Danh sách tấm pin đã được tải lại, chọn lại một tấm.`
+      return 'Tấm pin đã chọn không còn hợp lệ cho gia hạn bảo hành. Danh sách tấm pin đã được tải lại, chọn lại một tấm.'
+    }
+    if (error.code === 'SERVICE_SUBSCRIPTION_OVERLAP')
+      return 'Tấm pin này đã được gia hạn bảo hành hoặc đang có đơn gia hạn chờ thanh toán. Danh sách tấm pin đã được tải lại.'
+    if (isWarrantyIneligibleError(error))
+      return 'Tấm pin này không còn bảo hành của nhà sản xuất nên không gia hạn được. Danh sách tấm pin đã được tải lại.'
+    if (error.code === 'AFTER_SALES_VALIDATION_FAILED')
+      return 'Gia hạn bảo hành phải mua riêng: không kèm thanh toán hợp đồng, gói khác hay gia hạn kỳ trước.'
+  }
+  return packageErrorMessage(error)
+}
 
 export function packageErrorMessage(error: unknown) {
   if (error instanceof ApiError) {

@@ -343,7 +343,7 @@ test('gói thiên tai: lỗi mua: chọn lại tấm khi trùng; không rõ kế
   )
 })
 
-test('gói khác đã mua: bảo trì định kỳ chỉ để xem, gia hạn bảo hành đã trả chưa bắt đầu không báo đang hiệu lực', async () => {
+test('gói đã mua: bảo trì định kỳ chỉ để xem, gia hạn bảo hành tách nhóm riêng, đã trả chưa bắt đầu không báo đang hiệu lực', async () => {
   const { benefitText, termText, subscriptionStatusMeta: meta } = await import('../src/lib/packages/display.ts')
   const { splitSubscriptions } = await import('../src/lib/packages/rules.ts')
   const maintenance = sub({ kind: 'MAINTENANCE', status: 'ACTIVE', visitMonths: [6, 12] })
@@ -357,10 +357,11 @@ test('gói khác đã mua: bảo trì định kỳ chỉ để xem, gia hạn b�
     endsAt: '2038-01-01T00:00:00+07:00',
   })
   assert.notEqual(meta(extension.status).label, 'Đang hiệu lực')
-  assert.match(termText(extension), /nối tiếp bảo hành của nhà sản xuất/)
-  assert.match(termText({ ...extension, renewsSubscriptionId: 'old' }), /nối tiếp kỳ gia hạn trước/)
+  assert.match(termText(extension), /Đã thanh toán\. Bảo hành của nhà sản xuất còn tới/)
+  assert.doesNotMatch(termText(extension), /đang hiệu lực/)
   assert.doesNotMatch(benefitText(extension), /thiên tai|Hỗ trợ/)
-  const { disaster, history } = splitSubscriptions([maintenance, extension, sub()])
+  const { disaster, warranty, history } = splitSubscriptions([maintenance, extension, sub()])
   assert.equal(disaster.length, 1)
-  assert.equal(history.length, 2)
+  assert.deepEqual(warranty, [extension])
+  assert.deepEqual(history, [maintenance])
 })

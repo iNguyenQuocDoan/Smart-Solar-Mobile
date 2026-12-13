@@ -16,7 +16,8 @@ import {
   SectionTitle,
   StateView,
 } from '@/components/ui'
-import { useDisasterPackages, useMyContracts, usePanelCoverage, usePurchasePackage } from '@/hooks/packages'
+import { WarrantyExtensionPurchase } from '@/components/packages/WarrantyExtensionPurchase'
+import { useMyContracts, usePackageCatalog, usePanelCoverage, usePurchasePackage } from '@/hooks/packages'
 import { ApiError } from '@/lib/api/errors'
 import { packageService } from '@/lib/api/services'
 import type { CustomerPackageView, PackageDisclosureView, PanelAssetView } from '@/lib/api/types'
@@ -46,6 +47,7 @@ import {
 } from '@/lib/packages/display'
 import {
   PURCHASE_METHODS,
+  WARRANTY_EXTENSION_KIND,
   hasSelectionErrors,
   isPerPanelPackage,
   kindCapacity,
@@ -58,13 +60,14 @@ import {
   purchaseContracts,
   selectionErrors,
   selectionUnits,
+  sellableKind,
   targetAssets,
   type PanelSelection,
   type PaymentMethod,
 } from '@/lib/packages/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Mua một gói bảo vệ thiên tai: chọn hợp đồng (công trình), chọn tấm pin cần bảo vệ (gói theo tấm pin), xem lại đơn, chọn PayOS
+// Mua một gói theo tấm pin. Gia hạn bảo hành (đúng một tấm) có luồng riêng WarrantyExtensionPurchase. Bảo vệ thiên tai: chọn hợp đồng (công trình), chọn tấm pin cần bảo vệ (gói theo tấm pin), xem lại đơn, chọn PayOS
 // hoặc tiền mặt. Như PanelPurchaseDialog.tsx / PurchaseDialog.tsx của web. Số tấm còn mua được, lý do chưa mua được là số backend
 // trả; số phải trả là số trên lần thanh toán backend tạo. Đặt mua chỉ tạo đơn chờ trả, gói chưa có hiệu lực
 
@@ -72,8 +75,10 @@ type Step = 'select' | 'review'
 
 export function PackagePurchaseScreen() {
   const router = useRouter()
-  const { id } = useLocalSearchParams<{ id: string }>()
-  const catalog = useDisasterPackages()
+  const params = useLocalSearchParams<{ id: string; kind?: string }>()
+  const id = params.id
+  const kind = sellableKind(params.kind)
+  const catalog = usePackageCatalog(kind)
   const pkg = catalog.data?.find((p) => p.packageId === id)
   const back = () => (router.canGoBack() ? router.back() : router.replace('/customer/packages'))
 
@@ -93,6 +98,15 @@ export function PackagePurchaseScreen() {
           />
         ) : null}
       </Screen>
+    )
+  if (kind === WARRANTY_EXTENSION_KIND)
+    return (
+      <WarrantyExtensionPurchase
+        key={pkg.packageId}
+        pkg={pkg}
+        onBack={back}
+        onCatalogChanged={() => void catalog.refetch()}
+      />
     )
   return <Purchase key={pkg.packageId} pkg={pkg} onBack={back} onCatalogChanged={() => void catalog.refetch()} />
 }

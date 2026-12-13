@@ -2,19 +2,22 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Image, StyleSheet, Text, View } from 'react-native'
 import { Note } from '@/components/form'
 import { BackButton, Button, KeyValue, PageHeader, Panel, QueryState, Screen, StateView } from '@/components/ui'
-import { useDisasterPackages } from '@/hooks/packages'
+import { usePackageCatalog } from '@/hooks/packages'
 import { benefitFacts, bundledKindLabel, packageErrorMessage, unitPriceText } from '@/lib/packages/display'
-import { isPerPanelPackage } from '@/lib/packages/rules'
+import { WARRANTY_EXTENSION_KIND, isPerPanelPackage, sellableKind } from '@/lib/packages/rules'
 import { isCheckoutUrl } from '@/lib/payment/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Chi tiết một gói bảo vệ thiên tai đang bán: giá, quyền lợi, cách mua. Không có API đọc riêng một gói nên đọc từ danh mục
+// Chi tiết một gói đang bán (bảo vệ thiên tai hoặc gia hạn bảo hành): giá, quyền lợi, cách mua. Không có API đọc riêng một gói nên
+// đọc từ danh mục của đúng loại trong đường dẫn
 
 export function PackageDetailScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { id } = useLocalSearchParams<{ id: string }>()
-  const catalog = useDisasterPackages()
+  const params = useLocalSearchParams<{ id: string; kind?: string }>()
+  const id = params.id
+  const kind = sellableKind(params.kind)
+  const catalog = usePackageCatalog(kind)
   const pkg = catalog.data?.find((p) => p.packageId === id)
   const back = () => (router.canGoBack() ? router.back() : router.replace('/customer/packages'))
 
@@ -38,6 +41,7 @@ export function PackageDetailScreen() {
     )
 
   const perPanel = isPerPanelPackage(pkg)
+  const warranty = kind === WARRANTY_EXTENSION_KIND
   return (
     <Screen
       refreshing={catalog.isRefetching}
@@ -46,7 +50,7 @@ export function PackageDetailScreen() {
         <Button
           label="Mua gói này"
           icon="cart-outline"
-          onPress={() => router.push({ pathname: '/customer/packages/buy/[id]', params: { id: pkg.packageId } })}
+          onPress={() => router.push({ pathname: '/customer/packages/buy/[id]', params: { id: pkg.packageId, kind } })}
         />
       }
     >
@@ -70,11 +74,25 @@ export function PackageDetailScreen() {
       </Panel>
       <Panel>
         <View style={styles.notes}>
-          <Note>
-            {perPanel
-              ? 'Tính tiền theo số tấm pin bạn chọn bảo vệ. Hạn mức hỗ trợ là của cả kỳ, không nhân theo số tấm.'
-              : 'Gói áp dụng cho toàn bộ công trình, một giá cho cả hệ thống.'}
-          </Note>
+          {warranty ? (
+            <>
+              <Note>
+                Mỗi đơn gia hạn đúng một tấm pin có serial còn bảo hành của nhà sản xuất. Lô không ghi serial không gia
+                hạn được.
+              </Note>
+              <Note>
+                Phần gia hạn bắt đầu khi bảo hành của nhà sản xuất của tấm đó kết thúc, không tính khoảng thời gian
+                trước khi bạn thanh toán.
+              </Note>
+              <Note>Gia hạn bảo hành mua riêng, không gộp với hợp đồng hay gói khác và không tự gia hạn kỳ sau.</Note>
+            </>
+          ) : (
+            <Note>
+              {perPanel
+                ? 'Tính tiền theo số tấm pin bạn chọn bảo vệ. Hạn mức hỗ trợ là của cả kỳ, không nhân theo số tấm.'
+                : 'Gói áp dụng cho toàn bộ công trình, một giá cho cả hệ thống.'}
+            </Note>
+          )}
           <Note>
             Mua cho công trình đã thanh toán đủ hợp đồng và đã bàn giao. Trả trước toàn bộ qua PayOS hoặc tiền mặt.
           </Note>

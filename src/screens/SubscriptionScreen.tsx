@@ -27,16 +27,25 @@ import {
   originText,
   packageErrorMessage,
   scopeText,
+  subscriptionMeta,
   subscriptionStatusMeta,
   supportText,
   termText,
 } from '@/lib/packages/display'
-import { CANCEL_REASON_MAX, DISASTER_KIND, canCancel, mayRenew, pendingAttempt } from '@/lib/packages/rules'
+import {
+  CANCEL_REASON_MAX,
+  WARRANTY_EXTENSION_KIND,
+  canCancel,
+  canRenewKind,
+  isSellableKind,
+  mayRenew,
+  pendingAttempt,
+} from '@/lib/packages/rules'
 import { useAppTheme } from '@/theme/theme'
 
-// Chi tiết một gói đã mua: kỳ, quyền lợi đã chụp lúc mua, tấm pin được bảo vệ, hạn mức còn lại. Gói bảo vệ thiên tai: thanh toán
-// đơn đang chờ, gia hạn kỳ theo tấm pin, huỷ đơn chưa trả tiền. Gói bảo trì cũ chỉ để xem. Không có API đọc riêng một kỳ nên đọc
-// từ danh sách gói của tôi
+// Chi tiết một gói đã mua: kỳ, quyền lợi đã chụp lúc mua, tấm pin được bảo vệ, hạn mức còn lại. Bảo vệ thiên tai và gia hạn bảo
+// hành: thanh toán đơn đang chờ, huỷ đơn chưa trả tiền; chỉ bảo vệ thiên tai gia hạn kỳ được (backend không có đường gia hạn cho
+// gia hạn bảo hành). Gói bảo trì cũ chỉ để xem. Không có API đọc riêng một kỳ nên đọc từ danh sách gói của tôi
 
 export function SubscriptionScreen() {
   const router = useRouter()
@@ -89,11 +98,12 @@ function Subscription({
   const [reasonError, setReasonError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const numbers = new Map((contracts.data ?? []).map((c) => [c.contractId, c.contractNumber]))
-  const status = subscriptionStatusMeta(s.status)
-  // Ứng dụng chỉ bán gói bảo vệ thiên tai: gói khác (bảo trì cũ, gia hạn bảo hành) chỉ để xem
-  const actionable = s.kind === DISASTER_KIND
+  const status = subscriptionMeta(s)
+  // Hai loại khách mua được trên ứng dụng thao tác được; gói bảo trì cũ chỉ để xem
+  const actionable = isSellableKind(s.kind)
+  const warranty = s.kind === WARRANTY_EXTENSION_KIND
   const attempt = actionable ? pendingAttempt(s) : null
-  const renewable = actionable && mayRenew(s)
+  const renewable = actionable && canRenewKind(s.kind) && mayRenew(s)
   const cancellable = actionable && canCancel(s)
   const term = termText(s)
   const support = supportText(s)
@@ -209,6 +219,12 @@ function Subscription({
       {!actionable ? (
         <Note>Ứng dụng không bán gói bảo trì. Gói này chỉ để xem; liên hệ Smart Solar nếu cần hỗ trợ.</Note>
       ) : null}
+      {warranty ? (
+        <Note>
+          Gia hạn bảo hành không tự gia hạn kỳ sau. Kỳ đã mua được giữ nguyên; muốn gia hạn tấm khác thì mua đơn mới ở
+          Gói đang bán.
+        </Note>
+      ) : null}
 
       <Panel>
         <KeyValue label="Hợp đồng" value={contractNumberOf(numbers, s.contractId)} />
@@ -223,7 +239,7 @@ function Subscription({
       {panels.length > 0 ? (
         <Panel>
           <SectionTitle detail={`${panels.reduce((sum, a) => sum + a.unitCount, 0)} tấm`}>
-            Tấm pin được bảo vệ
+            {warranty ? 'Tấm pin được gia hạn bảo hành' : 'Tấm pin được bảo vệ'}
           </SectionTitle>
           {panels.map((a) => (
             <Text

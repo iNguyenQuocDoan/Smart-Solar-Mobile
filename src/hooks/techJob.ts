@@ -7,6 +7,7 @@ import {
   productService,
   techContractService,
   techInstallmentService,
+  techPackageOrderService,
   techPackagePaymentService,
   techQuotationService,
   techScheduleService,
@@ -20,7 +21,9 @@ import type {
   OnSiteSurveyView,
   PackagePaymentView,
   QuotationView,
+  TechnicianPackageOrderRequest,
 } from '@/lib/api/types'
+import { paymentPollMs } from '@/lib/packages/rules'
 import { CASH_POLL_MS, installmentPollMs, pollWithBackoff } from '@/lib/payment/rules'
 import { ownAttachmentChanged, surveyUploads } from '@/lib/onsiteSurvey/surveyUpload'
 import type { UploadSource } from '@/lib/onsiteSurvey/uploadQueue'
@@ -37,6 +40,9 @@ export const techJobKeys = {
   installment: (contractId: string, sequence: number) => ['technician-installment', contractId, sequence] as const,
   contract: (contractId: string) => ['technician-contract', contractId] as const,
   packagePayments: (projectId: string) => ['technician-package-payments', projectId] as const,
+  packagePayment: (projectId: string, attemptId: string) =>
+    ['technician-package-payments', projectId, attemptId] as const,
+  panelCoverage: (projectId: string) => ['technician-panel-coverage', projectId] as const,
   signatureSets: (contractId: string) => ['technician-contract', contractId, 'signature-sets'] as const,
   schedules: (contractId: string) => ['technician-contract', contractId, 'installation-schedules'] as const,
   availability: (contractId: string, from: string, to: string, days: number) =>
@@ -401,6 +407,43 @@ export function usePackagePayments(
     queryFn: () => techPackagePaymentService.list(projectId!),
     enabled: enabled && Boolean(projectId),
     refetchInterval: (query) => (query.state.data?.length ? pollWithBackoff(CASH_POLL_MS, query.state.error) : false),
+  })
+}
+
+/** Tấm pin của công trình và gói theo tấm pin đang bán, để kỹ thuật viên đặt gói hộ khách; đọc mới mỗi lần mở */
+export function useTechPanelCoverage(
+  projectId: string | null | undefined,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: techJobKeys.panelCoverage(projectId ?? ''),
+    queryFn: () => techPackageOrderService.panelCoverage(projectId!),
+    enabled: enabled && Boolean(projectId),
+    staleTime: 0,
+  })
+}
+
+/** Kỹ thuật viên đặt gói hộ khách: chỉ tạo đơn chờ trả; xong (hay lỗi) thì tải lại tấm pin và đơn tiền mặt chờ xác nhận */
+export function useTechPackageOrder(projectId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: TechnicianPackageOrderRequest) => techPackageOrderService.order(projectId, body),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: techJobKeys.panelCoverage(projectId) }),
+        client.invalidateQueries({ queryKey: techJobKeys.packagePayments(projectId) }),
+      ]),
+  })
+}
+
+/** Một đơn gói kỹ thuật viên vừa đặt: hỏi lại khi link PayOS còn mở; chỉ coi là đã trả khi backend báo PAID */
+export function useTechPackageOrderPayment(projectId: string, attemptId: string | null | undefined) {
+  return useQuery({
+    queryKey: techJobKeys.packagePayment(projectId, attemptId ?? ''),
+    queryFn: () => techPackagePaymentService.get(projectId, attemptId!),
+    enabled: Boolean(projectId && attemptId),
+    staleTime: 0,
+    refetchInterval: (q) => pollWithBackoff(paymentPollMs(q.state.data?.payment), q.state.error),
   })
 }
 

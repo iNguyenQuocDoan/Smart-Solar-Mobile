@@ -45,6 +45,15 @@ export const disclosureErrorText = (code: string | null | undefined) =>
     ? 'Tình trạng thiết bị hoặc lựa chọn vừa thay đổi. Đọc lại thông báo bên dưới và xác nhận lại.'
     : 'Cần bạn đọc và xác nhận thông báo về thiết bị đang sửa chữa trước khi đặt mua.'
 
+/**
+ * Kỹ thuật viên đặt gói hộ khách mà có tấm đang ở ngoài công trình: kỹ thuật viên không xác nhận thay khách. Khách tự đọc và xác
+ * nhận thông báo trên tài khoản của mình, rồi kỹ thuật viên bấm thử lại (backend dùng đúng lần xác nhận đó của khách)
+ */
+export const technicianDisclosureText = (code: string | null | undefined) =>
+  code === 'SERVICE_PACKAGE_DISCLOSURE_CHANGED'
+    ? 'Tình trạng thiết bị vừa thay đổi nên lần xác nhận trước của khách không còn dùng được. Khách cần đọc và xác nhận lại thông báo bên dưới trên tài khoản của mình; bạn không xác nhận thay khách được. Sau khi khách xác nhận, bấm Thử lại.'
+    : 'Tấm pin đã chọn đang ở ngoài công trình. Khách cần tự đọc và xác nhận thông báo bên dưới trên tài khoản của mình; bạn không xác nhận thay khách được. Sau khi khách xác nhận, bấm Thử lại.'
+
 const REPAIR_STATUSES: Record<string, string> = {
   AWAITING_PICKUP_ACKNOWLEDGEMENT: 'Chờ xác nhận phiếu nhận thiết bị',
   UNDER_REPAIR: 'Đang kiểm tra, sửa chữa',

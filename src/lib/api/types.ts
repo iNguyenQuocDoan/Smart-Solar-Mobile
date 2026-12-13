@@ -1646,7 +1646,10 @@ export type PackageSubscriptionView = {
 /** POST /customers/me/after-sales/purchases. Gói theo tấm pin: `includeContract` luôn false, 100% trả trước */
 export type PackagePurchaseRequest = {
   contractId: string
-  disasterPackageId: string | null
+  /** Gói bảo vệ thiên tai; đơn gia hạn bảo hành không gửi trường này */
+  disasterPackageId?: string | null
+  /** Gia hạn bảo hành: mua riêng, đúng một tấm pin có serial, không kèm hợp đồng, gói khác hay gia hạn kỳ trước */
+  warrantyExtensionPackageId?: string
   includeContract: boolean
   paymentMethod: 'ONLINE' | 'CASH'
   quantity?: number
@@ -1665,6 +1668,18 @@ export type CustomerPaymentAttemptView = PaymentAttemptView & {
 }
 
 export type PackagePurchaseView = { checkout: CustomerPaymentAttemptView; subscriptionIds: string[] }
+
+/**
+ * Kỹ thuật viên đặt gói theo tấm pin cho khách của công trình mình phụ trách (TechnicianPackageOrderRequest): đúng một trong hai
+ * mã gói; hợp đồng lấy từ công trình. Không có trường đồng ý công bố: khách phải tự xác nhận trên tài khoản của mình
+ */
+export type TechnicianPackageOrderRequest = {
+  disasterPackageId?: string
+  warrantyExtensionPackageId?: string
+  paymentMethod: 'ONLINE' | 'CASH'
+  quantity?: number
+  targetAssets?: { assetId: string; units: number }[]
+}
 
 /**
  * GET /customers/me/contracts: hợp đồng khách xem được (hợp đồng 30/70 từ lúc lập, trừ đã huỷ; hợp đồng trả 100% từ lúc chờ ký),

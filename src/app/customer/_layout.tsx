@@ -30,7 +30,7 @@ function CustomerMenu({ children }: { children: ReactNode }) {
       match: (p) => p.startsWith('/customer/service'),
     },
     {
-      label: 'Gói bảo vệ thiên tai',
+      label: 'Gói dịch vụ tấm pin',
       icon: 'umbrella-outline',
       href: '/customer/packages',
       match: (p) => p.startsWith('/customer/packages'),

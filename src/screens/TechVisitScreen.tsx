@@ -15,6 +15,7 @@ import {
   SectionTitle,
   StatusText,
 } from '@/components/ui'
+import { TechWarrantyOrderPanel } from '@/components/packages/TechWarrantyOrderPanel'
 import { PackageCashPanel } from '@/components/payment/PackageCashPanel'
 import { ItemFields } from '@/components/visit/DiagnosisForm'
 import { OnSiteWait } from '@/components/visit/OnSiteWait'
@@ -159,6 +160,12 @@ export function TechVisitScreen() {
           <VisitItems visit={v} warranty={warranty} />
           {accepted ? <RepairQuotation visit={v} requestStatus={requestStatus} /> : null}
           {accepted && warranty.data?.projectId ? <PackageCashPanel projectId={warranty.data.projectId} /> : null}
+          {accepted && warranty.data?.projectId ? (
+            <TechWarrantyOrderPanel
+              projectId={warranty.data.projectId}
+              warrantyEnds={new Map(warranty.data.assets.map((a) => [a.assetId, a.warrantyEndsAt]))}
+            />
+          ) : null}
           {v.status === 'REPORTED' && accepted && requestStatus === 'PENDING_CUSTOMER_ACCEPTANCE' ? (
             <OnSiteCompletion visit={v} />
           ) : null}

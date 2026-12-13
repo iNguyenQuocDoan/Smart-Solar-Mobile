@@ -4,17 +4,18 @@ import { AppState } from 'react-native'
 import { useAuth } from '@/contexts/AuthContext'
 import { packageService } from '@/lib/api/services'
 import type { PackagePurchaseRequest } from '@/lib/api/types'
-import { DISASTER_KIND, disasterCatalog, isPayableAttempt, paymentPollMs } from '@/lib/packages/rules'
+import { isPayableAttempt, kindCatalog, paymentPollMs, type SellableKind } from '@/lib/packages/rules'
 import { pollWithBackoff } from '@/lib/payment/rules'
 
-// Gói bảo vệ thiên tai mua riêng của khách (luồng 4). Như hooks/useCustomerAfterSales.ts của web. Khoá cache gắn với tài khoản đang
+// Gói theo tấm pin mua riêng của khách (luồng 4): bảo vệ thiên tai và gia hạn bảo hành. Như hooks/useCustomerAfterSales.ts của web. Khoá cache gắn với tài khoản đang
 // đăng nhập; chỉ gọi khi phiên là khách (kỹ thuật viên không bao giờ gọi API của khách). Đăng xuất thì _layout xoá toàn bộ cache
 
 const packageKeys = (userId: string) => {
   const all = ['customer', userId, 'disaster-packages'] as const
   return {
     all,
-    catalog: [...all, 'catalog'] as const,
+    /** Danh mục theo loại gói: mỗi loại một khoá để hai danh mục không ghi đè nhau */
+    catalog: (kind: SellableKind) => [...all, 'catalog', kind] as const,
     contracts: [...all, 'contracts'] as const,
     coverageAll: [...all, 'panel-coverage'] as const,
     coverage: (contractId: string) => [...all, 'panel-coverage', contractId] as const,
@@ -30,13 +31,13 @@ function useCustomerScope() {
   return { keys, enabled: customer !== null }
 }
 
-/** Gói bảo vệ thiên tai đang bán (backend chỉ trả gói isActive; máy lọc đúng loại) */
-export function useDisasterPackages() {
+/** Gói đang bán của một loại (backend chỉ trả gói isActive của loại đó; máy lọc lại đúng loại) */
+export function usePackageCatalog(kind: SellableKind) {
   const { keys, enabled } = useCustomerScope()
   return useQuery({
-    queryKey: keys.catalog,
-    queryFn: () => packageService.list(DISASTER_KIND),
-    select: disasterCatalog,
+    queryKey: keys.catalog(kind),
+    queryFn: () => packageService.list(kind),
+    select: (list: Awaited<ReturnType<typeof packageService.list>>) => kindCatalog(kind, list),
     enabled,
   })
 }
