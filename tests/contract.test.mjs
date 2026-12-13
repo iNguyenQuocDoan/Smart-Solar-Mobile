@@ -14,6 +14,8 @@ import {
   reviewStepText,
   supplementBody,
   SUPPLEMENT_PRESETS,
+  hasPreset,
+  missingPresets,
   supplementDefault,
   supplementError,
 } from '../src/lib/contract/review.ts'
@@ -287,6 +289,24 @@ test('bổ sung hợp đồng: không còn gợi ý lối vào công trình, ng�
   assert.equal(supplementDefault('representativeName', { customerName: null }), '')
   assert.equal(supplementDefault('representativeName', null), '')
   assert.equal(supplementDefault('identityDocumentNumber', { customerName: 'Nguyễn Văn A' }), '')
+})
+
+test('bổ sung hợp đồng: đã có số giấy tờ / người đại diện dưới khoá cùng nghĩa thì không gợi ý thêm ô nữa', () => {
+  assert.deepEqual(missingPresets([]), ['identityDocumentNumber', 'representativeName'])
+  // Ảnh lỗi: đã nhập số giấy tờ (khoá cũ) và người đại diện mà vẫn còn nút "Số giấy tờ tùy thân"
+  for (const key of [
+    'identityDocumentNumber',
+    'identityNumber',
+    'IdentityDocumentNumber',
+    'identity_document_number',
+    'identityDocument',
+    'citizenId',
+  ])
+    assert.deepEqual(missingPresets([{ key }, { key: 'representativeName' }]), [], key)
+  assert.deepEqual(missingPresets([{ key: 'representative' }]), ['identityDocumentNumber'])
+  assert.equal(hasPreset([{ key: 'identityNumber' }], 'identityDocumentNumber'), true)
+  assert.equal(hasPreset([{ key: 'identityIssuedBy' }], 'identityDocumentNumber'), false)
+  assert.equal(hasPreset([{ key: 'representativeTitle' }], 'representativeName'), false)
 })
 
 test('điều khoản thanh toán: dùng dueText của backend, nội dung khoá trước thì dẫn về điều khoản đã ký', () => {

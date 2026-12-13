@@ -121,6 +121,35 @@ export function supplementError(rows: SupplementRow[], customer: unknown): strin
 /** Mục gợi ý khi bổ sung hợp đồng */
 /** Khoá backend có nhãn trong PDF (eaea35b), không dùng khoá tự đặt */
 export const SUPPLEMENT_PRESETS = ['identityDocumentNumber', 'representativeName'] as const
+export type SupplementPreset = (typeof SUPPLEMENT_PRESETS)[number]
+
+const normalizeKey = (key: string) => key.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+
+/**
+ * Khoá cùng nghĩa với từng mục gợi ý: hợp đồng soạn trước (trên web hay bản app cũ) có thể đã ghi số giấy tờ / người đại diện
+ * dưới tên khác. Đã có một khoá cùng nghĩa thì không gợi ý thêm mục đó nữa
+ */
+const PRESET_ALIASES: Record<SupplementPreset, readonly string[]> = {
+  identityDocumentNumber: [
+    'identityDocumentNumber',
+    'identityNumber',
+    'identityDocument',
+    'idNumber',
+    'citizenId',
+    'citizenIdNumber',
+  ],
+  representativeName: ['representativeName', 'representative'],
+}
+
+/** Hàng `rows` đã có mục gợi ý `preset` (đúng khoá hoặc khoá cùng nghĩa, không phân biệt hoa thường / dấu _) */
+export function hasPreset(rows: readonly Pick<SupplementRow, 'key'>[], preset: SupplementPreset) {
+  const aliases = new Set(PRESET_ALIASES[preset].map(normalizeKey))
+  return rows.some((r) => aliases.has(normalizeKey(r.key)))
+}
+
+/** Mục gợi ý còn thêm được: bỏ mục đã có dưới bất kỳ khoá cùng nghĩa nào */
+export const missingPresets = (rows: readonly Pick<SupplementRow, 'key'>[]) =>
+  SUPPLEMENT_PRESETS.filter((preset) => !hasPreset(rows, preset))
 
 /** Họ tên khách trong hợp đồng (`customer.customerName`), để điền sẵn người đại diện; trống khi không có */
 export function customerFullName(customer: unknown) {

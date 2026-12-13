@@ -28,7 +28,9 @@ import {
   reviewStepText,
   SUPPLEMENT_MAX,
   SUPPLEMENT_VALUE_MAX,
-  SUPPLEMENT_PRESETS,
+  hasPreset,
+  missingPresets,
+  type SupplementPreset,
   supplementBody,
   supplementChanged,
   supplementDefault,
@@ -274,9 +276,9 @@ function SupplementEditor({
   disabled: boolean
   onChange: (rows: SupplementRow[]) => void
 }) {
-  const left = SUPPLEMENT_PRESETS.filter((key) => !rows.some((r) => r.key === key))
-  const add = (key: string) => {
-    if (!key || rows.some((r) => r.key === key)) return
+  const left = missingPresets(rows)
+  const add = (key: SupplementPreset | undefined) => {
+    if (!key || hasPreset(rows, key)) return
     onChange([...rows, { key, value: supplementDefault(key, customer) }])
   }
   return (
@@ -308,7 +310,7 @@ function SupplementEditor({
           options={left.map(detailLabel)}
           value=""
           disabled={disabled}
-          onPick={(label) => add(left.find((key) => detailLabel(key) === label) ?? '')}
+          onPick={(label) => add(left.find((key) => detailLabel(key) === label))}
         />
       ) : null}
     </View>
