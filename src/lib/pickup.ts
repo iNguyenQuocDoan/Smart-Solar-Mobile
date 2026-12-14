@@ -112,32 +112,30 @@ export const identifiableLots = (assets: InstalledAsset[]) => assets.filter((a) 
 export type PickupCandidate = { item: ServiceItem; devices: InstalledAsset[] }
 
 /**
- * Hạng mục đã được phép làm và thiết bị có serial mang đi được cho từng hạng mục. Hạng mục gắn một lô thì là các thiết bị cùng
- * loại, hãng, model đã tách khỏi lô; không gắn thiết bị thì mọi thiết bị có serial. Hạng mục chẩn đoán theo mã lỗi chỉ mang đi khi
- * cách sửa đã được chấp nhận là mang đi sửa hoặc thay thiết bị
+ * Hạng mục đã được phép làm và thiết bị có serial mang đi được cho từng hạng mục, đúng luật backend (từ 2026-12-12): kỹ thuật viên tự
+ * quyết định mang đi, không cần duyệt cách sửa. Hạng mục phải gắn thiết bị (hạng mục thi công thì không mang đi được) và chẩn đoán
+ * theo mã lỗi đã phân loại (CLASSIFIED). Hạng mục gắn một lô thì là các thiết bị cùng loại, hãng, model đã tách khỏi lô
  */
 export function pickupCandidates(
   v: VisitLike & { items: ServiceItem[]; assets: InstalledAsset[] },
   receipts: PickupReceipt[],
-  diagnoses: Pick<
-    ServiceItemDiagnosisView,
-    'itemId' | 'diagnosisState' | 'repairMethod' | 'repairMethodApproved'
-  >[] = [],
+  diagnoses: Pick<ServiceItemDiagnosisView, 'itemId' | 'diagnosisState'>[] = [],
 ): PickupCandidate[] {
   if (!startedRepair(v)) return []
   const busyItems = offSiteItemIds(receipts)
   const busyAssets = offSiteAssetIds(receipts)
   const serialised = v.assets.filter((a) => !isLot(a) && a.status === 'ACTIVE' && !busyAssets.has(a.assetId))
+  // Chẩn đoán chưa phân loại (chưa có mã lỗi, cần chẩn đoán lại) thì backend trả DIAGNOSIS_UNRESOLVED
   const refused = new Set(
-    diagnoses
-      .filter((d) => d.diagnosisState && !(d.repairMethodApproved && d.repairMethod !== 'ON_SITE'))
-      .map((d) => d.itemId),
+    diagnoses.filter((d) => d.diagnosisState && d.diagnosisState !== 'CLASSIFIED').map((d) => d.itemId),
   )
   return v.items
-    .filter((item) => item.status === 'AUTHORIZED' && !busyItems.has(item.itemId) && !refused.has(item.itemId))
+    .filter(
+      (item) =>
+        item.status === 'AUTHORIZED' && item.assetId && !busyItems.has(item.itemId) && !refused.has(item.itemId),
+    )
     .map((item) => {
-      const linked = item.assetId ? v.assets.find((a) => a.assetId === item.assetId) : undefined
-      if (!item.assetId) return { item, devices: serialised }
+      const linked = v.assets.find((a) => a.assetId === item.assetId)
       if (!linked) return { item, devices: [] }
       if (!isLot(linked)) return { item, devices: serialised.filter((a) => a.assetId === linked.assetId) }
       const sameKind = (a: InstalledAsset) =>

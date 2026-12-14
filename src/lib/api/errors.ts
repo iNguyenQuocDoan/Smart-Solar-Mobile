@@ -323,6 +323,8 @@ const statusMessages: Record<number, string> = {
   429: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.',
   500: 'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.',
   410: 'Chức năng này đã đổi cách làm. Cập nhật ứng dụng lên bản mới rồi thử lại.',
+  // Thân yêu cầu quá 1 MiB (9a1b0f6); máy chủ có thể trả 413 không kèm phong bì ApiResponse
+  413: 'Nội dung gửi lên quá lớn (tối đa 1 MB). Rút gọn rồi thử lại.',
   503: 'Hệ thống đang bảo trì. Vui lòng thử lại sau.',
 }
 

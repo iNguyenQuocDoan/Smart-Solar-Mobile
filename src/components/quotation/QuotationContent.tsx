@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import type { QuotationLineView, QuotationView } from '@/lib/api/types'
+import { termsBlocks } from '@/lib/contract/content'
 import {
   bundledKindLabel,
   formatPercent,
@@ -227,7 +228,15 @@ export function QuotationTerms({ quotation }: { quotation: QuotationView }) {
       {quotation.terms ? (
         <View style={styles.termBlock}>
           <Text style={[styles.heading, { color: theme.text }]}>Điều khoản</Text>
-          <Text style={[styles.body, { color: theme.textMuted }]}>{quotation.terms}</Text>
+          {/* Không giới hạn độ dài (9a1b0f6): chia theo dòng để văn bản 20.000+ ký tự vẫn hiện đủ trên Android */}
+          {termsBlocks(quotation.terms).map((b, i) => (
+            <Text
+              key={i}
+              style={[b.heading ? styles.heading : styles.body, { color: b.heading ? theme.text : theme.textMuted }]}
+            >
+              {b.text}
+            </Text>
+          ))}
         </View>
       ) : null}
       {quotation.notes ? (

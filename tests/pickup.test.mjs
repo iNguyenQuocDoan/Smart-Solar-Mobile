@@ -60,7 +60,13 @@ const repairVisit = (extra = {}) => ({
 
 test('pickupCandidates: chỉ buổi sửa đang làm, hạng mục được làm, thiết bị có serial chưa mang đi', () => {
   const v = repairVisit({
-    items: [item('i1', { assetId: 'a1' }), item('i2'), item('i3', { status: 'OPEN' })],
+    items: [
+      item('i1', { assetId: 'a1' }),
+      item('i2', { assetId: 'a2' }),
+      item('i3', { status: 'OPEN', assetId: 'a1' }),
+      // Hạng mục không gắn thiết bị (thi công): backend không cho mang đi
+      item('i4', { assetId: null }),
+    ],
     assets: [asset('a1'), asset('a2'), asset('lot', { serialNumber: null, quantity: 9 })],
   })
   const list = pickupCandidates(v, [])
@@ -68,7 +74,7 @@ test('pickupCandidates: chỉ buổi sửa đang làm, hạng mục được là
     list.map((c) => [c.item.itemId, c.devices.map((d) => d.assetId)]),
     [
       ['i1', ['a1']],
-      ['i2', ['a1', 'a2']],
+      ['i2', ['a2']],
     ],
   )
   assert.deepEqual(pickupCandidates({ ...v, purpose: 'INSPECTION' }, []), [])
@@ -77,7 +83,7 @@ test('pickupCandidates: chỉ buổi sửa đang làm, hạng mục được là
   const busy = [receipt('CONFIRMED', [pickupItem('x', { assetId: 'a2', serviceItemId: 'other' })])]
   assert.deepEqual(
     pickupCandidates(v, busy)[1].devices.map((d) => d.assetId),
-    ['a1'],
+    [],
   )
 })
 
@@ -92,16 +98,18 @@ test('pickupCandidates: hạng mục gắn lô lấy thiết bị cùng loại �
   )
 })
 
-test('pickupCandidates: hạng mục có mã lỗi chỉ mang đi khi quản lý duyệt cách mang đi hoặc thay', () => {
+test('pickupCandidates: kỹ thuật viên tự quyết mang đi, không cần duyệt cách sửa; chỉ cần mã lỗi đã phân loại', () => {
   const v = repairVisit({ items: [item('i1', { assetId: 'a1' })], assets: [asset('a1')] })
-  const diagnosis = (repairMethod, repairMethodApproved) => [
-    { itemId: 'i1', diagnosisState: 'CLASSIFIED', repairMethod, repairMethodApproved },
+  const diagnosis = (diagnosisState, repairMethod = 'ON_SITE') => [
+    { itemId: 'i1', diagnosisState, repairMethod, repairMethodApproved: false },
   ]
-  assert.equal(pickupCandidates(v, [], diagnosis('OFF_SITE', true)).length, 1)
-  assert.equal(pickupCandidates(v, [], diagnosis('OFF_SITE', false)).length, 0)
-  assert.equal(pickupCandidates(v, [], diagnosis('ON_SITE', true)).length, 0)
+  // Đang sửa tại chỗ mà thấy cần mang đi: vẫn mang đi được
+  assert.equal(pickupCandidates(v, [], diagnosis('CLASSIFIED')).length, 1)
+  assert.equal(pickupCandidates(v, [], diagnosis('CLASSIFIED', 'OFF_SITE')).length, 1)
+  assert.equal(pickupCandidates(v, [], diagnosis('UNRESOLVED')).length, 0)
+  assert.equal(pickupCandidates(v, [], diagnosis('CORRECTION_REQUIRED')).length, 0)
   // Hạng mục cũ, ghi trước khi có mã lỗi
-  assert.equal(pickupCandidates(v, [], [{ ...diagnosis(null, false)[0], diagnosisState: null }]).length, 1)
+  assert.equal(pickupCandidates(v, [], diagnosis(null)).length, 1)
 })
 
 test('returnableItems: phiếu khách đã xác nhận, đã sửa xong, có thiết bị thay thế hoặc trả nguyên trạng', () => {
