@@ -144,7 +144,7 @@ export function FaultReportScreen() {
               <Field
                 label="Ngày xảy ra"
                 placeholder="05/09/2026"
-                hint="Smart Solar dựa vào ngày này để xét gói bảo vệ thiên tai."
+                hint="Hệ thống tự xét hỗ trợ theo gói bảo vệ thiên tai sau khi kỹ thuật viên kiểm tra, dựa vào ngày này."
                 value={incidentDate}
                 onChangeText={(value) => {
                   setIncidentDate(value)

@@ -254,7 +254,8 @@ export const DISASTERS: Record<string, string> = { STORM: 'Bão', FLOOD: 'Ngập
 
 const CLAIM_STATUSES: Record<string, { label: string; tone: Tone }> = {
   NOT_ELIGIBLE: { label: 'Không đủ điều kiện hỗ trợ', tone: 'neutral' },
-  SUBMITTED: { label: 'Chờ xét', tone: 'info' },
+  // f302d0d: hệ thống tự xét sau khi kỹ thuật viên kiểm tra và chụp ảnh thiệt hại, không có bước duyệt
+  SUBMITTED: { label: 'Chờ kỹ thuật viên kiểm tra và chụp ảnh thiệt hại', tone: 'info' },
   APPROVED: { label: 'Được hỗ trợ', tone: 'success' },
   REJECTED: { label: 'Không được hỗ trợ', tone: 'neutral' },
   RECONSIDERATION_REQUESTED: { label: 'Đang xét lại', tone: 'info' },

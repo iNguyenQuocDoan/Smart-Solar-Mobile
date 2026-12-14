@@ -110,9 +110,13 @@ const REASONS: Record<string, string> = {
   POLICY_MISSING_AT_CONTRACT: 'Lúc lập hợp đồng chưa có chính sách cho thiết bị này',
   ASSET_NOT_ACTIVE: 'Thiết bị không còn hoạt động trên công trình',
   CONDITIONS_TO_CONFIRM: 'Cần xác nhận điều kiện áp dụng',
-  CONDITIONS_UNCONFIRMED: 'Chưa xác nhận điều kiện áp dụng',
-  EXCLUSIONS_UNCONFIRMED: 'Chưa xác nhận trường hợp loại trừ',
-  EVIDENCE_UNCONFIRMED: 'Chưa xác nhận đủ bằng chứng',
+  // Mã cũ (trước f302d0d), chỉ còn trong đánh giá đã lưu: xác nhận dữ kiện không còn là điều kiện xét
+  CONDITIONS_UNCONFIRMED: 'Chưa xác nhận điều kiện áp dụng (đánh giá cũ)',
+  EXCLUSIONS_UNCONFIRMED: 'Chưa xác nhận trường hợp loại trừ (đánh giá cũ)',
+  EVIDENCE_UNCONFIRMED: 'Chưa xác nhận đủ bằng chứng (đánh giá cũ)',
+  DEFECT_CAUSE_UNCONFIRMED: 'Chưa xác nhận nguyên nhân lỗi (đánh giá cũ)',
+  REPLACEMENT_CONDITIONS_UNCONFIRMED: 'Chưa xác nhận điều kiện đổi mới (đánh giá cũ)',
+  REPLACEMENT_EXCLUSIONS_UNCONFIRMED: 'Chưa xác nhận loại trừ đổi mới (đánh giá cũ)',
   REQUIRED_EVIDENCE_MISSING: 'Thiếu bằng chứng bắt buộc',
   EXCLUSION_ESTABLISHED: 'Có trường hợp loại trừ',
   CONDITIONS_NOT_MET: 'Không đạt điều kiện áp dụng',
@@ -121,9 +125,10 @@ const REASONS: Record<string, string> = {
   REPAIR_WARRANTY_IN_FORCE: 'Bảo hành sửa chữa đang hiệu lực',
   FAULT_OUTSIDE_REPAIR_SCOPE: 'Lỗi khác với phần đã sửa trước đó',
   LEGACY_REPAIR_WARRANTY_WITHOUT_SCOPE: 'Bảo hành sửa chữa cũ không ghi phạm vi',
-  DISASTER_CLAIM_APPROVED: 'Yêu cầu hỗ trợ thiên tai đã duyệt',
-  DISASTER_CLAIM_PENDING: 'Yêu cầu hỗ trợ thiên tai đang chờ duyệt',
-  DISASTER_CLAIM_NOT_APPROVED: 'Yêu cầu hỗ trợ thiên tai không được duyệt',
+  DISASTER_CLAIM_APPROVED: 'Đủ điều kiện hỗ trợ thiên tai',
+  // f302d0d: hệ thống tự xét; còn chờ nghĩa là thiếu ảnh hiện trạng thiệt hại của buổi kiểm tra
+  DISASTER_CLAIM_PENDING: 'Chờ ảnh hiện trạng thiệt hại',
+  DISASTER_CLAIM_NOT_APPROVED: 'Không đủ điều kiện hỗ trợ thiên tai',
   NO_APPLICABLE_WARRANTY: 'Không có bảo hành nào áp dụng',
 }
 /** Lý do backend trả về, theo nhãn của web; mã lạ thì giữ nguyên */
@@ -182,12 +187,13 @@ export function entitlementLabel(
       return {
         label: 'Cần bổ sung thông tin',
         tone: 'warning',
-        action: 'Ghi dữ kiện, bằng chứng hoặc cách sửa còn thiếu.',
+        action: 'Bổ sung phần còn thiếu bên dưới (ảnh hiện trường, cách sửa), rồi bấm Xét lại bảo hành.',
       }
     case 'DIAGNOSIS_UNRESOLVED':
       return { label: 'Chưa xác định mã lỗi', tone: 'warning', action: 'Chẩn đoán lại với mã lỗi trong danh mục.' }
     case 'AWAITING_CLAIM_DECISION':
-      return { label: 'Chờ đánh giá yêu cầu bảo vệ thiên tai', tone: 'info', action: null }
+      // Không còn trả về từ f302d0d (thiên tai xét tự động); giữ nhãn cho dữ liệu cũ
+      return { label: 'Chờ đánh giá yêu cầu bảo vệ thiên tai (dữ liệu cũ)', tone: 'info', action: null }
     case 'LEGACY_DECISION_REQUIRED':
       return { label: 'Hợp đồng cũ — chờ quyết định', tone: 'info', action: null }
     default:
@@ -201,6 +207,8 @@ const MISSING_FIELDS: Record<string, string> = {
   repairMethod: 'Chọn cách sửa (sửa tại công trình, mang đi sửa hoặc thay thiết bị).',
   evaluation: 'Chưa có kết quả đánh giá bảo hành: bấm Xét lại bảo hành.',
 }
+/** Câu backend cho yêu cầu hỗ trợ thiên tai còn thiếu ảnh hiện trạng (f302d0d) */
+const DISASTER_EVIDENCE = 'DISASTER_PROTECTION: visit evidence (photos) of the damage'
 
 /** `missingInformation` của backend thành câu tiếng Việt: "MANUFACTURER: CONDITIONS: …" thành "Bảo hành hãng — Điều kiện: …" */
 export function missingInformationText(
@@ -209,6 +217,8 @@ export function missingInformationText(
 ) {
   return (list ?? []).map((m) => {
     if (MISSING_FIELDS[m]) return MISSING_FIELDS[m]!
+    if (m.startsWith(DISASTER_EVIDENCE))
+      return 'Hỗ trợ thiên tai: chụp ảnh hiện trạng thiệt hại ở mục Ảnh hiện trường, rồi bấm Xét lại bảo hành.'
     if (m.startsWith(UNLINKED_DEVICE))
       return 'Thiết bị chưa gắn với dòng bảo hành của hợp đồng: báo văn phòng Smart Solar sửa hồ sơ thiết bị.'
     const match = /^([A-Z_]+): (.*)$/.exec(m)
@@ -219,7 +229,9 @@ export function missingInformationText(
   })
 }
 
-// ---------- Ghi dữ kiện kiểm tra (POST …/items/{itemId}/facts) ----------
+// ---------- Ghi dữ kiện kiểm tra, không bắt buộc (POST …/items/{itemId}/facts) ----------
+// f302d0d: việc xét không chờ dữ kiện nào. Chỉ ghi khi kiểm tra thấy điều làm mất bảo hành (có loại trừ, không đạt điều kiện, không phải
+// lỗi sản xuất, thiếu bằng chứng); dữ kiện đã ghi chỉ áp dụng đúng điều nó xác lập
 
 export const FACT_REASON_MAX = 1000
 export const FACT_EVIDENCE_MAX = 20

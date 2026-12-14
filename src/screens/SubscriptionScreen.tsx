@@ -27,6 +27,7 @@ import {
   originText,
   packageErrorMessage,
   scopeText,
+  entitlementStateMeta,
   subscriptionMeta,
   subscriptionStatusMeta,
   supportText,
@@ -136,6 +137,9 @@ function Subscription({
       <BackButton onPress={onBack} />
       <PageHeader title={s.packageName} description={bundledKindLabel(s.kind)} />
       <StatusText tone={status.tone}>{status.label}</StatusText>
+      {s.entitlementState ? (
+        <Text style={[styles.body, { color: theme.textMuted }]}>Hiệu lực bảo vệ: {entitlementStateMeta(s).label}</Text>
+      ) : null}
       {term ? <Text style={[styles.strong, { color: theme.text }]}>{term}</Text> : null}
       {support ? <Text style={[styles.body, { color: theme.text }]}>{support}</Text> : null}
 

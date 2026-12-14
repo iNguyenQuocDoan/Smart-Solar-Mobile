@@ -185,11 +185,15 @@ export const finishLabel = (purpose: string) =>
       ? 'Hoàn thành bảo trì'
       : 'Hoàn thành sửa chữa'
 
+/** Kết quả một hạng mục được phép làm (ghi khi buổi làm xong) */
+export type ResultDraft = { workResult: string; partsUsed: string }
+
 /**
- * Kết quả một hạng mục được phép làm. `done`: đã làm xong thật trong buổi này. Hoàn thành buổi không có nghĩa là sửa được: hạng mục chưa
- * xong không gửi trong `results`, vẫn AUTHORIZED và yêu cầu quay lại chờ làm (buổi khác hoặc mang đi sửa)
+ * Kết quả cả buổi (quyết định của chủ dự án f302d0d: không có báo cáo từng phần). COMPLETED: mọi hạng mục được phép làm đã xong, gửi
+ * hết trong `results`. NOT_COMPLETED: chưa sửa được, không ghi hạng mục nào là xong (`results` rỗng, backend giữ AUTHORIZED để hẹn lại
+ * hoặc mang đi sửa), bắt buộc ghi lý do
  */
-export type ResultDraft = { workResult: string; partsUsed: string; done?: boolean | null }
+export type WorkOutcome = 'COMPLETED' | 'NOT_COMPLETED'
 
 /** Hạng mục được phép làm cần báo kết quả; hạng mục có thiết bị đang mang đi sửa báo ở buổi lắp lại */
 export const reportableItems = (v: Pick<Visit, 'items'>, offSite: Set<string>) =>
@@ -251,31 +255,23 @@ export function replacementError(
   return null
 }
 
-/** Hạng mục đã chọn xong hay chưa xong; null là chưa chọn */
-export const itemDone = (results: Record<string, ResultDraft>, itemId: string) => results[itemId]?.done ?? null
-
-/** Hạng mục được phép làm đã đánh dấu làm xong trong buổi này */
-export const completedItems = (v: Pick<Visit, 'items'>, results: Record<string, ResultDraft>, offSite: Set<string>) =>
-  reportableItems(v, offSite).filter((i) => itemDone(results, i.itemId) === true)
-
-/** Mỗi hạng mục được phép làm phải chọn đã xong hay chưa; có hạng mục chưa xong thì ghi lý do vào phần phát hiện */
+/** Có hạng mục được phép làm thì phải chọn kết quả buổi; chưa sửa được thì ghi lý do và việc còn lại */
 export function workResultError(
   v: Pick<Visit, 'items'>,
-  results: Record<string, ResultDraft>,
+  outcome: WorkOutcome | null,
   findingNote: string,
   offSite: Set<string>,
 ): string | null {
-  const open = reportableItems(v, offSite)
-  const pending = open.find((i) => itemDone(results, i.itemId) === null)
-  if (pending) return `Chọn "${pending.description}" đã làm xong hay chưa xong.`
-  if (open.some((i) => itemDone(results, i.itemId) === false) && !findingNote.trim())
-    return 'Có hạng mục chưa xong: ghi lý do và việc còn lại vào ô Chưa xong vì sao.'
+  if (reportableItems(v, offSite).length === 0) return null
+  if (!outcome) return 'Chọn kết quả buổi làm: đã làm xong tất cả, hoặc chưa sửa được.'
+  if (outcome === 'NOT_COMPLETED' && !findingNote.trim())
+    return 'Chưa sửa được: ghi lý do và việc còn lại vào ô Chưa sửa được vì sao.'
   return null
 }
 
 /**
- * Thân báo cáo công việc: `results` chỉ gồm hạng mục đã làm xong thật (có thể rỗng); hạng mục chưa xong vẫn được phép làm ở buổi sau.
- * Thiết bị mới chỉ ghi cho hạng mục đã xong. Thay miễn phí không gửi sản phẩm, hãng, model (backend lấy của thiết bị cũ)
+ * Thân báo cáo công việc. Làm xong: `results` gồm mọi hạng mục được phép làm, kèm thiết bị mới đã lắp. Chưa sửa được: `results` và
+ * `replacements` rỗng (không ghi việc chưa làm là đã sửa). Thay miễn phí không gửi sản phẩm, hãng, model (backend lấy của thiết bị cũ)
  */
 export const workReportBody = (
   v: Pick<Visit, 'items'>,
@@ -284,14 +280,26 @@ export const workReportBody = (
   findingNote: string,
   offSite: Set<string> = new Set(),
   replacements: Record<string, ReplacementDraft> = {},
+  outcome: WorkOutcome = 'COMPLETED',
+) => {
+  const done = outcome === 'COMPLETED' ? reportableItems(v, offSite) : []
+  return workBody(report, done, results, findingNote, replacements)
+}
+
+const workBody = (
+  report: string,
+  done: ServiceItem[],
+  results: Record<string, ResultDraft>,
+  findingNote: string,
+  replacements: Record<string, ReplacementDraft>,
 ) => ({
   report: report.trim(),
-  results: completedItems(v, results, offSite).map((i) => ({
+  results: done.map((i) => ({
     itemId: i.itemId,
     workResult: results[i.itemId]?.workResult.trim() || null,
     partsUsed: results[i.itemId]?.partsUsed.trim() || null,
   })),
-  replacements: completedItems(v, results, offSite).flatMap((i) => {
+  replacements: done.flatMap((i) => {
     const d = replacements[i.itemId]
     if (!i.assetId || !d) return []
     const purchased = purchasedReplacement(i)

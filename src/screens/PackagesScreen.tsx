@@ -26,6 +26,7 @@ import {
   formatDurationMonths,
   packageErrorMessage,
   scopeText,
+  entitlementStateMeta,
   subscriptionMeta,
   unitPriceText,
 } from '@/lib/packages/display'
@@ -235,6 +236,11 @@ function SubscriptionRow({
           {scopeText(s)}
         </Text>
         <StatusText tone={status.tone}>{status.label}</StatusText>
+        {s.entitlementState ? (
+          <Text style={[styles.meta, { color: theme.textMuted }]}>
+            Hiệu lực bảo vệ: {entitlementStateMeta(s).label}
+          </Text>
+        ) : null}
       </View>
       <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
     </ListRow>

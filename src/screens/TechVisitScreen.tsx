@@ -37,7 +37,6 @@ import {
   canStart,
   finishLabel,
   inspectionBody,
-  itemDone,
   inspectionError,
   newItem,
   ownPhotos,
@@ -55,6 +54,7 @@ import {
   type ItemDraft,
   type ReplacementDraft,
   type ResultDraft,
+  type WorkOutcome,
 } from '@/lib/afterSalesVisit'
 import type { ServiceItemDiagnosisView } from '@/lib/api/businessV3'
 import { ApiError } from '@/lib/api/errors'
@@ -509,28 +509,28 @@ function WorkForm({
   const [replacements, setReplacements] = useState<Record<string, ReplacementDraft>>({})
   const [findingNote, setFindingNote] = useState('')
   const [error, setError] = useState('')
-  const resultOf = (itemId: string): ResultDraft => results[itemId] ?? { workResult: '', partsUsed: '', done: null }
+  const [outcome, setOutcome] = useState<WorkOutcome | null>(null)
+  const resultOf = (itemId: string): ResultDraft => results[itemId] ?? { workResult: '', partsUsed: '' }
   const setResult = (itemId: string, patch: Partial<ResultDraft>) => {
     setResults((all) => ({ ...all, [itemId]: { ...resultOf(itemId), ...patch } }))
     setError('')
   }
-  const unfinished = authorized.filter((i) => itemDone(results, i.itemId) === false).length
+  // Không có hạng mục cần báo (buổi chỉ lắp lại thiết bị đã về) thì coi như làm xong
+  const finished = authorized.length === 0 || outcome === 'COMPLETED'
+  const failed = authorized.length > 0 && outcome === 'NOT_COMPLETED'
 
   function submit() {
     if (!report.trim()) return setError('Ghi việc bạn đã làm.')
     if (!diagnoses) return setError('Chưa tải được thông tin bảo hành của hạng mục. Kéo xuống để tải lại.')
-    const resultProblem = workResultError(visit, results, findingNote, offSite)
+    const resultProblem = workResultError(visit, outcome, findingNote, offSite)
     if (resultProblem) return setError(resultProblem)
-    const problem = replacementError(
-      replaceable.filter((i) => itemDone(results, i.itemId) === true),
-      replacements,
-    )
+    const problem = finished ? replacementError(replaceable, replacements) : null
     if (problem) return setError(problem)
     if (ownPhotos(visit).length === 0) return setError('Chụp ít nhất một ảnh hiện trường trước khi gửi.')
     Alert.alert(
       `${finishLabel(visit.purpose)}?`,
-      unfinished > 0
-        ? `${unfinished} hạng mục chưa xong sẽ được hẹn làm tiếp ở buổi sau.`
+      failed
+        ? 'Không hạng mục nào được ghi là đã sửa. Smart Solar sẽ hẹn buổi khác hoặc mang thiết bị đi sửa.'
         : away > 0
           ? 'Smart Solar sẽ xếp buổi lắp lại khi thiết bị về.'
           : 'Gửi rồi thì không sửa được trên điện thoại.',
@@ -541,7 +541,17 @@ function WorkForm({
           onPress: () => {
             setError('')
             send
-              .mutateAsync(workReportBody(visit, report, results, findingNote, offSite, replacements))
+              .mutateAsync(
+                workReportBody(
+                  visit,
+                  report,
+                  results,
+                  findingNote,
+                  offSite,
+                  replacements,
+                  finished ? 'COMPLETED' : 'NOT_COMPLETED',
+                ),
+              )
               .catch((e: unknown) =>
                 setError((e instanceof ApiError ? replacementBlockedText(e.code, e.details) : null) ?? errorText(e)),
               )
@@ -564,20 +574,25 @@ function WorkForm({
         multiline
         maxLength={REPORT_MAX}
       />
+      {authorized.length > 0 ? (
+        <ChoiceGroup
+          label="Kết quả buổi làm"
+          value={outcome}
+          options={[
+            { value: 'COMPLETED', label: 'Đã làm xong tất cả' },
+            { value: 'NOT_COMPLETED', label: 'Chưa sửa được' },
+          ]}
+          disabled={send.isPending}
+          onChange={(value) => {
+            setOutcome(value)
+            setError('')
+          }}
+        />
+      ) : null}
       {authorized.map((item) => (
         <View key={item.itemId} style={styles.form}>
           <Text style={[styles.name, { color: theme.text }]}>{item.description}</Text>
-          <ChoiceGroup
-            label="Hạng mục này"
-            value={itemDone(results, item.itemId) === null ? null : itemDone(results, item.itemId) ? 'done' : 'open'}
-            options={[
-              { value: 'done', label: 'Đã xong' },
-              { value: 'open', label: 'Chưa xong' },
-            ]}
-            disabled={send.isPending}
-            onChange={(value) => setResult(item.itemId, { done: value === 'done' })}
-          />
-          {itemDone(results, item.itemId) === true ? (
+          {finished ? (
             <>
               <Field
                 label="Kết quả"
@@ -593,7 +608,7 @@ function WorkForm({
               />
             </>
           ) : null}
-          {itemDone(results, item.itemId) === true && replaceable.some((x) => x.itemId === item.itemId) ? (
+          {finished && replaceable.some((x) => x.itemId === item.itemId) ? (
             <ReplacementFields
               item={item}
               asset={visit.assets.find((a) => a.assetId === item.assetId)}
@@ -613,10 +628,10 @@ function WorkForm({
         </Text>
       ) : null}
       <Field
-        label={unfinished > 0 ? 'Chưa xong vì sao' : 'Phát hiện thêm'}
+        label={failed ? 'Chưa sửa được vì sao' : 'Phát hiện thêm'}
         hint={
-          unfinished > 0
-            ? 'Bắt buộc: lý do và việc còn lại, để Smart Solar hẹn buổi làm tiếp.'
+          failed
+            ? 'Bắt buộc: lý do và việc còn lại, để Smart Solar hẹn buổi khác hoặc mang thiết bị đi sửa.'
             : 'Không bắt buộc. Smart Solar xem để xếp việc tiếp.'
         }
         value={findingNote}

@@ -9,6 +9,11 @@ const messages: Record<string, string> = {
   SURVEY_SLOT_UNAVAILABLE: 'Giờ vừa chọn không còn trống. Hãy chọn giờ khác.',
   INVALID_BOOKING_STATE: 'Lịch hẹn đã thay đổi. Hãy tải lại để xem trạng thái mới nhất.',
   PROPERTY_SITE_LOCATION_REQUIRED: 'Địa điểm chưa có mã phường, xã nên chưa thể xếp lịch khảo sát.',
+  // Danh mục hành chính hiện hành (f302d0d bỏ tra cứu tên phường, xã cũ)
+  ADMINISTRATIVE_LOCATION_SUPERSEDED:
+    'Phường, xã này không còn hiệu lực. Chọn lại phường, xã hiện hành trong danh sách.',
+  ADMINISTRATIVE_LOCATION_UNKNOWN: 'Phường, xã không có trong danh mục hiện hành. Chọn lại trong danh sách.',
+  ADMINISTRATIVE_LOCATION_OUT_OF_SERVICE_AREA: 'Địa điểm nằm ngoài khu vực Smart Solar đang phục vụ.',
   CUSTOMER_ALREADY_EXISTS: 'Tài khoản đã có hồ sơ khách hàng.',
   PRE_SURVEY_INCOMPLETE: 'Bản đánh giá còn thiếu số liệu mặt lắp.',
   PRE_SURVEY_CONCURRENTLY_MODIFIED: 'Bản đánh giá vừa được sửa ở thiết bị khác. Hãy tải lại dữ liệu mới nhất.',

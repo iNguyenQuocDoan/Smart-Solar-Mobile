@@ -6,7 +6,7 @@ const TYPES: Record<string, string> = {
   // Thông báo cũ của buổi bảo trì định kỳ (đã ngừng): chỉ để đọc, không mời đặt lại
   VISIT_MISSED: 'Buổi hẹn kỹ thuật viên chưa làm được',
   COVERAGE_DECIDED: 'Đã có kết quả bảo hành của các hạng mục',
-  CLAIM_DECIDED: 'Đã có kết quả xét hỗ trợ thiên tai',
+  CLAIM_DECIDED: 'Đã có kết quả xét hỗ trợ thiên tai tự động',
   QUOTATION_ISSUED: 'Có báo giá mới chờ bạn duyệt',
   QUOTATION_PAID: 'Đã nhận tiền báo giá',
   QUOTATION_EXPIRED: 'Báo giá đã hết hạn',

@@ -11,8 +11,10 @@ import {
   factWarrantyTypes,
   factsFor,
   missingInformationText,
+  reasonsText,
 } from '../src/lib/diagnosis.ts'
 import {
+  claimStatus,
   futureMoment,
   itemCoverageText,
   nextStep,
@@ -25,6 +27,8 @@ import { cartIssueBlockers, hasInstallationEquipment } from '../src/lib/quotatio
 import { isCorporateKey, supplementBody } from '../src/lib/contract/review.ts'
 import { productQuota } from '../src/lib/techInstallation.ts'
 import { entitlementStateMeta } from '../src/lib/packages/display.ts'
+import { messageForCode } from '../src/lib/api/errors.ts'
+import { notificationLabel } from '../src/lib/notifications.ts'
 
 test('kết quả tự xét: được bảo hành, khách trả, cần bổ sung; không có "chờ quản lý"', () => {
   assert.equal(entitlementLabel('DECIDED', 'MANUFACTURER_WARRANTY').label, 'Được bảo hành')
@@ -222,4 +226,26 @@ test('gói đã mua: trạng thái hiệu lực theo entitlementState', () => {
     entitlementStateMeta(pkg('WAITING_PERIOD', { waitingPeriodEndsAt: '2026-12-20T00:00:00+07:00' })).label,
     /^Trong thời gian chờ đến /,
   )
+})
+
+// ---------- Backend f302d0d: dữ kiện không bắt buộc, thiên tai tự xét, chỉ danh mục hành chính hiện hành ----------
+
+test('cần bổ sung thông tin: hướng tới ảnh / cách sửa và xét lại, không bắt xác nhận dữ kiện', () => {
+  const action = entitlementLabel('INSUFFICIENT_INFORMATION', 'PENDING').action
+  assert.match(action, /Xét lại bảo hành/)
+  assert.doesNotMatch(action, /dữ kiện|quản lý/i)
+  assert.match(entitlementLabel('AWAITING_CLAIM_DECISION', 'PENDING').label, /dữ liệu cũ/)
+})
+
+test('thiên tai tự xét: thiếu ảnh thiệt hại thì nhắc chụp ảnh; không còn chờ duyệt', () => {
+  const [text] = missingInformationText(['DISASTER_PROTECTION: visit evidence (photos) of the damage'], (t) => t)
+  assert.match(text, /ảnh hiện trạng thiệt hại/)
+  assert.equal(reasonsText({ reasonCodes: ['DISASTER_CLAIM_PENDING'] }), 'Chờ ảnh hiện trạng thiệt hại')
+  assert.match(reasonsText({ reasonCodes: ['CONDITIONS_UNCONFIRMED'] }), /đánh giá cũ/)
+  assert.doesNotMatch(claimStatus({ status: 'SUBMITTED' }).label, /duyệt/)
+  assert.match(notificationLabel('CLAIM_DECIDED'), /tự động/)
+})
+
+test('phường, xã cũ bị từ chối: câu báo chọn phường, xã hiện hành', () => {
+  assert.match(messageForCode('ADMINISTRATIVE_LOCATION_SUPERSEDED'), /hiện hành/)
 })

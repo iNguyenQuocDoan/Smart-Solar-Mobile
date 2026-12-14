@@ -40,7 +40,8 @@ import { staffCoverageLabel } from '@/lib/serviceRequest'
 import { useAppTheme } from '@/theme/theme'
 
 // Hạng mục của yêu cầu như backend đang ghi: mã lỗi, kết quả tự xét bảo hành (được bảo hành, không thuộc bảo hành, cần bổ sung thông
-// tin), phần bảo hành chịu và phần khách trả. Kỹ thuật viên ghi dữ kiện còn thiếu, chẩn đoán lại, hoặc bấm xét lại; backend quyết định,
+// tin), phần bảo hành chịu và phần khách trả. Kỹ thuật viên bổ sung ảnh / cách sửa, chẩn đoán lại, hoặc bấm xét lại; ghi dữ kiện là tuỳ
+// chọn; backend quyết định,
 // không có bước chờ quản lý duyệt. Phát hiện thêm lỗi khi đang sửa thì thêm hạng mục, backend tự xét như hạng mục khác
 
 type WarrantyQuery = {
@@ -169,9 +170,9 @@ function ItemRow({
           <FactForm visit={visit} diagnosis={diagnosis} revision={revision} onClose={() => setRecording(false)} />
         ) : (
           <Button
-            label="Ghi dữ kiện kiểm tra"
+            label="Ghi điều kiểm tra thấy (không bắt buộc)"
             icon="clipboard-outline"
-            variant={missing.length > 0 ? 'primary' : 'secondary'}
+            variant="secondary"
             compact
             onPress={() => setRecording(true)}
           />
@@ -325,7 +326,7 @@ function Reevaluate({ visit }: { visit: AfterSalesVisit }) {
 }
 
 /**
- * Ghi một dữ kiện kiểm tra: loại bảo hành có điều khoản trong hợp đồng, dữ kiện, kết quả, ảnh bằng chứng của yêu cầu và lý do. Backend tự
+ * Ghi một dữ kiện kiểm tra (không bắt buộc, f302d0d): loại bảo hành có điều khoản trong hợp đồng, dữ kiện, kết quả, ảnh bằng chứng của yêu cầu và lý do. Backend tự
  * xét lại và trả bối cảnh mới; lệch revision thì tải lại để ghi theo bản mới nhất
  */
 function FactForm({
@@ -369,6 +370,10 @@ function FactForm({
 
   return (
     <View style={[styles.box, { borderColor: theme.border }]}>
+      <Text style={[styles.meta, { color: theme.textMuted }]}>
+        Không bắt buộc: hệ thống tự xét bảo hành từ chẩn đoán và ảnh. Chỉ ghi khi kiểm tra thấy điều làm mất bảo hành
+        (có loại trừ, không đạt điều kiện, không phải lỗi sản xuất, thiếu bằng chứng).
+      </Text>
       {types.length > 1 ? (
         <ChoiceGroup
           label="Loại bảo hành"
