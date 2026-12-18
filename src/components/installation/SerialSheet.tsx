@@ -218,12 +218,13 @@ export function SerialSheet({
   }, [draft, loading])
 
   const current = live.data ?? view
-  const quota = productQuota(current.assets, contracted, draft.product.assetType, draft.product.productId)
+  const liveQuota = productQuota(current.assets, contracted, draft.product.assetType, draft.product.productId)
   const liveRegistered = useMemo(() => savedKeys(current.assets), [current.assets])
   // Đang gửi / vừa ghi xong: so với danh sách thiết bị lúc bấm ghi. Backend trả danh sách mới (có serial vừa ghi) trước khi hộp kịp
-  // báo đã ghi, nên không so với danh sách đó để serial vừa ghi không bị báo đỏ "Đã ghi ở công trình này"
-  const [frozen, setFrozen] = useState<ReadonlySet<string> | null>(null)
-  const registered = frozen ?? liveRegistered
+  // báo đã ghi, nên không so với danh sách đó để serial vừa ghi không bị báo đỏ "Đã ghi ở công trình này" hay "Đã ghi đủ số lượng"
+  const [frozen, setFrozen] = useState<{ keys: ReadonlySet<string>; quota: typeof liveQuota } | null>(null)
+  const registered = frozen?.keys ?? liveRegistered
+  const quota = frozen?.quota ?? liveQuota
   const converting = Boolean(draft.lot) && !draft.lotDone
   const check = useMemo(
     () =>
@@ -394,7 +395,7 @@ export function SerialSheet({
     }
     setBusy(true)
     setMessage('')
-    setFrozen(liveRegistered)
+    setFrozen({ keys: liveRegistered, quota: liveQuota })
     let written = false
     try {
       if (converting && !(await runLotStep(units))) return

@@ -36,6 +36,7 @@ import {
   type FactDraft,
 } from '@/lib/diagnosis'
 import { formatMoment } from '@/lib/format'
+import { isReplacementSale } from '@/lib/serviceQuotation'
 import { staffCoverageLabel } from '@/lib/serviceRequest'
 import { useAppTheme } from '@/theme/theme'
 
@@ -116,6 +117,8 @@ function ItemRow({
   const payable = remediesText(item.payableRemedies ?? diagnosis?.payableRemedies)
   const covered = remediesText(item.coveredRemedies)
   const muted = [styles.meta, { color: theme.textMuted }]
+  // Thay thiết bị khách trả tiền thiết bị: không báo giá, khách mua thiết bị mới theo hợp đồng mới (9bff5a9)
+  const sale = item.status === 'OPEN' && isReplacementSale(item, diagnosis?.repairMethod)
   return (
     <ListRow last={last} style={styles.column}>
       <View style={styles.head}>
@@ -136,7 +139,13 @@ function ItemRow({
       {outcome ? (
         <View>
           <StatusText tone={outcome.tone}>{outcome.label}</StatusText>
-          {outcome.action && item.status !== 'DONE' ? <Text style={muted}>{outcome.action}</Text> : null}
+          {sale ? (
+            <Text style={muted}>
+              Phải thay thiết bị có phí: không báo giá; hỏi khách có mua thiết bị mới ở mục Thiết bị hư hỏng.
+            </Text>
+          ) : outcome.action && item.status !== 'DONE' ? (
+            <Text style={muted}>{outcome.action}</Text>
+          ) : null}
         </View>
       ) : null}
       {missing.map((m) => (

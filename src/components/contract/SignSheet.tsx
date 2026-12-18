@@ -17,6 +17,7 @@ import {
   hasSignature,
   sameDocument,
   signBody,
+  statementText,
   type Point,
 } from '@/lib/contract/signing'
 import { formatMoney } from '@/lib/format'
@@ -122,7 +123,7 @@ export function SignSheet({
                 size={24}
                 color={accepted ? theme.brandText : theme.textMuted}
               />
-              <Text style={[styles.statement, { color: theme.text }]}>{pkg.statement.text}</Text>
+              <Text style={[styles.statement, { color: theme.text }]}>{statementText(pkg)}</Text>
             </Pressable>
           </ScrollView>
           <View style={[styles.footer, { borderTopColor: theme.border }]}>

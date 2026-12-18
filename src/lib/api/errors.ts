@@ -232,7 +232,24 @@ const messages: Record<string, string> = {
   EQUIPMENT_PICKUP_RECEIPT_NOT_FOUND: 'Không tìm thấy phiếu nhận thiết bị này.',
   EQUIPMENT_PICKUP_ITEM_NOT_FOUND: 'Không tìm thấy thiết bị này trong phiếu nhận.',
   AFTER_SALES_REPLACEMENT_PURCHASE_EXISTS:
-    'Thiết bị này đã được mua thay thế theo cách cũ (báo giá thay thế đã trả tiền).',
+    'Hạng mục đã được báo giá, trả tiền hoặc làm xong trong yêu cầu sửa chữa: làm tiếp ở đó, không bán lần nữa.',
+  // Thiết bị hư và mua thay thế tại công trình (9bff5a9)
+  AFTER_SALES_DAMAGE_NOT_RECORDED: 'Ghi hư hỏng của thiết bị trước (serial, tình trạng, nguyên nhân, ảnh).',
+  AFTER_SALES_REPAIR_POSSIBLE:
+    'Cách sửa không phải thay thiết bị: sửa theo quy trình sửa chữa. Không sửa được thì chẩn đoán lại với cách sửa Thay thiết bị.',
+  AFTER_SALES_ENTITLEMENT_UNRESOLVED: 'Bảo hành chưa được quyết định. Bổ sung thông tin của hạng mục rồi thử lại.',
+  AFTER_SALES_FREE_REPLACEMENT_APPLICABLE: 'Bảo hành chịu thiết bị: thay theo quy trình bảo hành, không bán cho khách.',
+  // Mã cũ, backend không còn trả: gói thiên tai không còn chặn mua thay thế
+  AFTER_SALES_DISASTER_PROTECTION_APPLICABLE:
+    'Gói bảo vệ thiên tai chỉ hỗ trợ chi phí sửa chữa. Tải lại để xem việc tiếp theo.',
+  AFTER_SALES_DISASTER_REPLACEMENT_EXCLUDED:
+    'Gói bảo vệ thiên tai chỉ hỗ trợ chi phí sửa chữa, không hỗ trợ thiết bị mới thay thế.',
+  AFTER_SALES_REPLACEMENT_REQUIRES_PURCHASE:
+    'Thiết bị mới không bán trong báo giá sửa chữa: khách mua thiết bị thay thế theo hợp đồng mới ở mục Thiết bị hư hỏng.',
+  AFTER_SALES_PARTS_REQUIRE_CATALOG_PRICING:
+    'Linh kiện chỉ tính giá theo danh mục do kỹ thuật viên chọn; báo giá ghi tổng chỉ gồm nhân công và vận chuyển.',
+  AFTER_SALES_REPLACEMENT_PURCHASE_RACE: 'Lần mua của thiết bị này vừa được mở ở nơi khác. Đã tải lại.',
+  SERVICE_EVIDENCE_NOT_FOUND: 'Có ảnh không thuộc buổi hẹn này. Chọn ảnh chụp trong buổi này.',
   AFTER_SALES_TECHNICIAN_UNAVAILABLE: 'Bạn đang có một lịch khác trùng giờ. Hoàn tất hoặc dời lịch đó rồi thử lại.',
   SERVICE_PACKAGE_DISCLOSURE_ACKNOWLEDGEMENT_REQUIRED:
     'Có tấm pin đang được mang đi sửa trong lựa chọn: khách cần đọc và xác nhận thông báo trên ứng dụng của khách.',
@@ -249,7 +266,7 @@ const messages: Record<string, string> = {
   AFTER_SALES_DIAGNOSIS_UNRESOLVED:
     'Có hạng mục chưa xác định được lỗi hoặc đang chờ sửa chẩn đoán. Làm rõ trước khi báo giá hay sửa.',
   AFTER_SALES_REPAIR_METHOD_NOT_APPROVED:
-    'Cách sửa này chưa được chấp nhận cho thiết bị: hạng mục chưa được xét bảo hành xong hoặc chưa được phép làm.',
+    'Không thay thiết bị được: thiết bị không có hạng mục được duyệt thay và được phép làm. Thiết bị khách mua mới lắp theo hợp đồng mới.',
   AFTER_SALES_REPAIR_POLICY_MISSING:
     'Chưa có chính sách bảo hành sửa chữa đang áp dụng nên chưa báo giá được. Báo quản lý.',
   AFTER_SALES_PARTIAL_REMEDY_UNDETERMINED:

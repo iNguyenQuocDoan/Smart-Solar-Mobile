@@ -56,6 +56,7 @@ export const keys = {
   visit: (id: string) => ['technician-visits', id] as const,
   pickups: (visitId: string) => ['technician-visits', visitId, 'pickups'] as const,
   visitWarranty: (visitId: string) => ['technician-visits', visitId, 'warranty'] as const,
+  damagedDevices: (visitId: string) => ['technician-visits', visitId, 'damaged-devices'] as const,
   repairPayment: (visitId: string, quotationId: string) =>
     ['technician-visits', visitId, 'quotation-payment', quotationId] as const,
   /** Yêu cầu kèm dòng báo giá, từ câu trả lời của lệnh ghi gần nhất: kỹ thuật viên không có đường đọc riêng */
@@ -449,6 +450,15 @@ export function useVisitWarranty(visitId: string, { enabled, waiting }: { enable
     queryFn: () => visitService.warrantyContext(visitId),
     enabled: enabled && Boolean(visitId),
     refetchInterval: waiting ? 30_000 : false,
+  })
+}
+
+/** Thiết bị hư của công trình và việc tiếp theo; nằm dưới khoá của buổi hẹn nên tải lại cùng buổi hẹn */
+export function useDamagedDevices(visitId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.damagedDevices(visitId),
+    queryFn: () => visitService.damagedDevices(visitId),
+    enabled: enabled && Boolean(visitId),
   })
 }
 

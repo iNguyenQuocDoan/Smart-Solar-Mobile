@@ -36,6 +36,7 @@ export function ReplacementPurchaseInfo({
       <Text style={[styles.meta, { color: theme.textMuted }]}>
         Thiết bị mới thuộc hợp đồng mới, thanh toán và bảo hành riêng. Hợp đồng gốc và thiết bị cũ giữ nguyên.
       </Text>
+      {!purchase.pickupItemId ? <KeyValue label="Nguồn" value="Mở tại công trình, không có phiếu nhận" /> : null}
       <KeyValue label="Khảo sát" value={<StatusText tone={survey.tone}>{survey.label}</StatusText>} />
       {appointment ? <KeyValue label="Lịch khảo sát" value={appointment} /> : null}
       {quotation ? <KeyValue label="Báo giá" value={quotation} /> : null}

@@ -33,7 +33,8 @@ export const WARRANTY_EXTENSION_LABEL = 'Gia hạn bảo hành'
 export const KIND_CATEGORIES: Record<SellableKind, { label: string; intro: string; empty: string }> = {
   [DISASTER_KIND]: {
     label: 'Bảo vệ thiên tai',
-    intro: 'Hỗ trợ chi phí sửa chữa tấm pin khi bão, lũ, sét. Mua theo từng tấm pin sau khi công trình đã bàn giao.',
+    intro:
+      'Hỗ trợ chi phí sửa chữa tấm pin khi bão, lũ, sét; không hỗ trợ mua thiết bị mới thay thế. Mua theo từng tấm pin sau khi công trình đã bàn giao.',
     empty: 'Chưa có gói bảo vệ thiên tai đang bán',
   },
   [WARRANTY_EXTENSION_KIND]: {
@@ -94,8 +95,15 @@ export function benefitFacts(p: Benefits): { label: string; value: string }[] {
     { label: 'Tỷ lệ hỗ trợ', value: `${percentText(p.coveragePercent)} chi phí sửa chữa được duyệt` },
     { label: 'Mỗi sự cố', value: `tối đa ${limitText(p.perIncidentLimit)}` },
     { label: 'Mỗi kỳ', value: `tối đa ${limitText(p.termLimit)}` },
+    { label: 'Không hỗ trợ', value: DISASTER_EXCLUSION },
   ]
 }
+
+/**
+ * Gói bảo vệ thiên tai chỉ hỗ trợ chi phí sửa chữa đủ điều kiện (9bff5a9); không bao giờ là tiền mua thiết bị mới. Câu cố định, không tự tính
+ * khoản hỗ trợ. Mô tả và điều khoản của gói vẫn hiện đúng như backend trả (đã kèm câu loại trừ)
+ */
+export const DISASTER_EXCLUSION = 'Chi phí mua thiết bị mới để thay thế thiết bị hư'
 
 // ---------- Tấm pin ----------
 
@@ -326,7 +334,7 @@ export function benefitText(s: PackageSubscriptionView) {
   const parts = [`Hỗ trợ ${percentText(s.coveragePercent)} chi phí sửa chữa được duyệt`]
   if (s.perIncidentLimit != null) parts.push(`tối đa ${formatMoney(s.perIncidentLimit)} mỗi sự cố`)
   if (s.termLimit != null) parts.push(`${formatMoney(s.termLimit)} mỗi kỳ`)
-  return `${parts.join(', ')}. ${disasterTypesLabel(s.coveredDisasterTypes)}.`
+  return `${parts.join(', ')}. ${disasterTypesLabel(s.coveredDisasterTypes)}. Không hỗ trợ chi phí mua thiết bị mới thay thế.`
 }
 
 /** Gói đến từ đâu: đi kèm hợp đồng lắp đặt, gia hạn kỳ trước, hay mua riêng */

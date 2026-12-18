@@ -40,6 +40,8 @@ const OUTCOMES: Record<string, string> = {
   REPAIRED: 'Đã sửa xong',
   MAINTENANCE_DONE: 'Đã bảo trì xong',
   CUSTOMER_ABSENT: 'Khách vắng nhà',
+  // 9bff5a9: thiết bị không sửa, khách mua thiết bị mới theo hợp đồng mới (yêu cầu này NOT_COMPLETED, không phải đã sửa)
+  REPLACEMENT_PURCHASE: 'Không sửa: bạn mua thiết bị mới thay thế theo hợp đồng mới',
 }
 
 const PURPOSES: Record<string, string> = {

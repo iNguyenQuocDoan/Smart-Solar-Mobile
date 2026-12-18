@@ -177,7 +177,7 @@ export function PickupSection({
 }
 
 /** Mở khảo sát của lần mua nếu lịch là của mình; lịch của kỹ thuật viên khác thì chỉ hiện ai đang giữ */
-function OpenPurchase({ purchase }: { purchase: ReplacementPurchaseFact }) {
+export function OpenPurchase({ purchase }: { purchase: ReplacementPurchaseFact }) {
   const theme = useAppTheme()
   const router = useRouter()
   const userId = useAuth().session?.userId

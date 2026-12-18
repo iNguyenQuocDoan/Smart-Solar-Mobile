@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useState } from 'react'
-import { Alert, Linking, StyleSheet, Text, View } from 'react-native'
+import { useRef, useState, type ComponentRef } from 'react'
+import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { PhotoButtons, PhotoGrid, pickPhotos } from '@/components/Photos'
 import {
   BackButton,
@@ -17,6 +17,7 @@ import {
 } from '@/components/ui'
 import { TechPackageOrderPanel } from '@/components/packages/TechPackageOrderPanel'
 import { PackageCashPanel } from '@/components/payment/PackageCashPanel'
+import { DamagedDevices } from '@/components/visit/DamagedDevices'
 import { ItemFields } from '@/components/visit/DiagnosisForm'
 import { OnSiteWait } from '@/components/visit/OnSiteWait'
 import { OnSiteCompletion, RepairQuotation } from '@/components/visit/RepairQuotation'
@@ -50,6 +51,7 @@ import {
   visitStatus,
   waitText,
   workReportBody,
+  workReportErrorText,
   workResultError,
   type ItemDraft,
   type ReplacementDraft,
@@ -69,7 +71,7 @@ import {
   returnableItems,
   swappedItemIds,
 } from '@/lib/pickup'
-import { quotableItems } from '@/lib/serviceQuotation'
+import { awaitingPurchase, quotableItems, type MethodSource } from '@/lib/serviceQuotation'
 import { useAppTheme } from '@/theme/theme'
 
 // Một buổi bảo hành / sửa chữa / bảo trì: nhận hoặc từ chối, bắt đầu khi tới nơi, chụp ảnh, mang thiết bị đi sửa hoặc lắp lại,
@@ -77,7 +79,13 @@ import { useAppTheme } from '@/theme/theme'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Vui lòng thử lại.')
 
-function nextStep(v: AfterSalesVisit, receipts: PickupReceipt[], requestStatus: string | undefined, now: number) {
+function nextStep(
+  v: AfterSalesVisit,
+  receipts: PickupReceipt[],
+  requestStatus: string | undefined,
+  now: number,
+  methods: MethodSource,
+) {
   if (awaitsAnswer(v)) return 'Smart Solar giao buổi hẹn này cho bạn. Xem yêu cầu rồi nhận hoặc từ chối.'
   if (v.status === 'SCHEDULED') {
     const blocked = startBlocker(v, now)
@@ -85,7 +93,7 @@ function nextStep(v: AfterSalesVisit, receipts: PickupReceipt[], requestStatus: 
       return `Bắt đầu được từ ${formatMoment(startOpensAt(v).toISOString())}, 2 giờ trước giờ hẹn.`
     return blocked ?? 'Tới công trình thì bấm Bắt đầu.'
   }
-  if (v.waitingOnSite) return waitText(requestStatus)
+  if (v.waitingOnSite) return waitText(requestStatus, awaitingPurchase(v.items, methods).length)
   if (returnableItems(v, receipts).some((x) => !isUnrepairedReturn(x.item)))
     return 'Lắp lại thiết bị đã sửa xong: gõ đúng serial trên tem và chụp ảnh khi lắp.'
   if (pickupAwaitingCustomer(receipts, v.visitId))
@@ -95,7 +103,7 @@ function nextStep(v: AfterSalesVisit, receipts: PickupReceipt[], requestStatus: 
       ? 'Chụp ảnh hiện trường rồi gửi kết quả kiểm tra.'
       : 'Chụp ảnh sau khi làm rồi gửi báo cáo công việc.'
   if (v.status === 'REPORTED')
-    return requestStatus === 'AWAITING_QUOTATION' && quotableItems(v.items).length > 0
+    return requestStatus === 'AWAITING_QUOTATION' && quotableItems(v.items, methods).length > 0
       ? 'Hệ thống đã xét bảo hành. Lập báo giá phần khách phải trả.'
       : 'Đã gửi báo cáo.'
   if (v.status === 'CUSTOMER_ABSENT') return 'Đã báo khách vắng. Smart Solar sẽ hẹn lại.'
@@ -117,9 +125,13 @@ export function TechVisitScreen() {
   const requestStatus = warranty.data?.requestStatus
   const status = v ? visitStatus(v) : null
   const danger = v ? awaitsAnswer(v) || (v.status === 'IN_PROGRESS' && !v.waitingOnSite) : false
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  const damagedAt = useRef(0)
+  const showDamaged = () => scroll.current?.scrollTo({ y: Math.max(0, damagedAt.current - 8), animated: true })
 
   return (
     <Screen
+      ref={scroll}
       refreshing={query.isRefetching}
       onRefresh={() => void Promise.all([query.refetch(), pickups.refetch(), accepted ? warranty.refetch() : null])}
     >
@@ -137,7 +149,7 @@ export function TechVisitScreen() {
           <Panel>
             <SectionTitle>Tình hình</SectionTitle>
             <Text style={[styles.body, { color: danger ? theme.danger : theme.text }]}>
-              {nextStep(v, receipts, requestStatus, now)}
+              {nextStep(v, receipts, requestStatus, now, warranty.data?.items ?? [])}
             </Text>
             {awaitsAnswer(v) ? <Respond visit={v} /> : null}
             {canStart(v) && startBlocker(v, now) === null ? <StartVisit visit={v} /> : null}
@@ -161,9 +173,23 @@ export function TechVisitScreen() {
               />
             ) : null}
           </Panel>
-          {v.waitingOnSite ? <OnSiteWait visit={v} requestStatus={requestStatus} /> : null}
+          {v.waitingOnSite ? (
+            <OnSiteWait
+              visit={v}
+              requestStatus={requestStatus}
+              purchases={awaitingPurchase(v.items, warranty.data?.items ?? []).length}
+            />
+          ) : null}
           <VisitItems visit={v} warranty={warranty} />
-          {accepted ? <RepairQuotation visit={v} requestStatus={requestStatus} /> : null}
+          <DamagedDevices visit={v} onLayout={(e) => (damagedAt.current = e.nativeEvent.layout.y)} />
+          {accepted ? (
+            <RepairQuotation
+              visit={v}
+              requestStatus={requestStatus}
+              diagnoses={warranty.data?.items}
+              onShowDamaged={showDamaged}
+            />
+          ) : null}
           {accepted && warranty.data?.projectId ? <PackageCashPanel projectId={warranty.data.projectId} /> : null}
           {accepted && warranty.data?.projectId ? (
             <TechPackageOrderPanel
@@ -553,7 +579,11 @@ function WorkForm({
                 ),
               )
               .catch((e: unknown) =>
-                setError((e instanceof ApiError ? replacementBlockedText(e.code, e.details) : null) ?? errorText(e)),
+                setError(
+                  (e instanceof ApiError
+                    ? (replacementBlockedText(e.code, e.details) ?? workReportErrorText(e.code))
+                    : null) ?? errorText(e),
+                ),
               )
           },
         },

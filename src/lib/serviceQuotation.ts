@@ -11,11 +11,48 @@ export const COMPONENT_NAME_MAX = 200
 export const MAX_QUANTITY = 10_000
 export const QUOTATION_NOTE_MAX = 1000
 
+/** Nhãn của mọi loại khoản, kể cả PARTS để đọc báo giá cũ */
 export const COMPONENT_KINDS: Record<string, string> = {
-  PARTS: 'Linh kiện, thiết bị',
+  PARTS: 'Linh kiện, vật tư',
   LABOR: 'Nhân công',
   TRANSPORT: 'Vận chuyển',
 }
+
+/**
+ * Khoản tự ghi chỉ là nhân công hoặc vận chuyển (9bff5a9: PARTS tự ghi bị từ chối 400 `customComponents`). Mọi linh kiện, vật tư là sản
+ * phẩm danh mục có giá, phân loại theo mã loại sản phẩm, không theo tên
+ */
+export const CUSTOM_KINDS = ['LABOR', 'TRANSPORT'] as const
+
+/** Thiết bị nguyên chiếc (theo dõi từng máy): không bao giờ là linh kiện sửa chữa, thay thì khách mua theo hợp đồng mới */
+export const WHOLE_DEVICE_TYPES = ['SOLAR_PANEL', 'INVERTER', 'BATTERY', 'METER'] as const
+export const isWholeDevice = (productType: string | null | undefined) =>
+  (WHOLE_DEVICE_TYPES as readonly string[]).includes((productType ?? '').trim().toUpperCase())
+
+/** Cách sửa của từng hạng mục (bối cảnh bảo hành của buổi); view hạng mục của buổi không có cách sửa */
+export type MethodSource = readonly { itemId: string; repairMethod: string | null }[]
+
+/**
+ * Hạng mục thay thiết bị khách phải trả tiền thiết bị (như ItemCoverages.IsReplacementSale): cách sửa Thay thiết bị và chi phí khách trả
+ * hoặc gói thiên tai (quyết định cũ) không có phần bảo hành, hoặc bảo hành một phần để thiết bị (REPLACEMENT) cho khách trả. Bảo hành
+ * một phần chỉ để nhân công (LABOR) cho khách trả là thay theo bảo hành, vẫn báo giá phần nhân công
+ */
+export function isReplacementSale(
+  item: Pick<ServiceItem, 'coverage' | 'payableRemedies'>,
+  repairMethod: string | null | undefined,
+) {
+  if (repairMethod !== 'REPLACEMENT') return false
+  const payable = item.payableRemedies ?? []
+  if (payable.length === 0) return item.coverage === 'CHARGEABLE' || item.coverage === 'DISASTER_PROTECTION'
+  return payable.includes('REPLACEMENT')
+}
+
+const methodOf = (methods: MethodSource, itemId: string) =>
+  methods.find((m) => m.itemId === itemId)?.repairMethod ?? null
+
+/** Hạng mục thay có phí còn mở: không báo giá, khách mua thiết bị mới ở mục Thiết bị hư hỏng */
+export const awaitingPurchase = (items: ServiceItem[], methods: MethodSource) =>
+  items.filter((i) => i.status === 'OPEN' && isReplacementSale(i, methodOf(methods, i.itemId)))
 
 const KIND_OF_REMEDY: Record<string, string> = {
   REPAIR: 'LABOR',
@@ -25,12 +62,18 @@ const KIND_OF_REMEDY: Record<string, string> = {
   TRANSPORT: 'TRANSPORT',
 }
 
-/** Hạng mục cần báo giá: khách trả, hỗ trợ thiên tai, hoặc bảo hành chỉ chịu một phần; còn mở hoặc đang báo giá */
-export const quotableItems = (items: ServiceItem[]) =>
+const needsQuotation = (i: ServiceItem) =>
+  i.coverage === 'CHARGEABLE' || i.coverage === 'DISASTER_PROTECTION' || Boolean(i.payableRemedies?.length)
+
+/**
+ * Hạng mục cần báo giá (như backend AwaitsQuotation): khách trả, hỗ trợ thiên tai, hoặc bảo hành chỉ chịu một phần; còn mở, trừ hạng
+ * mục thay có phí (khách mua theo hợp đồng mới). Hạng mục đang ở báo giá cũ (QUOTED) vẫn báo giá lại được
+ */
+export const quotableItems = (items: ServiceItem[], methods: MethodSource = []) =>
   items.filter(
     (i) =>
-      (i.status === 'OPEN' || i.status === 'QUOTED') &&
-      (i.coverage === 'CHARGEABLE' || i.coverage === 'DISASTER_PROTECTION' || Boolean(i.payableRemedies?.length)),
+      needsQuotation(i) &&
+      (i.status === 'QUOTED' || (i.status === 'OPEN' && !isReplacementSale(i, methodOf(methods, i.itemId)))),
   )
 
 /** Loại chi phí được tính tiền của một hạng mục; bảo hành một phần thì chỉ phần khách trả */
@@ -39,12 +82,37 @@ export function allowedKinds(item: Pick<ServiceItem, 'payableRemedies'>): string
   return [...new Set(item.payableRemedies.map((r) => KIND_OF_REMEDY[r] ?? 'PARTS'))]
 }
 
+/** Loại được ghi tay của một hạng mục: nhân công, vận chuyển trong phần khách trả; không có PARTS */
+export const customKinds = (item: Pick<ServiceItem, 'payableRemedies'>) =>
+  allowedKinds(item).filter((k) => (CUSTOM_KINDS as readonly string[]).includes(k))
+
 const SERVICE_TYPES = ['INSTALLATION_LABOR', 'OTHER_SERVICE']
 /** Sản phẩm danh mục được tính vào loại chi phí nào (như backend) */
 export function productKind(productType: string | null | undefined) {
   const type = (productType ?? '').trim().toUpperCase()
   return type === 'TRANSPORT' ? 'TRANSPORT' : SERVICE_TYPES.includes(type) ? 'LABOR' : 'PARTS'
 }
+
+/** Sản phẩm danh mục chọn được cho một hạng mục: đúng phần khách trả, có giá, không phải thiết bị nguyên chiếc */
+export const repairProducts = <P extends { productType?: string | null; unitPrice?: number | null }>(
+  products: readonly P[],
+  item: Pick<ServiceItem, 'payableRemedies'>,
+) =>
+  products.filter(
+    (p) =>
+      !isWholeDevice(p.productType) &&
+      allowedKinds(item).includes(productKind(p.productType)) &&
+      typeof p.unitPrice === 'number' &&
+      p.unitPrice > 0,
+  )
+
+/** Danh mục không có linh kiện, vật tư nào có giá dùng được cho phần khách trả này */
+export const lacksCatalogParts = <P extends { productType?: string | null; unitPrice?: number | null }>(
+  products: readonly P[],
+  item: Pick<ServiceItem, 'payableRemedies'>,
+) =>
+  allowedKinds(item).includes('PARTS') &&
+  !repairProducts(products, item).some((p) => productKind(p.productType) === 'PARTS')
 
 /** Một khoản của báo giá: sản phẩm danh mục (`productId`, giá chỉ để xem) hoặc khoản tự ghi giá */
 export type ComponentDraft = {
@@ -88,6 +156,8 @@ export function quotationError(items: ServiceItem[], draft: Record<string, Compo
       const quantity = quantityOf(c.quantity)
       if (!(quantity > 0 && quantity <= MAX_QUANTITY)) return `Số lượng của "${name}" phải lớn hơn 0.`
       if (!c.productId && !(vndOf(c.unitPrice) > 0)) return `Ghi đơn giá của "${name}", số tiền chẵn đồng.`
+      if (!c.productId && !(CUSTOM_KINDS as readonly string[]).includes(c.kind))
+        return `"${name}": khoản tự ghi chỉ là nhân công hoặc vận chuyển. Linh kiện, vật tư chọn từ danh mục.`
       if (!allowed.includes(c.kind))
         return `"${name}" thuộc phần bảo hành chịu của hạng mục "${item.description}", không tính tiền khách.`
     }
@@ -158,4 +228,20 @@ export function paymentState(
   if (attempt?.status === 'PENDING' || attempt?.status === 'PROCESSING')
     return attempt.method === 'CASH' ? 'AWAITING_CASH_CONFIRMATION' : 'ONLINE_IN_PROGRESS'
   return 'AWAITING_PAYMENT'
+}
+
+/** Câu báo khi gửi báo giá lỗi; null thì dùng câu chung của mã lỗi */
+export function issueErrorText(
+  code: string | null | undefined,
+  fieldErrors: Record<string, string[]> | null | undefined,
+): string | null {
+  if (code === 'AFTER_SALES_VALIDATION_FAILED' && fieldErrors?.customComponents)
+    return 'Khoản tự ghi chỉ là nhân công hoặc vận chuyển. Bỏ khoản linh kiện tự ghi, chọn linh kiện, vật tư từ danh mục.'
+  if (code === 'AFTER_SALES_REPLACEMENT_REQUIRES_PURCHASE')
+    return 'Báo giá có thiết bị nguyên chiếc hoặc hạng mục phải thay thiết bị có phí. Thiết bị mới khách mua theo hợp đồng mới ở mục Thiết bị hư hỏng; báo giá sửa chữa chỉ gồm việc sửa.'
+  if (code === 'AFTER_SALES_PARTS_REQUIRE_CATALOG_PRICING')
+    return 'Linh kiện chỉ tính giá theo danh mục do kỹ thuật viên chọn. Chọn linh kiện, vật tư từ danh mục.'
+  if (code === 'AFTER_SALES_DISASTER_REPLACEMENT_EXCLUDED')
+    return 'Gói bảo vệ thiên tai chỉ hỗ trợ chi phí sửa chữa, không hỗ trợ thiết bị mới thay thế.'
+  return null
 }

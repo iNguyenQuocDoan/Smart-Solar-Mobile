@@ -1300,6 +1300,40 @@ export type InstalledAsset = {
   specifications?: string | null
   /** "Đang bảo hành" / "Đang sửa chữa" khi thiết bị đang được mang đi sửa */
   offSiteLabel?: string | null
+  /** UNDER_REPAIR khi thiết bị đang được mang đi sửa */
+  offSiteStatus?: string | null
+  /**
+   * Tình trạng kỹ thuật, tách khỏi `status` (vòng đời): thiết bị hư vẫn ACTIVE, giữ bảo hành và lịch sử. Có giá trị khi kỹ thuật viên
+   * đã ghi hư hỏng; chỉ xoá khi sửa được (9bff5a9)
+   */
+  nonOperationalSince?: string | null
+  nonOperationalReason?: string | null
+  /** Thiết bị đã thay thiết bị này (cách cũ, cùng hợp đồng); mua thay thế theo hợp đồng mới thì thường null */
+  replacedByAssetId?: string | null
+  /** Lần mua thiết bị thay thế mới nhất của thiết bị (tại công trình hoặc sau khi mang đi sửa); null khi chưa có */
+  replacementPurchase?: AssetReplacementPurchaseView | null
+}
+
+/** Lần mua thay thế trên dòng thiết bị của khách (AssetReplacementPurchaseView, 9bff5a9). Ô chưa tới bước là null */
+export type AssetReplacementPurchaseView = {
+  surveyRequestId: string
+  /** ON_SITE: mở trong buổi hẹn tại công trình (không có phiếu nhận); OFF_SITE: sau khi mang đi sửa không được */
+  origin: string
+  /** Pending | Scheduled | Completed | Cancelled | Closed (tên enum của backend) */
+  status: string
+  isOpen: boolean
+  originServiceRequestId: string
+  /** null với lần mua tại công trình: không có phiếu nhận thiết bị */
+  originPickupItemId: string | null
+  originServiceItemId: string | null
+  appointmentId: string | null
+  appointmentStatus: string | null
+  quotationId: string | null
+  quotationStatus: string | null
+  contractId: string | null
+  contractNumber: string | null
+  contractStatus: string | null
+  openedAt: string
 }
 
 /** Hạng mục kỹ thuật viên chẩn đoán */
@@ -1412,7 +1446,8 @@ export type PickupItem = {
 /** Lần mua thiết bị thay thế: một yêu cầu khảo sát mới chạy luồng lắp đặt (khảo sát → báo giá → hợp đồng B) */
 export type ReplacementPurchaseFact = {
   surveyRequestId: string
-  pickupItemId: string
+  /** null khi lần mua mở tại công trình (9bff5a9): không có phiếu nhận, không giả định có phiếu */
+  pickupItemId: string | null
   serviceRequestId: string
   /** Pending | Scheduled | Completed | Cancelled | Closed (tên enum của backend) */
   surveyRequestStatus: string
@@ -1425,6 +1460,51 @@ export type ReplacementPurchaseFact = {
   contractNumber: string | null
   contractStatus: string | null
   openedAt: string
+  /** Thiết bị gốc và hạng mục của yêu cầu sửa chữa (9bff5a9) */
+  assetId?: string | null
+  serviceItemId?: string | null
+}
+
+/**
+ * Thiết bị hư / đã chẩn đoán của công trình trong buổi hẹn (GET …/visits/{visitId}/damaged-devices, 9bff5a9). `status` là vòng đời
+ * (ACTIVE | PENDING_ACCEPTANCE | REPLACED), `nonOperationalSince` là tình trạng kỹ thuật. `nextAction` do backend tính, app không tự xét quyền lợi
+ */
+export type DamagedDeviceView = {
+  assetId: string
+  assetType: string
+  manufacturer: string
+  model: string
+  serialNumber: string | null
+  status: string
+  nonOperationalSince: string | null
+  nonOperationalReason: string | null
+  itemId: string | null
+  faultCode: string | null
+  /** CLASSIFIED | UNRESOLVED | CORRECTION_REQUIRED; null là hạng mục cũ chưa chẩn đoán */
+  diagnosisState: string | null
+  repairMethod: string | null
+  coverage: string | null
+  itemStatus: string | null
+  replacementEligibilityResult: string | null
+  /** RECORD_DAMAGE | COMPLETE_DIAGNOSIS | SUPPLY_ENTITLEMENT_FACTS | REPAIR | FREE_REPLACEMENT | AFTER_SALES_QUOTATION | OFFER_REPLACEMENT_PURCHASE | CONTINUE_PURCHASE | REPLACED | NONE */
+  nextAction: string
+  purchaseBlockerCode: string | null
+  purchaseBlocker: string | null
+  replacementPurchase: ReplacementPurchaseFact | null
+}
+
+/** POST …/damaged-devices/{assetId}/replacement-purchase; `created` false khi lần mua đang mở được trả lại */
+export type OnSiteReplacementPurchaseView = {
+  surveyRequestId: string
+  appointmentId: string
+  created: boolean
+  originServiceRequestId: string
+  originServiceItemId: string
+  originalAssetId: string
+  originalSerialNumber: string
+  originalContractId: string
+  propertySiteId: string
+  requestStatus: string
 }
 
 /** POST …/visits/{visitId}/pickup-items/{pickupItemId}/replacement-purchase; `created` false khi lần mua đang mở được trả lại */

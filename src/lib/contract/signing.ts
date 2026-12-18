@@ -111,6 +111,13 @@ export const sameDocument = (a: Package, b: Package) =>
   a.signingSession === b.signingSession &&
   a.statement.version === b.statement.version
 
+/** Câu đồng ý hiển thị cho khách, bỏ đoạn giải thích chữ ký tay / chữ ký số mà máy chủ nối vào cuối */
+export const statementText = (pkg: Pick<SigningPackageView, 'statement' | 'disclaimer'>) => {
+  const text = pkg.statement.text
+  const disclaimer = pkg.disclaimer?.trim()
+  return (disclaimer ? text.replace(disclaimer, '') : text).trim()
+}
+
 export const signBody = (pkg: Package, signatureFileId: string) => ({
   documentHash: pkg.documentHash,
   approvedRevision: pkg.approvedRevision,

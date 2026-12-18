@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { WarrantySchedule } from '@/components/contract/WarrantySchedule'
 import { CustomerAcceptance } from '@/components/installation/CustomerAcceptance'
 import { PurchasedPackages } from '@/components/packages/PurchasedPackages'
+import { DamagedAssets } from '@/components/DamagedAssets'
 import { PhotoGrid } from '@/components/Photos'
 import { ProjectAssetRows } from '@/components/ProjectAssets'
 import { EnergyRows } from '@/components/ProjectEnergy'
@@ -198,6 +199,7 @@ export function CustomerProjectScreen() {
             </Panel>
           ) : null}
           {p.handoverAt ? <Replacements projectId={p.projectId} /> : null}
+          {p.handoverAt ? <DamagedAssets projectId={p.projectId} /> : null}
           <WarrantyCommitments contractId={p.contractId} />
           {p.handoverAt ? <ProjectPackages projectId={p.projectId} /> : null}
           {evidence.length > 0 ? (

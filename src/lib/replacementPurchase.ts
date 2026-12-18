@@ -93,3 +93,18 @@ const START_ERRORS: Record<string, string> = {
     'Bạn đang có một lịch khảo sát khác trong giờ tới. Hoàn tất hoặc dời lịch đó rồi thử lại.',
 }
 export const startPurchaseErrorText = (code: string | null | undefined) => (code ? (START_ERRORS[code] ?? null) : null)
+
+const ORIGINS: Record<string, string> = {
+  ON_SITE: 'Mở khi kỹ thuật viên kiểm tra tại công trình',
+  OFF_SITE: 'Mở sau khi thiết bị mang đi sửa không sửa được',
+}
+/** Nguồn của lần mua (9bff5a9); lần mua tại công trình không có phiếu nhận thiết bị */
+export const purchaseOriginLabel = (origin: string | null | undefined) =>
+  origin ? (ORIGINS[origin] ?? 'Không xác định') : null
+
+/** Dòng thiết bị của khách có gì về hư hỏng / mua thay thế để hiện */
+export const hasDeviceStory = (a: {
+  nonOperationalSince?: string | null
+  replacementPurchase?: unknown
+  replacedByAssetId?: string | null
+}) => Boolean(a.nonOperationalSince || a.replacementPurchase || a.replacedByAssetId)

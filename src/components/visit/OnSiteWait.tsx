@@ -12,7 +12,16 @@ import { useAppTheme } from '@/theme/theme'
 // Đã gửi kết quả kiểm tra và ở lại công trình: mọi hạng mục được phép làm thì "Bắt đầu làm" ngay trong buổi (không ghi thời gian dự
 // kiến), không thì kết thúc buổi để Smart Solar hẹn buổi sửa
 
-export function OnSiteWait({ visit, requestStatus }: { visit: AfterSalesVisit; requestStatus: string | undefined }) {
+export function OnSiteWait({
+  visit,
+  requestStatus,
+  purchases = 0,
+}: {
+  visit: AfterSalesVisit
+  requestStatus: string | undefined
+  /** Hạng mục thay có phí còn chờ khách quyết định mua */
+  purchases?: number
+}) {
   const theme = useAppTheme()
   const [parts, setParts] = useState(false)
   const [ending, setEnding] = useState(false)
@@ -46,7 +55,7 @@ export function OnSiteWait({ visit, requestStatus }: { visit: AfterSalesVisit; r
   return (
     <Panel>
       <SectionTitle detail={`Buổi hẹn kết thúc lúc ${formatTime(visit.endsAt)}`}>Chờ tại công trình</SectionTitle>
-      <Text style={[styles.body, { color: theme.text }]}>{waitText(requestStatus)}</Text>
+      <Text style={[styles.body, { color: theme.text }]}>{waitText(requestStatus, purchases)}</Text>
       {ready ? (
         <>
           <ChoiceGroup

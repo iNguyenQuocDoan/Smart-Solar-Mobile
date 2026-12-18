@@ -1,5 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { createContext, useContext, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useState,
+  type ComponentProps,
+  type ComponentRef,
+  type PropsWithChildren,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import {
   ActivityIndicator,
   Pressable,
@@ -28,8 +37,11 @@ export function Screen({
   onRefresh,
   contentStyle,
   footer,
+  ref,
   ...props
 }: PropsWithChildren<ScrollViewProps> & {
+  /** Để màn cuộn tới một phần (vd. lối tắt từ báo giá tới thiết bị hư) */
+  ref?: Ref<ComponentRef<typeof ScrollView>>
   refreshing?: boolean
   onRefresh?: () => void
   contentStyle?: ViewStyle
@@ -42,6 +54,7 @@ export function Screen({
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.canvas }]} edges={['top']}>
       <ScrollView
         {...props}
+        ref={ref}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.screen, { paddingBottom: footer ? 16 : 16 + insets.bottom }, contentStyle]}

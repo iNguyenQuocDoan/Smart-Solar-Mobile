@@ -73,6 +73,8 @@ const TYPES: Record<string, string> = {
   EQUIPMENT_NOT_REPAIRED: 'Thiết bị không sửa được và không thuộc diện đổi mới miễn phí',
   // Thông báo cũ (đã ngừng): đề xuất thay thiết bị có phí
   REPLACEMENT_PROPOSED: 'Thông báo cũ: thiết bị không sửa được',
+  // 9bff5a9: mở trong buổi hẹn tại công trình; làm tiếp theo luồng lắp đặt (khảo sát, báo giá, hợp đồng mới), không phải đặt lịch
+  REPLACEMENT_PURCHASE_OPENED: 'Đã mở mua thiết bị mới thay thế (hợp đồng mới)',
   UNREPAIRED_RETURN_AUTHORIZED: 'Thiết bị không sửa được, Smart Solar sẽ trả lại nguyên trạng',
   // Thông báo cũ (trước 2026-12-12) vẫn còn trong lịch sử; ứng dụng không xử lý hoàn tiền nên không hứa hoàn tiền
   FAILED_REPAIR_REFUND_DUE: 'Sửa không thành công, Smart Solar sẽ liên hệ về khoản đã thanh toán',

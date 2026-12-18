@@ -21,6 +21,8 @@ import type {
   IdentifiedDevice,
   PickupReceipt,
   ReplacementPurchaseView,
+  DamagedDeviceView,
+  OnSiteReplacementPurchaseView,
   SerialCheck,
   ServiceRequest,
   ServiceRequestSummary,
@@ -649,6 +651,32 @@ export const visitService = {
    */
   startReplacementPurchase: (id: string, pickupItemId: string) =>
     apiPost<ReplacementPurchaseView>(`${visitPath(id)}/pickup-items/${encode(pickupItemId)}/replacement-purchase`),
+  /** Thiết bị hư / đã chẩn đoán của công trình kèm việc tiếp theo do backend tính (9bff5a9) */
+  damagedDevices: (id: string) => apiGet<DamagedDeviceView[]>(`${visitPath(id)}/damaged-devices`),
+  /**
+   * Ghi thiết bị hư theo serial đọc trên thiết bị, hạng mục đã chẩn đoán của thiết bị đó, tình trạng, nguyên nhân và 1–10 ảnh của chính buổi
+   * này. Chỉ trong buổi đang làm (buổi kiểm tra: sau khi báo kết quả và ở lại công trình)
+   */
+  recordDamage: (
+    id: string,
+    body: { serialNumber: string; itemId: string; physicalCondition: string; reason: string; evidenceIds: string[] },
+  ) => apiPost<DamagedDeviceView>(`${visitPath(id)}/damaged-devices`, body),
+  /** Khách đồng ý mua thiết bị mới (hợp đồng mới, luồng 2). Lần mua đang mở thì trả lại đúng lần đó với `created` false */
+  startDevicePurchase: (
+    id: string,
+    assetId: string,
+    body: { itemId: string; customerAgreed: true; note: string | null },
+  ) =>
+    apiPost<OnSiteReplacementPurchaseView>(
+      `${visitPath(id)}/damaged-devices/${encode(assetId)}/replacement-purchase`,
+      body,
+    ),
+  /** Khách không mua: ghi lý do; thiết bị vẫn hư, hạng mục thay có phí đóng lại không tính tiền */
+  declineDevicePurchase: (id: string, assetId: string, body: { itemId: string; reason: string }) =>
+    apiPost<DamagedDeviceView>(
+      `${visitPath(id)}/damaged-devices/${encode(assetId)}/replacement-purchase/decline`,
+      body,
+    ),
   /** Ghi serial thật của một thiết bị trong lô ghi theo số lượng (lô 100 thành 99 + 1), kèm 2 ảnh */
   identifyDevice: (id: string, body: unknown) =>
     apiPost<IdentifiedDevice>(`${visitPath(id)}/device-identifications`, body),

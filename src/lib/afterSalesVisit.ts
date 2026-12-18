@@ -161,10 +161,18 @@ const WAIT_TEXT: Record<string, string> = {
   AWAITING_QUOTATION: 'Có hạng mục không thuộc bảo hành. Lập báo giá phần khách phải trả.',
   AWAITING_CUSTOMER: 'Chờ khách đồng ý và trả tiền báo giá.',
   READY_FOR_WORK: 'Mọi hạng mục đã được phép làm. Xác nhận đủ vật tư rồi bấm Bắt đầu làm.',
+  // 9bff5a9: mọi hạng mục đã khép lại bằng mua thay thế (NOT_COMPLETED / REPLACEMENT_PURCHASE) hoặc khách từ chối hết (CANCELLED)
+  NOT_COMPLETED: 'Yêu cầu đã đóng: khách mua thiết bị thay thế theo hợp đồng mới. Làm tiếp khảo sát của lần mua.',
+  CANCELLED: 'Yêu cầu đã huỷ: khách không đồng ý làm hạng mục nào. Không tính tiền.',
 }
-/** Đang chờ tại công trình: việc tiếp theo theo trạng thái yêu cầu */
-export const waitText = (requestStatus: string | undefined) =>
-  (requestStatus && WAIT_TEXT[requestStatus]) ?? 'Đã gửi kết quả kiểm tra, đang ở lại công trình.'
+/**
+ * Đang chờ tại công trình: việc tiếp theo theo trạng thái yêu cầu. `purchases`: số hạng mục thay có phí còn chờ khách quyết định mua
+ * (yêu cầu chỉ còn những hạng mục này thì là READY_FOR_WORK, không phải chờ báo giá)
+ */
+export const waitText = (requestStatus: string | undefined, purchases = 0) =>
+  purchases > 0 && requestStatus === 'READY_FOR_WORK'
+    ? `Còn ${purchases} hạng mục phải thay thiết bị có phí: hỏi khách có mua thiết bị mới không ở mục Thiết bị hư hỏng. Hạng mục khác đã được phép làm.`
+    : ((requestStatus && WAIT_TEXT[requestStatus]) ?? 'Đã gửi kết quả kiểm tra, đang ở lại công trình.')
 
 /**
  * "Bắt đầu làm" trong buổi kiểm tra (backend 9b9a1c5): không ghi thời gian dự kiến; chỉ cần đủ vật tư và buổi hẹn chưa hết giờ. Giờ
@@ -326,5 +334,17 @@ export function replacementBlockedText(code: string | null | undefined, details:
     return 'Thiết bị cũ không gắn sản phẩm danh mục nên không xác định được thiết bị thay miễn phí. Báo văn phòng Smart Solar; không thay bằng sản phẩm khác.'
   if (reason === 'ORIGINAL_PRODUCT_UNAVAILABLE')
     return 'Sản phẩm của thiết bị cũ không còn trong danh mục nên chưa thay miễn phí được. Báo văn phòng Smart Solar; không thay bằng sản phẩm khác.'
+  return null
+}
+
+/**
+ * Câu báo khi gửi báo cáo công việc lỗi; null thì dùng câu chung. Thay thiết bị trong báo cáo chỉ khi hạng mục của thiết bị đó được duyệt
+ * thay và được phép làm (hoặc hạng mục cũ đã bán / bảo hành thay trước đây). Thiết bị khách mua mới lắp theo hợp đồng mới, không ghi ở đây
+ */
+export function workReportErrorText(code: string | null | undefined): string | null {
+  if (code === 'AFTER_SALES_REPAIR_METHOD_NOT_APPROVED')
+    return 'Không ghi thay thiết bị được: thiết bị này không có hạng mục được duyệt thay và được phép làm. Thiết bị khách mua mới thì lắp theo hợp đồng mới, không ghi ở báo cáo này. Bỏ phần thay thiết bị hoặc báo văn phòng Smart Solar.'
+  if (code === 'AFTER_SALES_REPLACEMENT_REQUIRES_PURCHASE')
+    return 'Thiết bị phải thay có phí: khách mua thiết bị mới ở mục Thiết bị hư hỏng, không ghi thay trong báo cáo sửa chữa.'
   return null
 }

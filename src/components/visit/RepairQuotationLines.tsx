@@ -5,7 +5,11 @@ import { remediesText } from '@/lib/contract/warranty'
 import { formatMoment, formatMoney } from '@/lib/format'
 import { useAppTheme } from '@/theme/theme'
 
-// Từng khoản của một báo giá sửa chữa, đúng như backend đã chụp lúc gửi. Kỹ thuật viên và khách xem cùng một bản
+// Từng khoản của một báo giá sửa chữa, đúng như backend đã chụp lúc gửi. Kỹ thuật viên và khách xem cùng một bản. Bản cũ có thể có linh
+// kiện tự ghi (CUSTOM / PARTS) hoặc tiền linh kiện ghi tổng: chỉ để đọc, lập lại báo giá không chép lại các khoản này
+
+/** Khoản linh kiện tự ghi của bản cũ (9bff5a9 không còn nhận) */
+const legacyCustomPart = (c: { source?: string; kind: string }) => c.source === 'CUSTOM' && c.kind === 'PARTS'
 
 function Row({ label, amount, strong }: { label: string; amount: string; strong?: boolean }) {
   const theme = useAppTheme()
@@ -32,7 +36,7 @@ export function RepairQuotationLines({ quotation: q }: { quotation: ServiceQuota
               line.components.map((c, j) => (
                 <Row
                   key={j}
-                  label={`${c.name}, ${c.quantity} x ${formatMoney(c.unitPrice)}`}
+                  label={`${c.name}, ${c.quantity} x ${formatMoney(c.unitPrice)}${legacyCustomPart(c) ? ' (linh kiện tự ghi, bản cũ)' : ''}`}
                   amount={formatMoney(c.amount)}
                 />
               ))

@@ -10,7 +10,8 @@ import { RepairQuotationLines } from '@/components/visit/RepairQuotationLines'
 import { errorText, visitStyles as styles } from '@/components/visit/styles'
 import { useRepairPayment, useRepairRequest, useRepairWrite } from '@/hooks/queries'
 import { useCatalog } from '@/hooks/techJob'
-import type { ServiceQuotationView } from '@/lib/api/businessV3'
+import type { ServiceItemDiagnosisView, ServiceQuotationView } from '@/lib/api/businessV3'
+import { ApiError } from '@/lib/api/errors'
 import { repairQuotationService } from '@/lib/api/services'
 import type { AfterSalesVisit, CashConfirmRequest, Product, ServiceItem } from '@/lib/api/types'
 import { remediesText } from '@/lib/contract/warranty'
@@ -22,15 +23,19 @@ import {
   COMPONENT_NAME_MAX,
   MAX_COMPONENTS,
   QUOTATION_NOTE_MAX,
-  allowedKinds,
+  awaitingPurchase,
   canQuote,
   componentsTotal,
+  customKinds,
+  issueErrorText,
+  lacksCatalogParts,
   productKind,
   quotableItems,
   quotationBody,
   quotationError,
   quotationIds,
   quotationStatus,
+  repairProducts,
   type ComponentDraft,
 } from '@/lib/serviceQuotation'
 import { useAppTheme } from '@/theme/theme'
@@ -41,20 +46,44 @@ import { useAppTheme } from '@/theme/theme'
 export function RepairQuotation({
   visit,
   requestStatus,
+  diagnoses,
+  onShowDamaged,
 }: {
   visit: AfterSalesVisit
   requestStatus: string | undefined
+  /** Cách sửa của từng hạng mục; chưa tải xong thì chưa cho lập báo giá (chưa biết hạng mục nào phải mua thay thế) */
+  diagnoses: ServiceItemDiagnosisView[] | undefined
+  /** Lối tắt tới mục Thiết bị hư hỏng */
+  onShowDamaged: () => void
 }) {
+  const theme = useAppTheme()
   const [editing, setEditing] = useState(false)
   const request = useRepairRequest(visit.requestId)
-  const items = quotableItems(visit.items)
+  const methods = diagnoses ?? []
+  const items = quotableItems(visit.items, methods)
+  const purchases = awaitingPurchase(visit.items, methods)
   const ids = quotationIds(visit.items)
   const replacing = items.some((i) => i.status === 'QUOTED')
   const quoting = canQuote(requestStatus, visit.requestKind) && items.length > 0
-  if (!quoting && ids.length === 0) return null
+  if (!quoting && ids.length === 0 && purchases.length === 0) return null
   return (
     <Panel>
       <SectionTitle>Báo giá sửa chữa</SectionTitle>
+      {purchases.length > 0 ? (
+        <View style={styles.form}>
+          <Text style={[styles.meta, { color: theme.text }]}>
+            {purchases.length} hạng mục phải thay thiết bị có phí không nằm trong báo giá sửa chữa: khách mua thiết bị
+            mới theo hợp đồng mới ở mục Thiết bị hư hỏng.
+          </Text>
+          <Button
+            label="Xem thiết bị hư hỏng"
+            icon="arrow-up-outline"
+            variant="quiet"
+            compact
+            onPress={onShowDamaged}
+          />
+        </View>
+      ) : null}
       {ids.map((id) => (
         <QuotationBlock
           key={id}
@@ -69,11 +98,18 @@ export function RepairQuotation({
           icon="calculator-outline"
           variant={replacing ? 'secondary' : 'primary'}
           compact={replacing}
+          disabled={!diagnoses}
           onPress={() => setEditing(true)}
         />
       ) : null}
       {quoting && editing ? (
-        <QuotationForm visit={visit} items={items} replacing={replacing} onClose={() => setEditing(false)} />
+        <QuotationForm
+          visit={visit}
+          items={items}
+          replacing={replacing}
+          onClose={() => setEditing(false)}
+          onShowDamaged={onShowDamaged}
+        />
       ) : null}
     </Panel>
   )
@@ -284,13 +320,13 @@ function QuotationBlock({
 }
 
 let componentSeed = 0
-const component = (patch: Partial<ComponentDraft>): ComponentDraft => ({
+/** Khoản mới không có loại mặc định: sản phẩm danh mục lấy loại theo mã loại sản phẩm, khoản tự ghi chọn nhân công / vận chuyển */
+const component = (patch: Partial<ComponentDraft> & Pick<ComponentDraft, 'kind'>): ComponentDraft => ({
   key: String(++componentSeed),
   productId: null,
   name: '',
   unitPrice: '',
   quantity: '1',
-  kind: 'PARTS',
   ...patch,
 })
 
@@ -299,11 +335,13 @@ function QuotationForm({
   items,
   replacing,
   onClose,
+  onShowDamaged,
 }: {
   visit: AfterSalesVisit
   items: ServiceItem[]
   replacing: boolean
   onClose: () => void
+  onShowDamaged: () => void
 }) {
   const theme = useAppTheme()
   const catalog = useCatalog()
@@ -311,6 +349,7 @@ function QuotationForm({
   const [note, setNote] = useState('')
   const [picking, setPicking] = useState<ServiceItem | null>(null)
   const [error, setError] = useState('')
+  const [toDamaged, setToDamaged] = useState(false)
   const issue = useRepairWrite(visit, () =>
     repairQuotationService.issue(visit.requestId, quotationBody(items, draft, note)),
   )
@@ -342,30 +381,42 @@ function QuotationForm({
   }
 
   function submit() {
+    if (issue.isPending) return
     const problem = quotationError(items, draft)
     if (problem) return setError(problem)
     setError('')
+    setToDamaged(false)
     issue
       .mutateAsync(undefined)
       .then(onClose)
-      .catch((e: unknown) => setError(errorText(e)))
+      .catch((e: unknown) => {
+        const code = e instanceof ApiError ? e.code : null
+        setError((e instanceof ApiError ? issueErrorText(e.code, e.fieldErrors) : null) ?? errorText(e))
+        setToDamaged(code === 'AFTER_SALES_REPLACEMENT_REQUIRES_PURCHASE')
+      })
   }
 
-  const products = picking
-    ? (catalog.data?.items ?? []).filter((p) => allowedKinds(picking).includes(productKind(p.productType)))
-    : []
+  const catalogItems = catalog.data?.items ?? []
+  const products = picking ? repairProducts(catalogItems, picking) : []
 
   return (
     <View style={styles.form}>
       {replacing ? <Note>Bản mới thay bản cũ. Khách cần trả lời lại.</Note> : null}
       {items.map((item) => {
-        const kinds = allowedKinds(item)
+        const kinds = customKinds(item)
+        const noParts = Boolean(catalog.data) && lacksCatalogParts(catalogItems, item)
         const covered = remediesText(item.coveredRemedies)
         const rows = rowsOf(item.itemId)
         return (
           <View key={item.itemId} style={[styles.box, { borderColor: theme.border }]}>
             <Text style={[styles.name, { color: theme.text }]}>{item.description}</Text>
             {covered ? <Note>Bảo hành chịu {covered}: không tính tiền khách phần này.</Note> : null}
+            {noParts ? (
+              <Note tone="warning">
+                Danh mục chưa có linh kiện, vật tư sửa chữa có giá (cầu dao, dây cáp, đầu nối, hộp nối…). Báo quản trị
+                thêm vào danh mục rồi lập báo giá; không ghi linh kiện thành khoản tự ghi.
+              </Note>
+            ) : null}
             {rows.map((c) => (
               <View key={c.key} style={styles.form}>
                 {c.productId ? (
@@ -376,6 +427,7 @@ function QuotationForm({
                   <>
                     <Field
                       label="Tên khoản"
+                      hint="Chỉ nhân công hoặc vận chuyển. Không ghi giá thiết bị, linh kiện vào đây."
                       value={c.name}
                       onChangeText={(name) => patch(item.itemId, c.key, { name })}
                       maxLength={COMPONENT_NAME_MAX}
@@ -429,14 +481,16 @@ function QuotationForm({
                   disabled={busy}
                   onPress={() => setPicking(item)}
                 />
-                <Button
-                  label="Khoản tự ghi"
-                  icon="add"
-                  variant="secondary"
-                  compact
-                  disabled={busy}
-                  onPress={() => change(item.itemId, [...rows, component({ kind: kinds[0] ?? 'PARTS' })])}
-                />
+                {kinds.length > 0 ? (
+                  <Button
+                    label="Nhân công, vận chuyển tự ghi"
+                    icon="add"
+                    variant="secondary"
+                    compact
+                    disabled={busy}
+                    onPress={() => change(item.itemId, [...rows, component({ kind: kinds[0] })])}
+                  />
+                ) : null}
               </View>
             ) : null}
           </View>
@@ -453,13 +507,22 @@ function QuotationForm({
         <Note>Tạm tính {formatMoney(total)}. Số khách trả do hệ thống tính khi gửi.</Note>
       ) : null}
       {error ? <Note tone="danger">{error}</Note> : null}
+      {toDamaged ? (
+        <Button
+          label="Mở thiết bị hư hỏng"
+          icon="arrow-up-outline"
+          variant="secondary"
+          compact
+          onPress={onShowDamaged}
+        />
+      ) : null}
       <View style={styles.actions}>
         <Button label="Thôi" variant="secondary" compact disabled={busy} onPress={onClose} />
         <Button label="Gửi báo giá" icon="send-outline" compact loading={busy} onPress={submit} />
       </View>
       <ProductPicker
         visible={picking !== null}
-        title="Chọn sản phẩm, dịch vụ"
+        title="Chọn linh kiện, vật tư, dịch vụ"
         group="all"
         products={products}
         takenIds={picking ? rowsOf(picking.itemId).flatMap((c) => (c.productId ? [c.productId] : [])) : []}

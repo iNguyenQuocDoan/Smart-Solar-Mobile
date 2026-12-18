@@ -218,18 +218,23 @@ test('báo giá: chỉ phần khách trả, không gửi tổng tiền', () => {
   )
   assert.deepEqual(allowedKinds(items[1]), ['LABOR', 'TRANSPORT'])
   const labor = part({ key: '2', name: 'Công', kind: 'LABOR', unitPrice: '200000', quantity: '1,5' })
-  assert.match(quotationError(items, { i1: [part()] }), /ít nhất một khoản/)
-  assert.match(quotationError(items, { i1: [part()], i2: [part()] }), /bảo hành chịu/)
-  assert.match(quotationError(items, { i1: [part({ unitPrice: '0' })], i2: [labor] }), /đơn giá/)
-  assert.match(quotationError(items, { i1: [part({ quantity: 'x' })], i2: [labor] }), /Số lượng/)
+  // 9bff5a9: khoản tự ghi chỉ là nhân công / vận chuyển; linh kiện là sản phẩm danh mục
+  const laborLine = (extra = {}) => part({ name: 'Công thay quạt', kind: 'LABOR', ...extra })
+  assert.match(quotationError(items, { i1: [laborLine()] }), /ít nhất một khoản/)
+  assert.match(quotationError(items, { i1: [laborLine()], i2: [part({ productId: 'q' })] }), /bảo hành chịu/)
+  assert.match(quotationError(items, { i1: [part()], i2: [labor] }), /nhân công hoặc vận chuyển/)
+  assert.match(quotationError(items, { i1: [laborLine({ unitPrice: '0' })], i2: [labor] }), /đơn giá/)
+  assert.match(quotationError(items, { i1: [laborLine({ quantity: 'x' })], i2: [labor] }), /Số lượng/)
   const twice = [part({ productId: 'p' }), part({ productId: 'p' })]
   assert.match(quotationError(items, { i1: twice, i2: [labor] }), /một lần/)
 
-  const lines = { i1: [part(), part({ productId: 'p', quantity: '3' })], i2: [labor] }
+  const lines = { i1: [laborLine(), part({ productId: 'p', quantity: '3' })], i2: [labor] }
   assert.equal(quotationError(items, lines), null)
   const body = quotationBody(items, lines, ' ')
   assert.deepEqual(body.lines[0].components, [{ productId: 'p', quantity: 3 }])
-  assert.deepEqual(body.lines[0].customComponents, [{ name: 'Quạt', quantity: 2, unitPrice: 1500000, kind: 'PARTS' }])
+  assert.deepEqual(body.lines[0].customComponents, [
+    { name: 'Công thay quạt', quantity: 2, unitPrice: 1500000, kind: 'LABOR' },
+  ])
   assert.equal(body.lines[1].customComponents[0].quantity, 1.5)
   assert.deepEqual([body.repairWarrantyMonths, body.note], [null, null])
   assert.equal(JSON.stringify(body).includes('otal'), false)
